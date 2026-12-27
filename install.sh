@@ -33,6 +33,8 @@ if [[ $missing == 1 ]]; then
   fi
 fi
 
+# Close a running copy, otherwise the new one cannot start.
+pkill -u "$(id -u)" -f "$app/bin/" 2>/dev/null || true
 python3 -m venv --clear "$app"
 "$app/bin/pip" install --quiet --upgrade pip
 "$app/bin/pip" install --quiet .
@@ -49,4 +51,9 @@ Icon=ipwave
 Terminal=false
 Categories=Network;Monitor;
 EOF
+if ! QT_QPA_PLATFORM=offscreen "$app/bin/ipwave" --smoke-test >/dev/null; then
+  echo "IPWave was installed but does not start. Please report the error above:" >&2
+  echo "https://github.com/canyorg/ipwave/issues" >&2
+  exit 1
+fi
 echo "Done. Open IPWave from the app menu, or run: $bin"
