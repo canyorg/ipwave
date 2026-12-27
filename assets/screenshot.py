@@ -49,12 +49,13 @@ def panel(lang: str) -> A.Panel:
                                                 (2, 81.6, 35.2, 28, 52, vpn, True),
                                                 (1, 95.3, 39.0, 9, 29, home, False),
                                                 (0, 87.4, 36.9, 18, 41, vpn, True)):
-        w.speeds.record({"down": down, "up": up, "ping": ping, "loaded": load}, isp, on,
+        w.speeds.record({"down": down, "up": up, "ping": ping, "loaded": load, "auto": days < 3}, isp, on,
                         NOW - timedelta(days=days, minutes=13 * days))
     for k in range(A.POINTS + 2):
         s = max(0, math.sin(k / 5) + .6 * math.sin(k / 2.3))
         w.add_sample(s * 6e6 + 3e4, abs(math.sin(k / 7 + 1)) ** 3 * 1.4e6 + 8e3)
     w.peak = max(w.down)
+    w.report = w.assess_last()
     w.set_nic("wg0-mullvad", True, "192.168.178.24")
     w.set_wifi("Home 5G")
     w.set_dns(["10.64.0.1"])
@@ -84,6 +85,18 @@ for lang in LANGUAGES:
         x += s.width() // 2 + 20
     p.end()
     sheet.save(str(OUT / f"screenshot{end}.png"))
+    w.speeds.record({"down": 2.9, "up": 4.5, "ping": 17, "loaded": 434, "loss": 0, "auto": True,
+                     "link": {"kind": "wifi", "ghz": 2.4, "signal": "-58 dBm", "weak": False,
+                              "powersave": True}}, "M-net Telekommunikations GmbH", False, NOW)
+    w.report = w.assess_last()
+    r = A.ReportWindow(w)
+    r.resize(620, r.sizeHint().height())
+    r.ensurePolished()
+    r.layout().activate()
+    r.resize(620, max(r.layout().heightForWidth(620), 100))
+    qt.processEvents()
+    grab(r).save(str(OUT / f"report{end}.png"))
+    w.speeds.data.pop()
     h = A.HistoryWindow(w.history, w.speeds)
     h.resize(820, 310)
     h.ensurePolished()
