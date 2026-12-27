@@ -1,0 +1,42 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libxcb-cursor0 libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0
+      - run: pip install . pytest
+      - run: pytest -q
+      - run: xvfb-run -a ipwave --smoke-test
+
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install . pytest pyinstaller
+      - run: pytest -q
+      - run: python -c "from ipwave import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
+      - run: pyinstaller --onefile --windowed --name IPWave --icon assets/icon.ico --add-data "ipwave/flags.zip;ipwave" --add-data "ipwave/icon.png;ipwave" run.py
+      - name: Start the exe once
+        run: |
+          $p = Start-Process dist/IPWave.exe -ArgumentList "--smoke-test" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); exit 1 }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        with: {name: IPWave-windows, path: dist/IPWave.exe}
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: gh release create $env:GITHUB_REF_NAME dist/IPWave.exe --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
