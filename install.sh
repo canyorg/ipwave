@@ -14,11 +14,23 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   exit 0
 fi
 
-# Qt needs this library for its X11/XWayland window.
-if ! ldconfig -p 2>/dev/null | grep -q libxcb-cursor.so.0; then
-  if command -v dnf >/dev/null; then sudo dnf install -y xcb-util-cursor
-  elif command -v apt-get >/dev/null; then sudo apt-get install -y libxcb-cursor0 python3-venv
-  else echo "Please install libxcb-cursor with your package manager." >&2; fi
+# Qt needs these libraries for its X11/XWayland window.
+missing=0
+for lib in cursor.so.0 icccm.so.4 image.so.0 keysyms.so.1 render-util.so.0 shape.so.0 xkb.so.1; do
+  ldconfig -p 2>/dev/null | grep "libxcb-$lib" >/dev/null || missing=1
+done
+ldconfig -p 2>/dev/null | grep libxkbcommon-x11.so.0 >/dev/null || missing=1
+if command -v apt-get >/dev/null && ! python3 -c "import ensurepip" 2>/dev/null; then missing=1; fi
+if [[ $missing == 1 ]]; then
+  if command -v dnf >/dev/null; then
+    sudo dnf install -y xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms \
+      xcb-util-renderutil libxkbcommon-x11
+  elif command -v apt-get >/dev/null; then
+    sudo apt-get install -y python3-venv libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+      libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
+  else
+    echo "Please install the xcb-util libraries (cursor, wm, image, keysyms, renderutil)." >&2
+  fi
 fi
 
 python3 -m venv --clear "$app"
