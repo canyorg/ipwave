@@ -143,8 +143,9 @@ class _LoadedPing(threading.Thread):
 
 
 def run_test(cancel: threading.Event, progress=lambda kind, mbps: None,
-             ping=probe.ping, measure=measure) -> dict:
+             ping=probe.ping, measure=measure, link=lambda: {}) -> dict:
     """The whole test, about 17 seconds."""
+    facts = link()
     idle = [ms for ms in (ping() for _ in range(5)) if ms is not None]
     loaded = _LoadedPing(ping)
     loaded.start()
@@ -155,7 +156,8 @@ def run_test(cancel: threading.Event, progress=lambda kind, mbps: None,
         loaded.stop.set()
     return {"down": round(down, 1), "up": round(up, 1),
             "ping": round(median(idle), 1) if idle else None,
-            "loaded": round(median(loaded.results), 1) if loaded.results else None}
+            "loaded": round(median(loaded.results), 1) if loaded.results else None,
+            **({"link": facts} if facts else {})}
 
 
 def human_mbps(v: float) -> str:

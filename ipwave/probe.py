@@ -23,7 +23,8 @@ NO_WINDOW = {"creationflags": 0x08000000} if WIN else {}
 
 
 def run(*cmd: str, timeout=4) -> str:
-    env = None if WIN else {**os.environ, "LC_ALL": "C"}
+    env = None if WIN else {**os.environ, "LC_ALL": "C",
+                            "PATH": os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"}
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, env=env, text=True,
                               encoding="utf-8", errors="replace", **NO_WINDOW).stdout
@@ -315,10 +316,10 @@ VIRTUAL = re.compile(r"^(lo|docker|br-|virbr|veth|vmnet|vboxnet|podman)|loopback
                      r"virtualbox|vmware|bluetooth", re.I)
 
 
-def lan_ip(local: str | None, vpn: bool | None) -> str | None:
-    """Address in the home network, also while a VPN carries the traffic."""
+def lan_adapter(local: str | None, vpn: bool | None) -> tuple[str | None, str | None]:
+    """(name, address) in the home network, also while a VPN carries the traffic."""
     if not vpn:
-        return local
+        return net.active_nic(local), local
     stats = psutil.net_if_stats()
     for nic, addrs in psutil.net_if_addrs().items():
         if VIRTUAL.search(nic) or VPN_NAME.search(nic) or not (nic in stats and stats[nic].isup):
@@ -326,8 +327,12 @@ def lan_ip(local: str | None, vpn: bool | None) -> str | None:
         for a in addrs:
             if a.family == socket.AF_INET and a.address != local and \
                     not a.address.startswith(("127.", "169.254.")):
-                return a.address
-    return None
+                return nic, a.address
+    return None, None
+
+
+def lan_ip(local: str | None, vpn: bool | None) -> str | None:
+    return lan_adapter(local, vpn)[1]
 
 
 def parse_nmcli(text: str) -> str:
@@ -348,3 +353,44 @@ def wifi_name() -> str:
     if LINUX:
         return parse_nmcli(run("nmcli", "-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"))
     return ""
+
+
+# --------------------------------------------------------- how we are connected
+
+WEAK_DBM, WEAK_PERCENT = -70, 50
+
+
+def parse_iw(link: str, power: str) -> dict:
+    out = {}
+    if m := re.search(r"freq: (\d+)", link):
+        out["ghz"] = 2.4 if int(m[1]) < 3000 else 5 if int(m[1]) < 5950 else 6
+    if m := re.search(r"signal: (-\d+) dBm", link):
+        out["signal"], out["weak"] = f"{m[1]} dBm", int(m[1]) < WEAK_DBM
+    if m := re.search(r"Power save: (on|off)", power):
+        out["powersave"] = m[1] == "on"
+    return out
+
+
+def parse_netsh_link(text: str) -> dict:
+    """Works in every Windows language: looks at the values, not the names."""
+    out = {}
+    if m := re.search(r":\s*(2[.,]4|5|6)\s*GHz", text):
+        out["ghz"] = 2.4 if m[1].startswith("2") else int(m[1])
+    if m := re.search(r":\s*(\d+)\s*%", text):
+        out["signal"], out["weak"] = f"{m[1]}%", int(m[1]) < WEAK_PERCENT
+    return out
+
+
+def link_info() -> dict:
+    """Wi-Fi or cable, with the details that explain a slow line."""
+    local = net.local_ip()
+    nic = lan_adapter(local, is_vpn(net.active_nic(local), local))[0]
+    if not nic:
+        return {}
+    if LINUX and os.path.exists(f"/sys/class/net/{nic}/wireless"):
+        return {"kind": "wifi", **parse_iw(run("iw", "dev", nic, "link"),
+                                           run("iw", "dev", nic, "get", "power_save"))}
+    if WIN and re.search(r"wi-?fi|wlan|wireless|drahtlos|kablosuz|беспроводн", nic, re.I):
+        return {"kind": "wifi", **parse_netsh_link(run("netsh", "wlan", "show", "interfaces"))}
+    stats = psutil.net_if_stats().get(nic)
+    return {"kind": "cable", "mbps": stats.speed if stats and stats.speed < 100_000 else 0}

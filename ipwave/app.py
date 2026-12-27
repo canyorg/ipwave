@@ -1,6 +1,7 @@
 """The floating panel."""
 from __future__ import annotations
 
+import html
 import os
 import shutil
 import subprocess
@@ -21,11 +22,12 @@ from PySide6.QtCore import (QDir, QLocale, QLockFile, QObject, QPoint, QPointF, 
                             QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
+from PySide6.QtNetwork import QNetworkInformation
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout, QWidget)
 
-from . import net, probe, speed, store
+from . import advice, net, probe, speed, store
 from .i18n import LANGUAGES, T
 
 HERE = Path(__file__).resolve().parent
@@ -43,6 +45,10 @@ PING_EVERY = 2
 APP_EVERY = 4          # busiest app, only while the details are open
 WIFI_EVERY = 60
 SAVE_EVERY_MS = 60_000
+DAILY_HOURS = 20       # automatic speed test: about once a day
+SETTLE = 300           # seconds on the same network before it may start
+QUIET = 60_000         # bytes/s; the test waits until nobody needs the line
+RECHECK = 180          # a slow result is measured again before anyone is told
 
 BG, EDGE = QColor(16, 20, 28, 238), QColor(255, 255, 255, 28)
 TEXT, DIM = QColor("#eef2f7"), QColor("#8b97a8")
@@ -195,7 +201,7 @@ class SpeedTest(QObject):
 
     def _run(self, cancel):
         try:
-            self.done.emit(speed.run_test(cancel, self.progress.emit), "")
+            self.done.emit(speed.run_test(cancel, self.progress.emit, link=probe.link_info), "")
         except speed.Cancelled:
             self.done.emit(None, "")
         except net.RateLimited:
@@ -263,7 +269,20 @@ def timer(parent: QObject, ms: int, once=False) -> QTimer:
     return t
 
 
+def metered() -> bool:
+    """True on mobile data and other connections marked as metered."""
+    try:
+        if not QNetworkInformation.instance():
+            QNetworkInformation.loadBackendByFeatures(QNetworkInformation.Feature.Metered)
+        info = QNetworkInformation.instance()
+        return bool(info and info.isMetered())
+    except (AttributeError, RuntimeError):
+        return False
+
+
 class Panel(QWidget):
+    report_wanted = Signal()        # the button in a notification was pressed
+
     def __init__(self, settings: QSettings, folder: Path, watcher: Watcher | None = None,
                  meter: Meter | None = None, tester: SpeedTest | None = None):
         super().__init__()
@@ -274,12 +293,19 @@ class Panel(QWidget):
         self.test_now: tuple[str, float] | None = None      # direction and speed while testing
         self.test_note = ""
         self.test_context = ("", None)                      # ISP and VPN at the start
+        self.test_auto = False
+        self.daily = self.cfg.value("daily_test", True, bool)
+        self.recheck = False
+        self.not_before = 0.0                               # next automatic try
+        self.report = self.assess_last()
+        self._report_window = None
+        self.report_wanted.connect(self.show_report)
         self.guard = probe.VpnGuard()
         self.vpn, self.lan, self.wifi = None, None, ""
         self.ping: tuple[float | None, int] | None = None
         self.resolver, self.tested = None, False
         self.top_app = None
-        self.tray = None
+        self.tray, self.alert_report = None, False
         self._history_window = None
         self.addr, self.geo, self.loaded = None, None, False
         self.dns: list[str] = []
@@ -318,6 +344,10 @@ class Panel(QWidget):
         self._usage_saver = timer(self, SAVE_EVERY_MS)
         self._usage_saver.timeout.connect(self.usage.save)
         self._usage_saver.start()
+
+        self._daily = timer(self, 30_000)
+        self._daily.timeout.connect(self.daily_check)
+        self._daily.start()
 
         if tester:
             tester.progress.connect(self.set_test_progress)
@@ -378,6 +408,7 @@ class Panel(QWidget):
 
     def set_nic(self, nic, vpn, lan):
         self.nic, self.vpn, self.lan = nic, vpn, lan
+        self.not_before = max(self.not_before, time.monotonic() + SETTLE)
         self.ping, self.resolver, self.tested = None, None, False
         if self.meter:
             self.meter.online, self.meter.restart = nic is not None, True
@@ -403,13 +434,55 @@ class Panel(QWidget):
         self.top_app = app
         self.update()
 
-    def start_speed_test(self):
+    def daily_due(self) -> bool:
+        try:
+            last = datetime.fromisoformat(self.cfg.value("daily_last", "", str))
+        except ValueError:
+            return True
+        hours = (datetime.now() - last).total_seconds() / 3600
+        return hours >= DAILY_HOURS or hours < 0      # below 0: the clock was wrong
+
+    def daily_check(self):
+        """Starts the automatic test when it is due and disturbs nobody."""
+        if (self.daily and self.tester and self.addr and self.geo and not self.test_now
+                and time.monotonic() >= self.not_before and (self.recheck or self.daily_due())
+                and (sum(self.down) + sum(self.up)) / len(self.down) < QUIET and not metered()):
+            self.start_speed_test(auto=True)
+
+    def daily_result(self, ok: bool):
+        """True: tell the user. A slow first result is measured again."""
+        if not ok:
+            self.not_before = time.monotonic() + 3600
+            return False
+        if self.report.problems and not self.recheck:
+            self.recheck, self.not_before = True, time.monotonic() + RECHECK
+            return False
+        self.recheck = False
+        self.cfg.setValue("daily_last", datetime.now().isoformat(timespec="seconds"))
+        return bool(self.report.problems)
+
+    def assess_last(self) -> advice.Report:
+        last = self.speeds.last
+        if not last:
+            return advice.Report()
+        past = [e for e in self.speeds.data if e is not last]
+        return advice.assess(last, past, self.cfg.value("expected", 0, int))
+
+    def start_speed_test(self, auto=False):
         if self.tester and not self.tester.running and self.nic:
-            self.toggle_details(True)
+            self.test_auto = auto
+            if not auto:
+                self.toggle_details(True)
             self.test_now, self.test_note = ("down", 0.0), ""
             self.test_context = (self.geo.isp if self.geo else "", self.vpn)
             self.tester.start()
             self.update()
+
+    def stop_by_hand(self):
+        if self.test_auto:       # not wanted now, so not again today
+            self.recheck = False
+            self.cfg.setValue("daily_last", datetime.now().isoformat(timespec="seconds"))
+        self.stop_speed_test()
 
     def stop_speed_test(self):
         if self.tester:
@@ -420,19 +493,56 @@ class Panel(QWidget):
         self.update()
 
     def set_test_result(self, result, error):
-        self.test_now, self.test_note = None, error
+        auto, self.test_auto = self.test_auto, False
+        self.test_now, self.test_note = None, "" if auto else error
         if result:
-            self.speeds.record(result, *self.test_context, keep=self.keep)
+            loss = self.ping[1] if self.ping and self.ping[1] < 100 else 0
+            self.speeds.record({**result, "loss": loss, "auto": auto}, *self.test_context, keep=self.keep)
+            self.report = self.assess_last()
+            if self._report_window and self._report_window.isVisible():
+                self.show_report()
             if self._history_window:
                 self._history_window.fill()
+        if auto and (result or error) and self.daily_result(bool(result)):
+            self.alert_slow()
         self.update()
 
-    def alert(self, title, text):
+    def alert_slow(self):
+        r, last = self.report, self.speeds.last
+        mbps = f"↓ {speed.human_mbps(last['down'])}  ↑ {speed.human_mbps(last['up'])} {T['mbps']}"
+        usual = f"  ({T['usual']}: ↓ {speed.human_mbps(r.usual_down)})" if r.usual_down else ""
+        self.alert(T["slow_title" if r.slow else "problem_title"],
+                   f"{mbps}{usual}\n{T[r.problems[0]]}", report=True)
+
+    def alert(self, title, text, report=False):
         if self.tray:
+            self.alert_report = report
             self.tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Warning)
         elif tool := shutil.which("notify-send"):
-            subprocess.Popen([tool, "-u", "critical", "-a", "IPWave", "-i", "ipwave", title, text],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cmd = [tool, "-u", "normal" if report else "critical", "-a", "IPWave", "-i", "ipwave"]
+            button = ["-A", f"report={T['open_report']}"] if report else []
+            threading.Thread(target=self._notify, args=(cmd, button, [title, text]), daemon=True).start()
+
+    def _notify(self, cmd, button, texts):
+        try:      # with a button, notify-send waits and prints what was pressed
+            done = subprocess.run(cmd + button + texts, capture_output=True, text=True)
+            if button and done.returncode:       # older notify-send without buttons
+                subprocess.run(cmd + texts, capture_output=True)
+            elif done.stdout.strip() == "report":
+                self.report_wanted.emit()
+        except (OSError, RuntimeError):
+            pass
+
+    def tray_clicked(self):
+        if self.alert_report:
+            self.show_report()
+
+    def show_report(self):
+        if self._report_window:
+            self._report_window.close()
+        self._report_window = ReportWindow(self)
+        self._report_window.show()
+        self._report_window.raise_()
 
     def take_sample(self):
         d, u = self.traffic.sample(self.nic)
@@ -612,7 +722,8 @@ class Panel(QWidget):
                 (T["os"], self.os_text, TEXT, 18)]
         if self.open:
             rows += [(T["test"], self.leak_text(), tint, 0),
-                     (T["speed"], self.speed_text(), DOWN if self.test_now else TEXT, 18),
+                     (T["speed"], self.speed_text(),
+                      DOWN if self.test_now else WARN if self.report.problems else TEXT, 18),
                      (T["app"], self.app_text(), TEXT, 0),
                      (T["data"], self.usage_text(), TEXT, 0), (T["lan"], self.lan_text(), TEXT, 0)]
         font = ui_font(11)
@@ -723,7 +834,7 @@ class Panel(QWidget):
         elif self._press is not None and self.arrow_rect().contains(self._press):
             self.toggle_details(not self.open)
         elif self._press is not None and self.speed_rect().contains(self._press):
-            self.stop_speed_test() if self.test_now else self.start_speed_test()
+            self.stop_by_hand() if self.test_now else self.start_speed_test()
         self._press = None
 
     def copy(self, text):
@@ -753,20 +864,23 @@ class Panel(QWidget):
         add(T["copyall"], lambda: self.copy(self.details()))
         add(T["refresh"], self.refresh)
         if self.test_now:
-            add(T["speedstop"], self.stop_speed_test)
+            add(T["speedstop"], self.stop_by_hand)
         else:
-            add(T["speedtest"], self.start_speed_test, enabled=bool(self.nic))
+            add(T["speedtest"], lambda: self.start_speed_test(), enabled=bool(self.nic))
         add(T["leaktest"], self.run_leak_test)
+        add(T["report"], self.show_report, enabled=self.speeds.last is not None)
         add(T["history"], self.show_history)
         m.addSeparator()
         add(T["more"], self.toggle_details, self.open)
         add(T["hide"], self.toggle_hidden, self.hidden)
         add(T["top"], self.toggle_top, self.on_top)
         add(T["notify"], self.toggle_notify, self.notify)
+        add(T["daily"], self.toggle_daily, self.daily)
         add(T["keep"], self.toggle_keep, self.keep)
         if Autostart.supported:
             add(T["auto"], lambda on: Autostart.set(on), Autostart.enabled())
         m.addSeparator()
+        add(T["expected"], self.ask_expected)
         sub = m.addMenu(T["language"])
         group = QActionGroup(sub)
         for code, name in LANGUAGES.items():
@@ -784,8 +898,9 @@ class Panel(QWidget):
     def set_language(self, code):
         T.set(code)
         self.cfg.setValue("language", code)
-        if self._history_window:
-            self._history_window.close()
+        for window in (self._history_window, self._report_window):
+            if window:
+                window.close()
         self._tooltip()
         self.update()
 
@@ -815,12 +930,29 @@ class Panel(QWidget):
         self.notify = on
         self.cfg.setValue("notify_vpn", on)
 
+    def on_cleared(self):
+        self.report = self.assess_last()
+        self.update()
+
+    def toggle_daily(self, on):
+        self.daily, self.recheck = on, False
+        self.cfg.setValue("daily_test", on)
+
+    def ask_expected(self):
+        value, ok = QInputDialog.getInt(None, "IPWave", T["expected_ask"],
+                                        self.cfg.value("expected", 0, int), 0, 100_000, 10)
+        if ok:
+            self.cfg.setValue("expected", value)
+            self.report = self.assess_last()
+            self.update()
+
     def toggle_keep(self, on):
         self.keep = on
         self.cfg.setValue("keep_history", on)
 
     def show_history(self):
         self._history_window = HistoryWindow(self.history, self.speeds)
+        self._history_window.cleared.connect(self.on_cleared)
         self._history_window.show()
 
     def toggle_hidden(self, on):
@@ -839,6 +971,8 @@ class Panel(QWidget):
 
 
 class HistoryWindow(QDialog):
+    cleared = Signal()
+
     def __init__(self, history: store.History, speeds: store.SpeedLog):
         super().__init__()
         self.history, self.speeds = history, speeds
@@ -906,7 +1040,7 @@ class HistoryWindow(QDialog):
 
         self._rows(self.speed_table, [
             [when(e), "↓ " + mbps(e["down"]), "↑ " + mbps(e["up"]), ms(e.get("ping")),
-             ms(e.get("loaded")), e.get("isp", ""), tick(e)] for e in reversed(self.speeds.data)])
+             ms(e.get("loaded")), e.get("isp", ""), tick(e), "✓" if e.get("auto") else ""] for e in reversed(self.speeds.data)])
         self._rows(self.ip_table, [
             [when(e), e["ip"], ", ".join(x for x in (e.get("country"), e.get("city")) if x),
              e.get("isp", ""), tick(e)] for e in reversed(self.history.data)])
@@ -915,7 +1049,87 @@ class HistoryWindow(QDialog):
 
     def clear(self):
         (self.speeds if self.tabs.currentIndex() == 0 else self.history).clear()
+        self.cleared.emit()
         self.fill()
+
+
+def report_facts(entry: dict, r: advice.Report, expected: int) -> list[tuple[str, str]]:
+    def mbps(v):
+        return f"{speed.human_mbps(v)} {T['mbps']}"
+
+    def line(value, usual, contract=0):
+        extra = [f"{T['usual']}: {mbps(usual)}"] if usual else []
+        extra += [f"{T['contract']}: {mbps(contract)}"] if contract else []
+        return mbps(value) + (f"   ({', '.join(extra)})" if extra else "")
+
+    rows = [(T["down"], line(entry["down"], r.usual_down, expected)), (T["up"], line(entry["up"], r.usual_up))]
+    for key, name in (("ping", "Ping"), ("loaded", T["under_load"])):
+        if entry.get(key) is not None:
+            rows.append((name, f"{entry[key]:.0f} ms"))
+    if entry.get("loss"):
+        rows.append((T["loss"], T.percent(entry["loss"])))
+    link = entry.get("link") or {}
+    if link:
+        parts = ["Wi-Fi" if link["kind"] == "wifi" else T["cable"]]
+        if link.get("ghz"):
+            parts.append(f"{link['ghz']} GHz")
+        if link.get("signal"):
+            parts.append(link["signal"])
+        if link.get("mbps"):
+            parts.append(mbps(link["mbps"]))
+        if link.get("powersave"):
+            parts.append(T["ps_on"])
+        rows.append((T["lan"], " · ".join(parts)))
+    rows.append(("ISP", (entry.get("isp") or "—") + (" · VPN" if entry.get("vpn") else "")))
+    return rows
+
+
+class ReportWindow(QDialog):
+    def __init__(self, panel: Panel):
+        super().__init__()
+        entry, r = panel.speeds.last, panel.report
+        self.setWindowTitle("IPWave — " + T["report"].rstrip("…"))
+        self.setMinimumWidth(540)
+        title = T["good_title" if not r.problems else "slow_title" if r.slow else "problem_title"]
+        when = datetime.fromisoformat(entry["time"]).strftime("%d.%m.%Y %H:%M")
+        rows = report_facts(entry, r, panel.cfg.value("expected", 0, int))
+        lines, plain = [], [f"IPWave — {title}", when, ""]
+        color = (WARN if r.problems else GOOD).name()
+        lines.append(f'<p style="font-size:17px; font-weight:600; color:{color}">{title}</p><p>{when}</p><table>')
+        for name, value in rows:
+            lines.append(f'<tr><td style="padding:2px 18px 2px 0">{html.escape(name)}</td>'
+                         f'<td style="color:#eef2f7">{html.escape(value)}</td></tr>')
+            plain.append(f"{name}: {value}")
+        lines.append("</table>")
+        if r.problems:
+            lines.append(f'<p style="font-weight:600; color:#eef2f7">{T["found"]}</p><ul>')
+            lines += [f"<li>{T[k]}</li>" for k in r.problems]
+            lines.append(f'</ul><p style="font-weight:600; color:#eef2f7">{T["try"]}</p><ol>')
+            plain += ["", T["found"] + ":"] + [f"- {T[k]}" for k in r.problems] + ["", T["try"] + ":"]
+            for i, k in enumerate(r.tips, 1):
+                command = advice.POWERSAVE_FIX if k == "t_powersave" else ""
+                code = f'<br><code style="color:#38bdf8">{html.escape(command)}</code>' if command else ""
+                lines.append(f'<li style="margin-bottom:5px">{T[k]}{code}</li>')
+                plain.append(f"{i}. {T[k]}" + (f"\n   {command}" if command else ""))
+            lines.append("</ol>")
+        self.text = "\n".join(plain)
+        label = QLabel("".join(lines))
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        copy, again, close = QPushButton(T["copyreport"]), QPushButton(T["again"]), QPushButton(T["close"])
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text))
+        again.clicked.connect(lambda: panel.start_speed_test())
+        close.clicked.connect(self.close)
+        row = QHBoxLayout()
+        row.addWidget(copy)
+        row.addStretch()
+        row.addWidget(again)
+        row.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addWidget(label)
+        box.addStretch()
+        box.addLayout(row)
 
 
 def speed_test_in_terminal() -> int:
@@ -957,6 +1171,7 @@ def main() -> int:
         panel.tray = QSystemTrayIcon(app.windowIcon(), app)
         panel.tray.setToolTip("IPWave")
         panel.tray.setContextMenu(tray_menu)
+        panel.tray.messageClicked.connect(panel.tray_clicked)
         panel.tray.show()
     watcher.start()
     meter.start()
@@ -964,6 +1179,12 @@ def main() -> int:
     app.aboutToQuit.connect(meter.stop)
     app.aboutToQuit.connect(tester.stop)
     app.aboutToQuit.connect(panel.usage.save)
+    if "--smoke-test" in sys.argv:
+        panel.daily = False
+    elif Autostart.supported and not cfg.value("autostart_asked", False, bool):
+        cfg.setValue("autostart_asked", True)     # on by default, once; the menu turns it off
+        if len(launch_command()) == 1:            # not when run from the source folder
+            Autostart.set(True)
     if "--smoke-test" in sys.argv:   # used by CI: start, run briefly, exit
         QTimer.singleShot(8000, lambda: (print(panel.details()), app.quit()))
     code = app.exec()
