@@ -281,8 +281,11 @@ class TopApp:
         if not last or now <= last[0]:
             return None
         total: Counter = Counter()
-        for key, (name, rx, tx) in socks.items():
-            _, rx0, tx0 = last[1].get(key, ("", 0, 0))
+        for key, (name, rx, tx) in list(socks.items()):
+            old, rx0, tx0 = last[1].get(key, ("", 0, 0))
+            if not name and old:      # closed by its app, but still sending the rest
+                name = old
+                socks[key] = (old, rx, tx)
             total[name] += max(0, rx - rx0) + max(0, tx - tx0)
         if not total:
             return None
