@@ -35,7 +35,7 @@ Update: `git pull && bash install.sh`. Remove: `bash install.sh --uninstall`.
 3. **Copy your IP**: click it.
 4. **Test your speed**: click the **Speed** row (▶). Click again to stop. It takes about 17 seconds.
 5. **See the history**: right-click → **History**. One tab for speed tests, one for IP addresses.
-6. **Everything else**: right-click. Hide the IP before you share your screen, start IPWave at login, or change the language.
+6. **Everything else**: right-click. Hide the IP before you share your screen, turn the daily test or start at login on and off, or change the language.
 
 **First start:** open it once with the VPN **off**. IPWave then knows your own provider and can recognise a leak later.
 
@@ -70,6 +70,20 @@ Blue waves are incoming traffic, orange waves are outgoing, over the last 30 sec
 
 **Under load** is the ping while the line is busy. If it is much higher than the normal ping, calls and games stutter whenever somebody downloads something. This is called bufferbloat.
 
+## Daily check and report
+
+IPWave tests your speed **once a day by itself**. It waits until you have been on the same network for five minutes and nobody is using the line, and it skips connections marked as metered. Good results go quietly into the history.
+
+If a result is low, IPWave measures again three minutes later. Only when it is still low do you get a notification. **Show suggestions** opens the report, which you also find under right-click → **Connection report**.
+
+![Connection report](assets/report.png)
+
+The suggestions fit your situation: Wi-Fi band and signal, Linux power saving, cable speed, VPN and ping under load.
+
+**When is it "low"?** Below half of your usual speed, compared only with tests made the same way (VPN on or off). This needs three earlier tests; until then only very slow lines are reported (under 5 Mbps down or 1 Mbps up). Better: enter your contract speed under right-click → **Speed in my contract**. High ping, packet loss and bufferbloat are reported too.
+
+IPWave **starts at login by default**. Both this and "Daily speed test" can be turned off in the menu.
+
 ## What a good setup looks like
 
 These are rules of thumb, not standards.
@@ -100,7 +114,7 @@ These are rules of thumb, not standards.
 
 ## How often it refreshes
 
-Traffic every 0.5 s · ping every 2 s · network and VPN changes every 3 s · busiest app every 4 s while the details are open · DNS every 15 s · public IP every 60 s · DNS test after an IP change and every 10 minutes · location only for a new address · speed test only when you start it.
+Traffic every 0.5 s · ping every 2 s · network and VPN changes every 3 s · busiest app every 4 s while the details are open · DNS every 15 s · public IP every 60 s · DNS test after an IP change and every 10 minutes · location only for a new address · speed test once a day and when you start it.
 
 ## Privacy
 
@@ -114,7 +128,7 @@ These services see your IP, as any website does:
 | `ipwho.is` (fallback `ipinfo.io`) | location and provider of that address and of your DNS resolver |
 | `whoami.ds.akahelp.net` | a DNS lookup that returns your resolver's address |
 | `1.1.1.1` | ping |
-| `speed.cloudflare.com` | speed test, only when you start one |
+| `speed.cloudflare.com` | speed test, once a day (can be turned off) and when you start one |
 
 ## Limits
 

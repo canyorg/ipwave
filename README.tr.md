@@ -35,7 +35,7 @@ Güncelleme: `git pull && bash install.sh`. Kaldırma: `bash install.sh --uninst
 3. **IP'yi kopyala**: üstüne tıkla.
 4. **Hızını ölç**: **Hız** satırına (▶) tıkla. Durdurmak için tekrar tıkla. Yaklaşık 17 saniye sürer.
 5. **Geçmişe bak**: sağ tık → **Geçmiş**. Bir sekmede hız testleri, diğerinde IP adresleri var.
-6. **Diğer her şey**: sağ tık. Ekranını paylaşmadan önce IP'yi gizle, IPWave'i açılışta başlat veya dili değiştir.
+6. **Diğer her şey**: sağ tık. Ekranını paylaşmadan önce IP'yi gizle, günlük testi veya açılışta başlamayı aç/kapat, dili değiştir.
 
 **İlk açılış:** Bir kez VPN **kapalıyken** aç. IPWave böylece kendi sağlayıcını öğrenir ve sızıntıyı sonra tanıyabilir.
 
@@ -70,6 +70,20 @@ Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
 
 **Yük altında**, hat doluyken ölçülen pingdir. Normal pingden çok yüksekse evde biri bir şey indirdiğinde görüşmeler ve oyunlar takılır. Buna bufferbloat denir.
 
+## Günlük kontrol ve rapor
+
+IPWave **günde bir kez kendisi hız testi yapar**. Aynı ağda beş dakika geçmesini ve hattı kimsenin kullanmamasını bekler, kotalı olarak işaretlenmiş bağlantılarda test yapmaz. İyi sonuçlar sessizce geçmişe yazılır.
+
+Sonuç düşükse üç dakika sonra tekrar ölçer. Ancak yine düşükse bildirim gelir. **Önerileri göster** raporu açar; rapora sağ tık → **Bağlantı raporu** ile de ulaşırsın.
+
+![Bağlantı raporu](assets/report.tr.png)
+
+Öneriler durumuna göre yazılır: Wi-Fi bandı ve sinyali, Linux güç tasarrufu, kablo hızı, VPN ve yük altındaki ping.
+
+**Ne zaman "düşük" sayılır?** Genelde aldığın hızın yarısının altına inince. Yalnızca aynı koşuldaki (VPN açık veya kapalı) testlerle karşılaştırır. Bunun için üç eski test gerekir; o zamana kadar yalnızca çok yavaş hat bildirilir (indirme 5, yükleme 1 Mbps altı). Daha iyisi: sağ tık → **Sözleşmedeki hızım** ile hızını gir. Yüksek ping, paket kaybı ve bufferbloat da bildirilir.
+
+IPWave **bilgisayar açılınca kendiliğinden başlar**. Bunu da "Günlük hız testi"ni de menüden kapatabilirsin.
+
 ## İdeal sistem nasıl olmalı
 
 Bunlar resmi standart değil, pratik ölçülerdir.
@@ -100,7 +114,7 @@ Bunlar resmi standart değil, pratik ölçülerdir.
 
 ## Yenilenme sıklığı
 
-Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 3 sn · en çok trafik yapan uygulama 4 sn (ayrıntılar açıkken) · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi yalnızca sen başlatınca.
+Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 3 sn · en çok trafik yapan uygulama 4 sn (ayrıntılar açıkken) · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi günde bir ve sen başlatınca.
 
 ## Gizlilik
 
@@ -114,7 +128,7 @@ Hesap ve telemetri yok. Geçmiş ve toplamlar bilgisayarında kalır: `~/.local/
 | `ipwho.is` (yedek `ipinfo.io`) | bu adresin ve DNS çözümleyicinin konumu ve sağlayıcısı |
 | `whoami.ds.akahelp.net` | çözümleyicinin adresini döndüren DNS sorgusu |
 | `1.1.1.1` | ping |
-| `speed.cloudflare.com` | hız testi, yalnızca sen başlatınca |
+| `speed.cloudflare.com` | hız testi, günde bir (kapatılabilir) ve sen başlatınca |
 
 ## Sınırlar
 

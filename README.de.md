@@ -35,7 +35,7 @@ Aktualisieren: `git pull && bash install.sh`. Entfernen: `bash install.sh --unin
 3. **IP kopieren**: auf die IP klicken.
 4. **Geschwindigkeit messen**: auf die Zeile **Tempo** (▶) klicken. Ein weiterer Klick bricht ab. Der Test dauert etwa 17 Sekunden.
 5. **Verlauf ansehen**: Rechtsklick → **Verlauf**. Ein Tab für Speedtests, einer für IP-Adressen.
-6. **Alles andere**: Rechtsklick. Verbirg die IP, bevor du den Bildschirm teilst, starte IPWave bei der Anmeldung oder wechsle die Sprache.
+6. **Alles andere**: Rechtsklick. Verbirg die IP, bevor du den Bildschirm teilst, schalte den täglichen Test oder den Start bei der Anmeldung ein und aus oder wechsle die Sprache.
 
 **Erster Start:** Öffne IPWave einmal mit **ausgeschaltetem** VPN. So lernt es deinen eigenen Anbieter kennen und kann ein Leck später erkennen.
 
@@ -70,6 +70,20 @@ Blaue Wellen sind eingehender, orange Wellen ausgehender Datenverkehr der letzte
 
 **Unter Last** ist der Ping bei ausgelasteter Leitung. Liegt er deutlich über dem normalen Ping, ruckeln Anrufe und Spiele, sobald jemand etwas herunterlädt. Das nennt man Bufferbloat.
 
+## Tägliche Prüfung und Bericht
+
+IPWave misst dein Tempo **einmal am Tag von selbst**. Es wartet, bis du fünf Minuten im selben Netz bist und niemand die Leitung nutzt, und überspringt getaktete Verbindungen. Gute Ergebnisse landen still im Verlauf.
+
+Ist ein Ergebnis niedrig, misst IPWave nach drei Minuten noch einmal. Erst wenn es niedrig bleibt, bekommst du eine Meldung. **Vorschläge zeigen** öffnet den Bericht, den du auch per Rechtsklick → **Verbindungsbericht** findest.
+
+![Verbindungsbericht](assets/report.de.png)
+
+Die Vorschläge passen zu deiner Lage: WLAN-Band und Signal, Energiesparen unter Linux, Kabeltempo, VPN und Ping unter Last.
+
+**Wann gilt etwas als „niedrig“?** Unter der Hälfte deines üblichen Tempos, verglichen nur mit Tests unter gleichen Bedingungen (VPN an oder aus). Dafür sind drei frühere Tests nötig; bis dahin werden nur sehr langsame Leitungen gemeldet (unter 5 Mbit/s Download oder 1 Mbit/s Upload). Besser: Trag per Rechtsklick → **Tempo laut Vertrag** deine Vertragsleistung ein. Hoher Ping, Paketverlust und Bufferbloat werden auch gemeldet.
+
+IPWave **startet standardmäßig bei der Anmeldung**. Das und den „Täglichen Speedtest“ kannst du im Menü ausschalten.
+
 ## So sieht ein gutes System aus
 
 Das sind Faustregeln, keine Normen.
@@ -100,7 +114,7 @@ Das sind Faustregeln, keine Normen.
 
 ## Wie oft aktualisiert wird
 
-Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 3 s · aktivste App alle 4 s bei geöffneten Details · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest nur, wenn du ihn startest.
+Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 3 s · aktivste App alle 4 s bei geöffneten Details · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest einmal am Tag und wenn du ihn startest.
 
 ## Datenschutz
 
@@ -114,7 +128,7 @@ Diese Dienste sehen deine IP, wie jede Website:
 | `ipwho.is` (Ersatz `ipinfo.io`) | Standort und Anbieter dieser Adresse und deines DNS-Resolvers |
 | `whoami.ds.akahelp.net` | DNS-Anfrage, die die Adresse deines Resolvers zurückgibt |
 | `1.1.1.1` | Ping |
-| `speed.cloudflare.com` | Speedtest, nur wenn du ihn startest |
+| `speed.cloudflare.com` | Speedtest, einmal am Tag (abschaltbar) und wenn du ihn startest |
 
 ## Grenzen
 
