@@ -255,6 +255,14 @@ def ui_font(px: float, bold=False, mono=False) -> QFont:
     return f
 
 
+def timer(parent: QObject, ms: int, once=False) -> QTimer:
+    # Setters, not keyword arguments: PySide6 on Python 3.14 can reject those.
+    t = QTimer(parent)
+    t.setInterval(ms)
+    t.setSingleShot(once)
+    return t
+
+
 class Panel(QWidget):
     def __init__(self, settings: QSettings, folder: Path, watcher: Watcher | None = None,
                  meter: Meter | None = None, tester: SpeedTest | None = None):
@@ -298,16 +306,16 @@ class Panel(QWidget):
         self._flags()
         self._restore_position()
 
-        self._saver = QTimer(self, singleShot=True, interval=400)
+        self._saver = timer(self, 400, once=True)
         self._saver.timeout.connect(lambda: self.cfg.setValue("pos", self.pos()))
-        self._sampler = QTimer(self, interval=SAMPLE_MS)
+        self._sampler = timer(self, SAMPLE_MS)
         self._sampler.timeout.connect(self.take_sample)
         self._sampler.start()
-        self._frames = QTimer(self, interval=FRAME_MS)
+        self._frames = timer(self, FRAME_MS)
         self._frames.timeout.connect(self._frame)
         self._frames.start()
 
-        self._usage_saver = QTimer(self, interval=SAVE_EVERY_MS)
+        self._usage_saver = timer(self, SAVE_EVERY_MS)
         self._usage_saver.timeout.connect(self.usage.save)
         self._usage_saver.start()
 
@@ -762,7 +770,9 @@ class Panel(QWidget):
         sub = m.addMenu(T["language"])
         group = QActionGroup(sub)
         for code, name in LANGUAGES.items():
-            a = QAction(name, sub, checkable=True, checked=code == T.lang)
+            a = QAction(name, sub)
+            a.setCheckable(True)
+            a.setChecked(code == T.lang)
             a.triggered.connect(lambda _, c=code: self.set_language(c))
             group.addAction(a)
             sub.addAction(a)
@@ -931,7 +941,8 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
     lock = QLockFile(QDir.temp().filePath(f"ipwave-{os.environ.get('USER') or os.environ.get('USERNAME')}.lock"))
     if not lock.tryLock(100):
-        print("IPWave is already running.", file=sys.stderr)
+        # An older copy may still run after an update; do not fail silently.
+        print("IPWave is already running. Quit it first (right-click, Quit).", file=sys.stderr)
         return 0
     cfg = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "ipwave", "ipwave")
     folder = Path(QStandardPaths.writableLocation(
