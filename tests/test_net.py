@@ -49,6 +49,7 @@ def test_dns_label():
     assert net.dns_label(["9.9.9.9", "1.1.1.1"]) == "9.9.9.9 (Quad9) +1"
     assert net.dns_label(["192.168.1.1"]) == "192.168.1.1 (router)"
     assert net.dns_label(["84.200.69.80"]) == "84.200.69.80"
+    assert net.dns_label(["103.86.96.100", "103.86.99.100"]) == "103.86.96.100 (NordVPN) +1"
     assert net.dns_label([]) == ""
 
 
