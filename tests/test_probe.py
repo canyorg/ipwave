@@ -77,6 +77,16 @@ def test_top_app():
     assert t._linux(SS.format(a=100, b=5_001_000, c=8000)) is None
 
 
+def test_closed_socket_keeps_its_app():
+    now = [0.0]
+    t = probe.TopApp(clock=lambda: now[0])
+    line = "{} 0 0 10.0.0.5:4000 1.2.3.4:443 {}cubic bytes_acked:{} bytes_received:0\n"
+    t._linux(line.format("ESTAB", 'users:(("ipwave",pid=9,fd=5)) ', 1000))
+    for n in (3000, 5000):
+        now[0] += 2
+        assert t._linux(line.format("FIN-WAIT-1", "", n)) == ("ipwave", "rate", 1000)
+
+
 def test_wifi_names():
     assert probe.parse_nmcli("no:Other\nyes:My\\:Net\n") == "My:Net"
     assert probe.parse_netsh("  Name  : Wi-Fi\n  SSID                   : Home 5G\n  BSSID : aa:bb\n") == "Home 5G"

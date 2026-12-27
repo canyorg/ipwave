@@ -37,7 +37,7 @@ class Server(BaseHTTPRequestHandler):
         n = int(self.headers["Content-Length"])
         start, got = time.monotonic(), 0
         while got < n:
-            data = self.rfile.read(10_000)
+            data = self.rfile.read(min(10_000, n - got))
             if not data:
                 return
             got += len(data)
