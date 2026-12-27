@@ -1,0 +1,80 @@
+"""IP history and data totals, kept in two small files on this computer only."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+
+
+class _JsonFile:
+    def __init__(self, path: Path, empty):
+        self.path = Path(path)
+        try:
+            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.data = empty
+        if type(self.data) is not type(empty):
+            self.data = empty
+
+    def save(self):
+        """Write to a side file first, so a crash cannot leave half a file."""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                           "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+class History(_JsonFile):
+    LIMIT = 1000
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "history.json", [])
+
+    def record(self, ip: str, geo, vpn: bool | None, now: datetime | None = None) -> bool:
+        """Add an entry when the address changed, or complete the last one."""
+        last = self.data[-1] if self.data else {}
+        new = last.get("ip") != ip
+        if not new and (last.get("country") or not geo):
+            return False
+        entry = {"time": (now or datetime.now()).isoformat(timespec="seconds") if new else last["time"],
+                 "ip": ip, "country": geo.country if geo else "", "city": geo.city if geo else "",
+                 "isp": geo.isp if geo else "", "vpn": bool(vpn)}
+        if new:
+            self.data.append(entry)
+            del self.data[:-self.LIMIT]
+        else:
+            self.data[-1] = entry
+        self.save()
+        return True
+
+    def clear(self):
+        self.data = []
+        self.save()
+
+
+class Usage(_JsonFile):
+    DAYS = 400
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "usage.json", {})
+
+    def add(self, received: int, sent: int, now: datetime | None = None):
+        if received or sent:
+            day = (now or datetime.now()).strftime("%Y-%m-%d")
+            old = self.data.get(day, [0, 0])
+            self.data[day] = [old[0] + received, old[1] + sent]
+            for k in sorted(self.data)[:-self.DAYS]:
+                del self.data[k]
+
+    def totals(self, now: datetime | None = None) -> tuple[int, int]:
+        """(today, this month), received and sent together"""
+        now = now or datetime.now()
+        month = now.strftime("%Y-%m-")
+        return (sum(self.data.get(now.strftime("%Y-%m-%d"), [0, 0])),
+                sum(sum(v) for k, v in self.data.items() if k.startswith(month)))
