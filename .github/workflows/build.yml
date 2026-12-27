@@ -16,6 +16,8 @@ jobs:
       - run: pip install . pytest
       - run: pytest -q
       - run: xvfb-run -a ipwave --smoke-test
+      - run: ipwave --speed-test
+        continue-on-error: true
 
   windows:
     runs-on: windows-latest
