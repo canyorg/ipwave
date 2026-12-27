@@ -37,6 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: IPWave-windows, path: dist/IPWave.exe}
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create $env:GITHUB_REF_NAME dist/IPWave.exe --generate-notes
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/IPWave.exe --clobber || gh release create "$GITHUB_REF_NAME" dist/IPWave.exe --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
