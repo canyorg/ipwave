@@ -1,4 +1,4 @@
-"""IP history and data totals, kept in two small files on this computer only."""
+"""IP history, speed tests and data totals, kept in small files on this computer only."""
 from __future__ import annotations
 
 import json
@@ -78,3 +78,33 @@ class Usage(_JsonFile):
         month = now.strftime("%Y-%m-")
         return (sum(self.data.get(now.strftime("%Y-%m-%d"), [0, 0])),
                 sum(sum(v) for k, v in self.data.items() if k.startswith(month)))
+
+
+class SpeedLog(_JsonFile):
+    LIMIT = 1000
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "speed.json", [])
+        self.last: dict | None = self.data[-1] if self.data else None
+
+    def record(self, result: dict, isp: str, vpn: bool | None, now: datetime | None = None,
+               keep: bool = True):
+        self.last = {"time": (now or datetime.now()).isoformat(timespec="seconds"),
+                     **result, "isp": isp, "vpn": bool(vpn)}
+        if not keep:          # shown on the panel, but not written down
+            return
+        self.data.append(self.last)
+        del self.data[:-self.LIMIT]
+        self.save()
+
+    def average(self, n: int = 10) -> tuple[int, float, float]:
+        """(how many tests, download, upload) over the last n"""
+        last = self.data[-n:]
+        if not last:
+            return 0, 0.0, 0.0
+        return (len(last), sum(e["down"] for e in last) / len(last),
+                sum(e["up"] for e in last) / len(last))
+
+    def clear(self):
+        self.data, self.last = [], None
+        self.save()

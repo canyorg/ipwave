@@ -18,17 +18,19 @@ if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb;wayland")
 
 from PySide6.QtCore import (QDir, QLocale, QLockFile, QObject, QPoint, QPointF, QRect, QRectF,
-                            QSettings, QStandardPaths, Qt, QTimer, Signal)
-from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QGuiApplication, QIcon,
+                            QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QHeaderView, QMenu,
-                               QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
+                               QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
+                               QTabWidget, QVBoxLayout, QWidget)
 
-from . import net, probe, store
+from . import net, probe, speed, store
+from .i18n import LANGUAGES, T
 
 HERE = Path(__file__).resolve().parent
 W, H, PAD = 284, 142, 12
-MORE = 64              # extra height when the details are open
+MORE = 80              # extra height when the details are open
 SAMPLE_MS = 500        # traffic reading
 FRAME_MS = 50          # wave animation
 POINTS = 60            # 30 seconds of history
@@ -47,42 +49,31 @@ TEXT, DIM = QColor("#eef2f7"), QColor("#8b97a8")
 DOWN, UP, WARN = QColor("#38bdf8"), QColor("#fb923c"), QColor("#f87171")
 GOOD, MAYBE = QColor("#4ade80"), QColor("#facc15")
 
-TR = QLocale.system().language() == QLocale.Language.Turkish
-T = {
-    "wait": "alınıyor…" if TR else "loading…",
-    "offline": "çevrimdışı" if TR else "offline",
-    "noloc": "konum yok" if TR else "no location",
-    "os": "OS",
-    "copied": "kopyalandı" if TR else "copied",
-    "copy": "IP'yi kopyala" if TR else "Copy IP",
-    "copyall": "Tüm bilgileri kopyala" if TR else "Copy all details",
-    "refresh": "Şimdi yenile" if TR else "Refresh now",
-    "hide": "IP'yi gizle" if TR else "Hide IP",
-    "top": "Her zaman üstte" if TR else "Always on top",
-    "auto": "Açılışta başlat" if TR else "Start at login",
-    "more": "Ayrıntıları göster" if TR else "Show details",
-    "leaktest": "DNS testini çalıştır" if TR else "Run DNS test",
-    "notify": "VPN düşünce bildir" if TR else "Notify when VPN drops",
-    "history": "IP geçmişi…" if TR else "IP history…",
-    "keep": "IP geçmişini kaydet" if TR else "Keep IP history",
-    "clear": "Geçmişi sil" if TR else "Clear history",
-    "vpn_down": "VPN bağlantısı düştü" if TR else "VPN connection dropped",
-    "vpn_down_text": ("Trafiğin artık VPN dışından gidiyor." if TR
-                      else "Your traffic is no longer going through the VPN."),
-    "noping": "ping yok" if TR else "no ping",
-    "test": "Test", "app": "App", "data": "Veri" if TR else "Data", "lan": "LAN",
-    "testing": "deneniyor…" if TR else "testing…",
-    "ok": "sızıntı yok" if TR else "no leak",
-    "leak": "SIZINTI" if TR else "LEAK",
-    "check": "kontrol et" if TR else "check",
-    "conns": "bağlantı" if TR else "connections",
-    "udp": "UDP/QUIC veya başka" if TR else "UDP/QUIC or other",
-    "today": "bugün" if TR else "today",
-    "month": "bu ay" if TR else "month",
-    "cols": (["Zaman", "IP", "Konum", "ISP", "VPN"] if TR
-             else ["Time", "IP", "Location", "ISP", "VPN"]),
-    "quit": "Çıkış" if TR else "Quit",
-}
+HELP = "https://github.com/canyorg/ipwave/blob/main/README{}.md"
+
+STYLE = """
+QMenu, QDialog { background: #161b26; color: #eef2f7; }
+QMenu { border: 1px solid #2b3446; padding: 5px; }
+QMenu::item { padding: 5px 22px 5px 26px; border-radius: 5px; }
+QMenu::item:selected { background: #27324a; }
+QMenu::item:disabled { color: #5d6878; }
+QMenu::separator { height: 1px; background: #2b3446; margin: 5px 8px; }
+QToolTip { background: #161b26; color: #eef2f7; border: 1px solid #2b3446; }
+QTabWidget::pane { border: 1px solid #2b3446; }
+QTabBar::tab { background: #161b26; color: #8b97a8; padding: 7px 16px; }
+QTabBar::tab:selected { color: #eef2f7; border-bottom: 2px solid #38bdf8; }
+QTableWidget { background: #10141c; alternate-background-color: #141a25; color: #eef2f7;
+               gridline-color: #222a39; border: none; selection-background-color: #27324a; }
+QHeaderView::section { background: #161b26; color: #8b97a8; border: none; padding: 6px; }
+QLabel { color: #8b97a8; }
+QPushButton { background: #27324a; color: #eef2f7; border: none; border-radius: 5px; padding: 6px 14px; }
+QPushButton:hover { background: #33415f; }
+"""
+
+
+def system_language() -> str:
+    code = QLocale.system().name()[:2]
+    return code if code in LANGUAGES else "en"
 
 
 # --------------------------------------------------------------- background
@@ -180,6 +171,39 @@ class Meter(QObject):
                 next_app = time.monotonic() + APP_EVERY - 0.5
 
 
+class SpeedTest(QObject):
+    """Runs one speed test at a time on its own thread."""
+    progress = Signal(str, float)       # "down" or "up", Mbps right now
+    done = Signal(object, str)          # result or None, name of the error text or ""
+
+    def __init__(self):
+        super().__init__()
+        self._cancel, self._thread = threading.Event(), None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        if not self.running:
+            self._cancel = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(self._cancel,), daemon=True)
+            self._thread.start()
+
+    def stop(self):
+        self._cancel.set()
+
+    def _run(self, cancel):
+        try:
+            self.done.emit(speed.run_test(cancel, self.progress.emit), "")
+        except speed.Cancelled:
+            self.done.emit(None, "")
+        except net.RateLimited:
+            self.done.emit(None, "limited")
+        except speed.Failed:
+            self.done.emit(None, "failed")
+
+
 # ---------------------------------------------------------------- autostart
 
 def launch_command() -> list[str]:
@@ -233,10 +257,15 @@ def ui_font(px: float, bold=False, mono=False) -> QFont:
 
 class Panel(QWidget):
     def __init__(self, settings: QSettings, folder: Path, watcher: Watcher | None = None,
-                 meter: Meter | None = None):
+                 meter: Meter | None = None, tester: SpeedTest | None = None):
         super().__init__()
         self.cfg, self.watcher, self.meter = settings, watcher, meter
+        T.set(self.cfg.value("language", "", str) or system_language())
         self.history, self.usage = store.History(folder), store.Usage(folder)
+        self.speeds, self.tester = store.SpeedLog(folder), tester
+        self.test_now: tuple[str, float] | None = None      # direction and speed while testing
+        self.test_note = ""
+        self.test_context = ("", None)                      # ISP and VPN at the start
         self.guard = probe.VpnGuard()
         self.vpn, self.lan, self.wifi = None, None, ""
         self.ping: tuple[float | None, int] | None = None
@@ -282,6 +311,9 @@ class Panel(QWidget):
         self._usage_saver.timeout.connect(self.usage.save)
         self._usage_saver.start()
 
+        if tester:
+            tester.progress.connect(self.set_test_progress)
+            tester.done.connect(self.set_test_result)
         if meter:
             meter.want_app = self.open
             meter.ping.connect(self.set_ping)
@@ -341,6 +373,8 @@ class Panel(QWidget):
         self.ping, self.resolver, self.tested = None, None, False
         if self.meter:
             self.meter.online, self.meter.restart = nic is not None, True
+        if self.test_now:      # half on the VPN and half off it would mean nothing
+            self.stop_speed_test()
         if self.guard.update(vpn) == "down" and self.notify:
             self.alert(T["vpn_down"], T["vpn_down_text"])
         self.update()
@@ -359,6 +393,30 @@ class Panel(QWidget):
 
     def set_app(self, app):
         self.top_app = app
+        self.update()
+
+    def start_speed_test(self):
+        if self.tester and not self.tester.running and self.nic:
+            self.toggle_details(True)
+            self.test_now, self.test_note = ("down", 0.0), ""
+            self.test_context = (self.geo.isp if self.geo else "", self.vpn)
+            self.tester.start()
+            self.update()
+
+    def stop_speed_test(self):
+        if self.tester:
+            self.tester.stop()
+
+    def set_test_progress(self, kind, mbps):
+        self.test_now = (kind, mbps)
+        self.update()
+
+    def set_test_result(self, result, error):
+        self.test_now, self.test_note = None, error
+        if result:
+            self.speeds.record(result, *self.test_context, keep=self.keep)
+            if self._history_window:
+                self._history_window.fill()
         self.update()
 
     def alert(self, title, text):
@@ -410,7 +468,7 @@ class Panel(QWidget):
         if loss == 100:
             return T["noping"]
         text = "—" if ms is None else f"{ms:.0f} ms"
-        return f"{text} · %{loss}" if loss and TR else f"{text} · {loss}%" if loss else text
+        return f"{text} · {T.percent(loss)}" if loss else text
 
     def verdict(self) -> str:
         if not self.resolver:
@@ -442,6 +500,20 @@ class Panel(QWidget):
         day, month = self.usage.totals()
         return f"{T['today']} {net.human_size(day)} · {T['month']} {net.human_size(month)}"
 
+    def speed_text(self) -> str:
+        if self.test_now:
+            kind, mbps = self.test_now
+            return f"{'↓' if kind == 'down' else '↑'} {speed.human_mbps(mbps)} {T['mbps']}…"
+        if self.test_note:
+            return T[self.test_note]
+        last = self.speeds.last
+        if not last:
+            return T["start"]
+        when = datetime.fromisoformat(last["time"])
+        when = when.strftime("%H:%M" if when.date() == datetime.now().date() else "%d.%m.")
+        return (f"↓ {speed.human_mbps(last['down'])}  ↑ {speed.human_mbps(last['up'])} "
+                f"{T['mbps']} · {when}")
+
     def lan_text(self) -> str:
         ip = "•••" if self.hidden and self.lan else self.lan
         return " · ".join(x for x in (ip, self.wifi) if x) or "—"
@@ -452,6 +524,7 @@ class Panel(QWidget):
                           f"ISP: {self.geo.isp if self.geo else '-'}",
                           f"DNS: {', '.join(self.dns) or '-'}", f"DNS test: {self.leak_text()}",
                           f"VPN: {'-' if self.vpn is None else 'on' if self.vpn else 'off'}",
+                          f"Speed: {self.speed_text()}",
                           f"Ping: {self.ping_text() or '-'}", f"LAN: {self.lan_text()}",
                           f"OS: {self.os_text}"])
 
@@ -530,18 +603,21 @@ class Panel(QWidget):
                 ("DNS", net.dns_label(self.dns) or "—", WARN if v == "leak" else TEXT, 0),
                 (T["os"], self.os_text, TEXT, 18)]
         if self.open:
-            rows += [(T["test"], self.leak_text(), tint, 0), (T["app"], self.app_text(), TEXT, 0),
+            rows += [(T["test"], self.leak_text(), tint, 0),
+                     (T["speed"], self.speed_text(), DOWN if self.test_now else TEXT, 18),
+                     (T["app"], self.app_text(), TEXT, 0),
                      (T["data"], self.usage_text(), TEXT, 0), (T["lan"], self.lan_text(), TEXT, 0)]
         font = ui_font(11)
         fm = QFontMetrics(font)
         p.setFont(font)
+        gap = max(32, 8 + max(fm.horizontalAdvance(row[0]) for row in rows))
         for i, (k, text, color, reserve) in enumerate(rows):
             y = 36 + i * 16
             p.setPen(DIM)
-            p.drawText(QRect(PAD, y, 30, 16), Qt.AlignmentFlag.AlignVCenter, k)
+            p.drawText(QRect(PAD, y, gap, 16), Qt.AlignmentFlag.AlignVCenter, k)
             p.setPen(color)
-            room = W - 2 * PAD - 32 - reserve
-            p.drawText(QRect(PAD + 32, y, room, 16), Qt.AlignmentFlag.AlignVCenter,
+            room = W - 2 * PAD - gap - reserve
+            p.drawText(QRect(PAD + gap, y, room, 16), Qt.AlignmentFlag.AlignVCenter,
                        fm.elidedText(text, Qt.TextElideMode.ElideRight, room))
         right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
         if self.vpn is not None:
@@ -560,6 +636,17 @@ class Panel(QWidget):
         p.drawPolyline([QPointF(c.x() - 4, c.y() - dy), QPointF(c.x(), c.y() + dy),
                         QPointF(c.x() + 4, c.y() - dy)])
 
+        if self.open:          # play or stop sign of the speed test
+            c = QPointF(W - PAD - 6, self.speed_rect().center().y() + 0.5)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(DOWN)
+            if self.test_now:
+                p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7))
+            else:
+                p.drawPolygon([QPointF(c.x() - 3, c.y() - 4.5), QPointF(c.x() + 4.5, c.y()),
+                               QPointF(c.x() - 3, c.y() + 4.5)])
+            p.setBrush(Qt.BrushStyle.NoBrush)
+
         font = ui_font(11, True)
         p.setFont(font)
         r = QRect(PAD, self.height() - 56, W - 2 * PAD, 14)
@@ -573,6 +660,9 @@ class Panel(QWidget):
 
     def arrow_rect(self) -> QRect:
         return QRect(W - PAD - 16, 68, 20, 16)
+
+    def speed_rect(self) -> QRect:
+        return QRect(PAD, 100, W - 2 * PAD, 16) if self.open else QRect()
 
     def _wave(self, p, data, color, direction):
         """Incoming grows up from the middle line, outgoing grows down."""
@@ -610,7 +700,7 @@ class Panel(QWidget):
 
     def mouseMoveEvent(self, e):
         pos = e.position().toPoint()
-        over = self.arrow_rect().contains(pos) or (self.ip_rect().contains(pos) and self.addr)
+        over = self.speed_rect().contains(pos) or self.arrow_rect().contains(pos) or (self.ip_rect().contains(pos) and self.addr)
         self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
         if self._press is not None and (pos - self._press).manhattanLength() > 4:
             start, self._press = self._press, None
@@ -624,6 +714,8 @@ class Panel(QWidget):
             self.copy(self.addr)
         elif self._press is not None and self.arrow_rect().contains(self._press):
             self.toggle_details(not self.open)
+        elif self._press is not None and self.speed_rect().contains(self._press):
+            self.stop_speed_test() if self.test_now else self.start_speed_test()
         self._press = None
 
     def copy(self, text):
@@ -652,6 +744,10 @@ class Panel(QWidget):
         add(T["copy"], lambda: self.copy(self.addr), enabled=bool(self.addr))
         add(T["copyall"], lambda: self.copy(self.details()))
         add(T["refresh"], self.refresh)
+        if self.test_now:
+            add(T["speedstop"], self.stop_speed_test)
+        else:
+            add(T["speedtest"], self.start_speed_test, enabled=bool(self.nic))
         add(T["leaktest"], self.run_leak_test)
         add(T["history"], self.show_history)
         m.addSeparator()
@@ -663,8 +759,25 @@ class Panel(QWidget):
         if Autostart.supported:
             add(T["auto"], lambda on: Autostart.set(on), Autostart.enabled())
         m.addSeparator()
+        sub = m.addMenu(T["language"])
+        group = QActionGroup(sub)
+        for code, name in LANGUAGES.items():
+            a = QAction(name, sub, checkable=True, checked=code == T.lang)
+            a.triggered.connect(lambda _, c=code: self.set_language(c))
+            group.addAction(a)
+            sub.addAction(a)
+        add(T["help"], lambda: QDesktopServices.openUrl(
+            QUrl(HELP.format("" if T.lang == "en" else "." + T.lang))))
         add(T["quit"], QApplication.quit)
         return m
+
+    def set_language(self, code):
+        T.set(code)
+        self.cfg.setValue("language", code)
+        if self._history_window:
+            self._history_window.close()
+        self._tooltip()
+        self.update()
 
     def refresh(self):
         if self.watcher:
@@ -697,7 +810,7 @@ class Panel(QWidget):
         self.cfg.setValue("keep_history", on)
 
     def show_history(self):
-        self._history_window = HistoryWindow(self.history)
+        self._history_window = HistoryWindow(self.history, self.speeds)
         self._history_window.show()
 
     def toggle_hidden(self, on):
@@ -716,45 +829,102 @@ class Panel(QWidget):
 
 
 class HistoryWindow(QDialog):
-    def __init__(self, history: store.History):
+    def __init__(self, history: store.History, speeds: store.SpeedLog):
         super().__init__()
-        self.history = history
+        self.history, self.speeds = history, speeds
         self.setWindowTitle("IPWave — " + T["history"].rstrip("…"))
-        self.resize(680, 380)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(T["cols"])
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.verticalHeader().hide()
-        head = self.table.horizontalHeader()
-        head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        clear = buttons.addButton(T["clear"], QDialogButtonBox.ButtonRole.DestructiveRole)
+        self.resize(760, 400)
+        self.summary = QLabel()
+        self.speed_table = self._table(T["speed_cols"], stretch=5)
+        self.ip_table = self._table(T["ip_cols"], stretch=3)
+        page = QWidget()
+        inner = QVBoxLayout(page)
+        inner.addWidget(self.summary)
+        inner.addWidget(self.speed_table)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(page, T["tab_speed"])
+        self.tabs.addTab(self.ip_table, T["tab_ip"])
+        clear, close = QPushButton(T["clear"]), QPushButton(T["close"])
         clear.clicked.connect(self.clear)
-        buttons.rejected.connect(self.close)
+        close.clicked.connect(self.close)
+        for button in (clear, close):
+            button.setAutoDefault(False)
+        row = QHBoxLayout()
+        row.addWidget(clear)
+        row.addStretch()
+        row.addWidget(close)
         box = QVBoxLayout(self)
-        box.addWidget(self.table)
-        box.addWidget(buttons)
+        box.addWidget(self.tabs)
+        box.addLayout(row)
         self.fill()
+
+    @staticmethod
+    def _table(columns: str, stretch: int) -> QTableWidget:
+        names = columns.split("|")
+        t = QTableWidget(0, len(names))
+        t.setHorizontalHeaderLabels(names)
+        t.setAlternatingRowColors(True)
+        t.setShowGrid(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        t.verticalHeader().hide()
+        head = t.horizontalHeader()
+        head.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        head.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+        return t
+
+    @staticmethod
+    def _rows(table: QTableWidget, rows: list[list[str]]):
+        table.setRowCount(len(rows))
+        for y, row in enumerate(rows):
+            for x, text in enumerate(row):
+                table.setItem(y, x, QTableWidgetItem(text))
 
     def fill(self):
-        self.table.setRowCount(0)
-        for e in reversed(self.history.data):
-            when = datetime.fromisoformat(e["time"]).strftime("%d.%m.%Y %H:%M")
-            place = ", ".join(x for x in (e.get("country"), e.get("city")) if x)
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            for col, text in enumerate([when, e["ip"], place, e.get("isp", ""), "✓" if e.get("vpn") else ""]):
-                self.table.setItem(row, col, QTableWidgetItem(text))
+        def when(e):
+            return datetime.fromisoformat(e["time"]).strftime("%d.%m.%Y %H:%M")
+
+        def ms(v):
+            return "—" if v is None else f"{v:.0f} ms"
+
+        def tick(e):
+            return "✓" if e.get("vpn") else ""
+
+        def mbps(v):
+            return f"{speed.human_mbps(v)} {T['mbps']}"
+
+        self._rows(self.speed_table, [
+            [when(e), "↓ " + mbps(e["down"]), "↑ " + mbps(e["up"]), ms(e.get("ping")),
+             ms(e.get("loaded")), e.get("isp", ""), tick(e)] for e in reversed(self.speeds.data)])
+        self._rows(self.ip_table, [
+            [when(e), e["ip"], ", ".join(x for x in (e.get("country"), e.get("city")) if x),
+             e.get("isp", ""), tick(e)] for e in reversed(self.history.data)])
+        n, down, up = self.speeds.average()
+        self.summary.setText(f"{T['average'].format(n=n)}:  ↓ {mbps(down)}   ↑ {mbps(up)}" if n else T["empty"])
 
     def clear(self):
-        self.history.clear()
+        (self.speeds if self.tabs.currentIndex() == 0 else self.history).clear()
         self.fill()
+
+
+def speed_test_in_terminal() -> int:
+    """ipwave --speed-test"""
+    try:
+        r = speed.run_test(threading.Event())
+    except (speed.Failed, net.RateLimited) as e:
+        print(f"Speed test failed: {e or 'server busy'}", file=sys.stderr)
+        return 1
+    print(f"Download: {r['down']} Mbps\nUpload: {r['up']} Mbps\n"
+          f"Ping: {r['ping']} ms\nPing under load: {r['loaded']} ms")
+    return 0
 
 
 def main() -> int:
+    if "--speed-test" in sys.argv:
+        return speed_test_in_terminal()
     app = QApplication(sys.argv)
+    app.setStyleSheet(STYLE)
     app.setApplicationName("IPWave")
     app.setDesktopFileName("ipwave")
     app.setWindowIcon(QIcon(str(HERE / "icon.png")))
@@ -766,8 +936,8 @@ def main() -> int:
     cfg = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "ipwave", "ipwave")
     folder = Path(QStandardPaths.writableLocation(
         QStandardPaths.StandardLocation.GenericDataLocation)) / "ipwave-data"
-    watcher, meter = Watcher(), Meter()
-    panel = Panel(cfg, folder, watcher, meter)
+    watcher, meter, tester = Watcher(), Meter(), SpeedTest()
+    panel = Panel(cfg, folder, watcher, meter, tester)
     panel.show()
     if sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable():
         tray_menu = QMenu()          # Windows shows notifications through a tray icon
@@ -781,6 +951,7 @@ def main() -> int:
     meter.start()
     app.aboutToQuit.connect(watcher.stop)
     app.aboutToQuit.connect(meter.stop)
+    app.aboutToQuit.connect(tester.stop)
     app.aboutToQuit.connect(panel.usage.save)
     if "--smoke-test" in sys.argv:   # used by CI: start, run briefly, exit
         QTimer.singleShot(8000, lambda: (print(panel.details()), app.quit()))
