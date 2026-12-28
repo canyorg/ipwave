@@ -154,3 +154,78 @@ def test_manual_test_never_alerts(tmp_path, monkeypatch):
     w.show_history()
     w._history_window.clear()
     assert not w.report.problems
+
+
+def test_vpn_reconnect_is_quiet_but_a_real_drop_is_not(tmp_path, monkeypatch):
+    w = daily(tmp_path, monkeypatch)
+    w.set_nic("nordlynx", True, "192.168.1.2")
+    w.set_nic("wlan0", False, "192.168.1.2")
+    assert w.said == [] and w._drop.isActive() and w.vpn is False    # the light is red at once
+    w.set_nic("nordtun", True, "192.168.1.2")
+    assert w.said == [] and not w._drop.isActive()                   # only reconnected
+    w.set_nic("wlan0", False, "192.168.1.2")
+    w.vpn_dropped()
+    assert [x[0] for x in w.said] == [T["vpn_down"]]
+    w.set_nic("nordtun", True, "192.168.1.2")
+    assert [x[0] for x in w.said] == [T["vpn_down"], T["vpn_up"]]
+
+
+def test_drop_while_offline_waits(tmp_path, monkeypatch):
+    w = daily(tmp_path, monkeypatch)
+    w.set_nic("nordlynx", True, None)
+    w.set_nic("wlan0", False, None)
+    w.set_nic(None, None, None)
+    w.vpn_dropped()
+    assert w.said == [] and w._drop.isActive()
+
+
+def test_old_address_disappears_when_the_network_changes(tmp_path, monkeypatch):
+    w = daily(tmp_path, monkeypatch)
+    w.set_nic("nordlynx", True, "192.168.1.2")
+    assert w.addr is None and w.place_text() == T["wait"]
+    w.set_ip("203.0.113.9", Geo("DE", "X", "VPN Ltd"))
+    w.set_nic("nordlynx", True, "192.168.1.2")                       # refreshed by hand
+    assert w.addr == "203.0.113.9"
+
+
+def test_watcher_sees_vpn_while_lookups_hang(monkeypatch):
+    now = {"nic": "nordlynx", "number": 7}
+    ips = {"nordlynx": "10.5.0.2", "wlan0": "192.168.0.114"}
+    monkeypatch.setattr(A, "LOCAL_EVERY", 0.05)
+    monkeypatch.setattr(A.net, "local_ip", lambda: ips[now["nic"]])
+    monkeypatch.setattr(A.net, "active_nic", lambda ip: now["nic"])
+    monkeypatch.setattr(A.socket, "if_nametoindex", lambda n: now["number"])
+    monkeypatch.setattr(A.probe, "is_vpn", lambda n, ip=None: n != "wlan0")
+    monkeypatch.setattr(A.probe, "lan_ip", lambda *a: None)
+    monkeypatch.setattr(A.probe, "wifi_name", lambda: "")
+    monkeypatch.setattr(A.probe, "real_resolver", lambda s: None)
+    monkeypatch.setattr(A.net, "dns_servers", lambda ip: [])
+    monkeypatch.setattr(A.net.GeoLookup, "__call__", lambda self, ip: Geo("DE", "X", ip))
+
+    def public_ip():
+        if now["nic"] == "wlan0":
+            time.sleep(1.5)          # hangs, and is answered over the next route
+        return f"203.0.113.{now['number']}"
+    monkeypatch.setattr(A.net, "public_ip", public_ip)
+    w, seen, ips_seen = A.Watcher(), [], []
+    w.adapter.connect(lambda nic, vpn, lan: seen.append(vpn))
+    w.ip.connect(lambda ip, geo: ips_seen.append(ip))
+
+    def spin(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            qt.processEvents()
+            time.sleep(0.01)
+    w.start()
+    spin(0.4)
+    now.update(nic="wlan0", number=2)
+    spin(0.3)
+    now.update(nic="nordlynx", number=8)        # same name and address, new adapter
+    spin(0.3)
+    assert seen == [True, False, True]          # although the lookup still hangs
+    spin(1.6)
+    assert ips_seen == ["203.0.113.7", "203.0.113.8"]
+    now.update(number=9)                        # another server in the same tunnel setup
+    spin(0.4)
+    assert ips_seen[-1] == "203.0.113.9"
+    w.stop()

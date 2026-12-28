@@ -6,7 +6,7 @@ from ipwave.net import Geo
 
 
 def test_vpn_names(tmp_path):
-    for nic in ("wg0-mullvad", "tun0", "Mullvad", "ProtonVPN", "nordlynx"):
+    for nic in ("wg0-mullvad", "tun0", "Mullvad", "ProtonVPN", "nordlynx", "nordtun"):
         assert probe.is_vpn(nic) is True
     assert probe.is_vpn(None) is None
 
@@ -17,6 +17,12 @@ def test_vpn_by_kernel_type(tmp_path, monkeypatch):
     for name, text in (("office", "DEVTYPE=wireguard\n"), ("wlp0s20f3", "DEVTYPE=wlan\n")):
         (tmp_path / name).mkdir()
         (tmp_path / name / "uevent").write_text(text)
+    for name, kind in (("acme0", "65534"), ("wwan0", "65534"), ("enp3s0", "1")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "type").write_text(kind + "\n")
+    assert probe.is_vpn("acme0", sysfs=str(tmp_path)) is True
+    assert probe.is_vpn("wwan0", sysfs=str(tmp_path)) is False
+    assert probe.is_vpn("enp3s0", sysfs=str(tmp_path)) is False
     assert probe.is_vpn("office", sysfs=str(tmp_path)) is True
     assert probe.is_vpn("wlp0s20f3", sysfs=str(tmp_path)) is False
 
