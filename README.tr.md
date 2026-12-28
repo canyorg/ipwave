@@ -8,7 +8,7 @@ Masaüstünde duran ve tek bakışta şu soruyu yanıtlayan küçük bir panel: 
 
 ## Ne işe yarar
 
-- **VPN gerçekten açık mı, görürsün.** Trafik VPN'den gidiyorsa ışık yeşil, gitmiyorsa kırmızıdır. VPN düşünce bildirim gelir.
+- **VPN gerçekten açık mı, görürsün.** Trafik VPN'den gidiyorsa ışık yeşil, gitmiyorsa kırmızıdır. VPN 8 saniyeden uzun düşerse bildirim gelir, geri gelince bir tane daha.
 - **DNS sızıntısını yakalar.** VPN açıkken bile internet sağlayıcın hangi sitelere girdiğini görüyor olabilir.
 - **İnternetini ölçer.** İndirme, yükleme ve ping, geçmişiyle birlikte. Hattın gerçek hızını sağlayıcına gösterebilirsin.
 - **Neyin yavaş olduğunu buldurur.** Ping, paket kaybı ve en çok trafik yapan uygulama; sorun hatta mı, bir indirmede mi, yoksa tek bir sitede mi, gösterir.
@@ -114,7 +114,7 @@ Bunlar resmi standart değil, pratik ölçülerdir.
 
 ## Yenilenme sıklığı
 
-Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 3 sn · en çok trafik yapan uygulama 4 sn (ayrıntılar açıkken) · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi günde bir ve sen başlatınca.
+Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 1,5 sn · en çok trafik yapan uygulama 4 sn (ayrıntılar açıkken) · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi günde bir ve sen başlatınca.
 
 ## Gizlilik
 

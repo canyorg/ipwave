@@ -8,7 +8,7 @@ Ein kleines Fenster auf dem Desktop, das auf einen Blick zeigt: **Wie bin ich ge
 
 ## Wofür es gut ist
 
-- **Sehen, ob das VPN wirklich an ist.** Der Punkt ist grün, wenn dein Datenverkehr durch ein VPN läuft, sonst rot. Bricht das VPN ab, bekommst du eine Meldung.
+- **Sehen, ob das VPN wirklich an ist.** Der Punkt ist grün, wenn dein Datenverkehr durch ein VPN läuft, sonst rot. Bricht das VPN länger als 8 Sekunden ab, bekommst du eine Meldung und eine weitere, wenn es zurück ist.
 - **DNS-Lecks finden.** Auch bei aktivem VPN kann dein Internetanbieter noch sehen, welche Seiten du aufrufst.
 - **Das Internet messen.** Download, Upload und Ping mit Verlauf. So kannst du deinem Anbieter zeigen, wie schnell der Anschluss wirklich ist.
 - **Herausfinden, was langsam ist.** Ping, Paketverlust und die aktivste App zeigen, ob es am Anschluss, an einem Download oder nur an einer Website liegt.
@@ -114,7 +114,7 @@ Das sind Faustregeln, keine Normen.
 
 ## Wie oft aktualisiert wird
 
-Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 3 s · aktivste App alle 4 s bei geöffneten Details · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest einmal am Tag und wenn du ihn startest.
+Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 1,5 s · aktivste App alle 4 s bei geöffneten Details · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest einmal am Tag und wenn du ihn startest.
 
 ## Datenschutz
 

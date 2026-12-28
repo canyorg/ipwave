@@ -8,7 +8,7 @@ A small panel that floats on your desktop and answers one question at a glance: 
 
 ## What it is for
 
-- **See whether your VPN is really on.** The light is green when your traffic goes through a VPN and red when it does not. You get a notification when the VPN drops.
+- **See whether your VPN is really on.** The light is green when your traffic goes through a VPN and red when it does not. You get a notification when the VPN drops for more than 8 seconds, and another when it is back.
 - **Find DNS leaks.** A VPN can be on while your own provider still sees which sites you look up.
 - **Measure your internet.** Download, upload and ping, with a history, so you can show your provider how fast the line really is.
 - **Find out what is slow.** Ping, packet loss and the busiest app tell you whether it is the line, a download or just one website.
@@ -114,7 +114,7 @@ These are rules of thumb, not standards.
 
 ## How often it refreshes
 
-Traffic every 0.5 s · ping every 2 s · network and VPN changes every 3 s · busiest app every 4 s while the details are open · DNS every 15 s · public IP every 60 s · DNS test after an IP change and every 10 minutes · location only for a new address · speed test once a day and when you start it.
+Traffic every 0.5 s · ping every 2 s · network and VPN changes every 1.5 s · busiest app every 4 s while the details are open · DNS every 15 s · public IP every 60 s · DNS test after an IP change and every 10 minutes · location only for a new address · speed test once a day and when you start it.
 
 ## Privacy
 
