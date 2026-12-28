@@ -35,7 +35,8 @@ def run(*cmd: str, timeout=4) -> str:
 # ---------------------------------------------------------------------- VPN
 
 VPN_NAME = re.compile(r"^(wg|tun|tap|ppp|utun|nordlynx|proton|tailscale|zt)|"
-                      r"mullvad|wireguard|openvpn|vpn|nordlynx|tailscale", re.I)
+                      r"mullvad|wireguard|openvpn|vpn|^nord|tailscale", re.I)
+TUNNEL_TYPES = {"65534", "512", "768", "778"}      # kernel: no link layer, PPP, IPIP, GRE
 VPN_DRIVER = re.compile(r"wireguard|wintun|tap-windows|tap-|openvpn|mullvad|vpn|tailscale", re.I)
 
 
@@ -49,6 +50,12 @@ def is_vpn(nic: str | None, ip: str | None = None, sysfs="/sys/class/net") -> bo
         try:
             with open(f"{sysfs}/{nic}/uevent", encoding="utf-8") as f:
                 if "DEVTYPE=wireguard" in f.read():
+                    return True
+        except OSError:
+            pass
+        try:      # WireGuard, tun and OpenVPN's kernel driver all have no link layer
+            with open(f"{sysfs}/{nic}/type", encoding="utf-8") as f:
+                if f.read().strip() in TUNNEL_TYPES and not nic.startswith("ww"):   # ww: mobile modem
                     return True
         except OSError:
             pass

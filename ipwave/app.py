@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -38,7 +39,9 @@ FRAME_MS = 50          # wave animation
 POINTS = 60            # 30 seconds of history
 IP_EVERY = 60          # seconds between public IP checks
 RETRY_EVERY = 10       # same, while offline
-LOCAL_EVERY = 3        # adapter change check (VPN on/off, other Wi-Fi)
+LOCAL_EVERY = 1.5      # adapter change check (VPN on/off, other Wi-Fi)
+STARTUP = 15           # seconds before a new connection without answers counts as offline
+DROP_MS = 8000         # a VPN that is back within this time only reconnected
 DNS_EVERY = 15
 LEAK_EVERY = 600       # DNS leak check; also after every IP change
 PING_EVERY = 2
@@ -94,52 +97,88 @@ class Watcher(QObject):
 
     def __init__(self):
         super().__init__()
-        self._wake, self._stop = threading.Event(), False
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._geo = net.GeoLookup()
+        self._round = 0          # grows with every network change
 
     def start(self):
-        self._thread.start()
+        threading.Thread(target=self._watch, daemon=True).start()
 
     def refresh(self):
         self._wake.set()
 
     def stop(self):
-        self._stop = True
+        self._stop.set()
         self._wake.set()
 
-    def _run(self):
-        geo = net.GeoLookup()
-        seen, last_addr, servers = object(), None, []
-        next_ip = next_dns = next_leak = next_wifi = 0.0
-        while not self._stop:
-            now = time.monotonic()
-            local = net.local_ip()
-            nic = net.active_nic(local)
-            if (local, nic) != seen or self._wake.is_set():
-                seen, next_ip, next_dns, next_leak, next_wifi = (local, nic), 0.0, 0.0, 0.0, 0.0
-                self._wake.clear()
+    @staticmethod
+    def _look() -> tuple:
+        """What identifies the current route. A VPN that reconnects often gets
+        the same name and address again, but its adapter has a new number."""
+        local = net.local_ip()
+        nic = net.active_nic(local)
+        try:
+            number = socket.if_nametoindex(nic) if nic else 0
+        except OSError:
+            number = 0
+        return local, nic, number
+
+    def _watch(self):
+        """Only looks at the adapters, so slow internet can never delay the VPN light."""
+        seen = None
+        while not self._stop.is_set():
+            asked = self._wake.is_set()
+            self._wake.clear()
+            now = self._look()
+            if now != seen or asked:
+                seen = now
+                self._round += 1
+                local, nic, _ = now
                 vpn = probe.is_vpn(nic, local)
                 self.adapter.emit(nic, vpn, probe.lan_ip(local, vpn))
+                threading.Thread(target=self._fetch, args=(self._round, now), daemon=True).start()
+            self._wake.wait(LOCAL_EVERY)
+
+    def _fetch(self, my_round: int, look: tuple):
+        """Slow questions about one connection. Ends when the network changes."""
+        local, start = look[0], time.monotonic()
+        last_addr, servers = None, []
+        next_ip = next_dns = next_leak = next_wifi = 0.0
+
+        def valid():      # an answer that came over another route is worthless
+            return self._round == my_round and not self._stop.is_set() and self._look() == look
+
+        while self._round == my_round and not self._stop.is_set():
+            now = time.monotonic()
             if now >= next_dns:
                 servers = net.dns_servers(local)
-                self.dns.emit(servers)
+                if valid():
+                    self.dns.emit(servers)
                 next_dns = now + DNS_EVERY
             if now >= next_ip:
                 addr = net.public_ip() if local else None
-                if self._stop:
-                    return
-                self.ip.emit(addr, geo(addr) if addr else None)
-                next_ip = time.monotonic() + (IP_EVERY if addr else RETRY_EVERY)
+                place = self._geo(addr) if addr else None
+                if not valid():
+                    self._stop.wait(0.5)
+                    continue
+                early = local and not addr and time.monotonic() - start < STARTUP
+                if not early:       # a new VPN tunnel needs a moment before it carries data
+                    self.ip.emit(addr, place)
+                next_ip = time.monotonic() + (IP_EVERY if addr else 2 if early else RETRY_EVERY)
                 if addr != last_addr:
                     last_addr, next_leak = addr, 0.0
             if now >= next_leak and last_addr:
                 found = probe.real_resolver(servers)
-                self.resolver.emit(geo(found) if found else None)
+                place = self._geo(found) if found else None
+                if valid():
+                    self.resolver.emit(place)
                 next_leak = time.monotonic() + LEAK_EVERY
             if now >= next_wifi:
-                self.wifi.emit(probe.wifi_name())
+                name = probe.wifi_name()
+                if valid():
+                    self.wifi.emit(name)
                 next_wifi = now + WIFI_EVERY
-            self._wake.wait(LOCAL_EVERY)
+            self._stop.wait(1)
 
 
 class Meter(QObject):
@@ -301,6 +340,7 @@ class Panel(QWidget):
         self._report_window = None
         self.report_wanted.connect(self.show_report)
         self.guard = probe.VpnGuard()
+        self.drop_told = False
         self.vpn, self.lan, self.wifi = None, None, ""
         self.ping: tuple[float | None, int] | None = None
         self.resolver, self.tested = None, False
@@ -345,6 +385,8 @@ class Panel(QWidget):
         self._usage_saver.timeout.connect(self.usage.save)
         self._usage_saver.start()
 
+        self._drop = timer(self, DROP_MS, once=True)
+        self._drop.timeout.connect(self.vpn_dropped)
         self._daily = timer(self, 30_000)
         self._daily.timeout.connect(self.daily_check)
         self._daily.start()
@@ -407,6 +449,8 @@ class Panel(QWidget):
         self.setToolTip("" if self.hidden else self.details())
 
     def set_nic(self, nic, vpn, lan):
+        if (nic, vpn) != (self.nic, self.vpn):      # the old address no longer applies
+            self.addr, self.geo, self.loaded = None, None, nic is None
         self.nic, self.vpn, self.lan = nic, vpn, lan
         self.not_before = max(self.not_before, time.monotonic() + SETTLE)
         self.ping, self.resolver, self.tested = None, None, False
@@ -414,9 +458,23 @@ class Panel(QWidget):
             self.meter.online, self.meter.restart = nic is not None, True
         if self.test_now:      # half on the VPN and half off it would mean nothing
             self.stop_speed_test()
-        if self.guard.update(vpn) == "down" and self.notify:
-            self.alert(T["vpn_down"], T["vpn_down_text"])
+        event = self.guard.update(vpn)
+        if event == "down":
+            self._drop.start()
+        elif event == "up":
+            self._drop.stop()
+            if self.drop_told and self.notify:
+                self.alert(T["vpn_up"], T["vpn_up_text"])
+            self.drop_told = False
         self.update()
+
+    def vpn_dropped(self):
+        if self.vpn is None:           # offline right now, so nothing leaks: look again later
+            self._drop.start()
+        elif not self.vpn:
+            self.drop_told = True
+            if self.notify:
+                self.alert(T["vpn_down"], T["vpn_down_text"])
 
     def set_wifi(self, name):
         self.wifi = name
@@ -612,7 +670,7 @@ class Panel(QWidget):
         rest = sum(recent) / len(recent) - value
         if rest > max(value, 100_000):
             return f"{T['udp']} · {net.human_rate(rest)}"
-        return f"{name or '?'} · {net.human_rate(value)}"
+        return f"{name or T['system']} · {net.human_rate(value)}"
 
     def usage_text(self) -> str:
         day, month = self.usage.totals()
