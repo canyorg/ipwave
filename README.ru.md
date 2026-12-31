@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" alt="SysNet Monitoring logo" width="96">
+
 # SysNet Monitoring
 
 [English](README.md) · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · **Русский**
