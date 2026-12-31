@@ -74,13 +74,19 @@ rm -rf build ./*.egg-info
 mkdir -p "$(dirname "$bin")" "$(dirname "$desktop")" "$(dirname "$icon")"
 ln -sf "$app/bin/sysnet" "$bin"
 cp sysnet/icon.png "$icon"
+# A cache left by another program would hide the new icon until its folder counts as changed.
+touch "$data/icons/hicolor"
+if command -v gtk-update-icon-cache >/dev/null && [[ -e "$data/icons/hicolor/icon-theme.cache" ]]; then
+  gtk-update-icon-cache -q -f -t "$data/icons/hicolor" || true
+fi
 cat > "$desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=SysNet Monitoring
 Comment=Public IP, ISP, DNS and live traffic
 Exec="$app/bin/sysnet"
-Icon=sysnet
+Icon=$icon
+StartupWMClass=sysnet
 Terminal=false
 Categories=Network;Monitor;
 EOF
@@ -91,6 +97,7 @@ if ! QT_QPA_PLATFORM=offscreen "$app/bin/sysnet" --smoke-test >/dev/null; then
   exit 1
 fi
 trap - ERR
+if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$(dirname "$desktop")" || true; fi
 rm -rf "$app.old"
 rm -rf "$data/ipwave"
 rm -f "$HOME/.local/bin/ipwave" "$data/applications/ipwave.desktop" "$data/icons/hicolor/256x256/apps/ipwave.png"

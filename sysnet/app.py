@@ -349,7 +349,7 @@ class Autostart:
         elif on:
             cls._file().parent.mkdir(parents=True, exist_ok=True)
             cls._file().write_text("[Desktop Entry]\nType=Application\nName=SysNet Monitoring\n"
-                                   f"Exec={cmd}\nIcon=sysnet\nTerminal=false\n", encoding="utf-8")
+                                   f"Exec={cmd}\nIcon={HERE / 'icon.png'}\nTerminal=false\n", encoding="utf-8")
         else:
             cls._file().unlink(missing_ok=True)
 
@@ -1633,7 +1633,7 @@ class Panel(QWidget):
             self.alert_report = report
             self.tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Warning)
         elif tool := shutil.which("notify-send"):
-            cmd = [tool, "-u", "normal" if report else "critical", "-a", "SysNet Monitoring", "-i", "sysnet"]
+            cmd = [tool, "-u", "normal" if report else "critical", "-a", "SysNet Monitoring", "-i", str(HERE / "icon.png")]
             word = T["open_report" if report == "report" else "open_details"]
             button = ["-A", f"open={word}"] if report else []
             threading.Thread(target=self._notify, args=(cmd, button, [title, html.escape(text, False)], report), daemon=True).start()
