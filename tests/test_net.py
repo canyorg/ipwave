@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ipwave import net
+from sysnet import net
 
 MULLVAD = """Global
          Protocols: LLMNR=resolve -mDNS -DNSOverTLS DNSSEC=no/unsupported

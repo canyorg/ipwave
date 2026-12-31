@@ -1,4 +1,4 @@
-from ipwave import advice, i18n, probe
+from sysnet import advice, i18n, probe
 
 
 def e(down, up=30, vpn=False, **k):

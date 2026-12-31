@@ -1,5 +1,5 @@
 import sys
 
-from ipwave.app import main
+from sysnet.app import main
 
 sys.exit(main())

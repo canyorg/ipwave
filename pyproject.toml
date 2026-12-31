@@ -3,19 +3,19 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ipwave"
-version = "1.2.1"
-description = "Tiny always-on-top panel: public IP, VPN state, DNS leak check, speed test and live traffic waves"
+name = "sysnet-monitoring"
+version = "3.0.0"
+description = "Network, security and system monitoring for one computer, in a small always-on-top panel"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 dependencies = ["PySide6-Essentials>=6.6", "psutil>=5.9"]
 
 [project.gui-scripts]
-ipwave = "ipwave.app:main"
+sysnet = "sysnet.app:main"
 
 [tool.setuptools]
-packages = ["ipwave"]
+packages = ["sysnet"]
 
 [tool.setuptools.package-data]
-ipwave = ["icon.png", "flags.zip"]
+sysnet = ["icon.png", "flags.zip", "geo.xz", "countries.json"]

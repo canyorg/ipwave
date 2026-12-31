@@ -1,0 +1,848 @@
+#!/usr/bin/python3
+"""The part of SysNet that needs root on Linux: blocks, kill switch and full view.
+
+This file has two sides. The panel imports it to check input and read the list.
+The same file is started as root (pkexec asks for the password) to change
+the firewall, so it uses nothing but the standard library.
+
+- IP addresses: an own nftables table, "inet sysnet". Other rules stay untouched.
+- Websites: a marked section in /etc/hosts.
+- A systemd timer ends blocks on time, also when SysNet is closed, and sets
+  them again after a restart. When the last block goes, all of this is removed.
+- Programs: moved into a control group of their own that the firewall refuses.
+- Kill switch: only the VPN, the home network and the VPN's own service get out.
+- Full view: a small service that tells one user which program or service owns
+  each connection. It only answers; it takes no orders. Orders need the password.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path("/")            # tests use another folder
+BEGIN, END = "# SysNet blocks: begin", "# SysNet blocks: end"
+NEVER = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "127.0.0.0/8", "224.0.0.0/3",
+                                           "::/127", "ff00::/8")]
+LABEL = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
+LONGEST = 366 * 86400
+
+SERVICE = """[Unit]
+Description=SysNet: end or restore blocked addresses
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block apply
+LogLevelMax=notice
+
+[Install]
+WantedBy=multi-user.target
+"""
+TIMER = """[Unit]
+Description=SysNet: check blocked addresses every minute
+
+[Timer]
+OnBootSec=5
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def state_file() -> Path:
+    return ROOT / "var/lib/sysnet/blocks.json"
+
+
+def helper_file() -> Path:
+    return ROOT / "usr/local/libexec/sysnet-block"
+
+
+VIEW_SERVICE = """[Unit]
+Description=SysNet: names of programs and services behind connections
+After=network-pre.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block serve
+Restart=on-failure
+RestartSec=5
+LogLevelMax=notice
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
+"""
+SOCKET = Path("/run/sysnet/view.sock")
+GROUP = "sysnet-blocked"                    # control group of blocked programs
+FREE = "sysnet-free"                        # for programs whose own group is gone when the block ends
+# Without these the computer could not go online again, or not start properly.
+NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
+                    r"dbus-broker-launch|pkexec|polkitd|sudo)$")
+ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+
+
+def options_file() -> Path:
+    return ROOT / "var/lib/sysnet/options.json"
+
+
+def parse_program(path: str) -> str:
+    """A program file that may be blocked. ValueError otherwise."""
+    if not re.fullmatch(r"/[^\x00-\x1f\"\\]{1,250}", path) or ".." in path.split("/") or NEEDED.search(path):
+        raise ValueError(path)
+    return path
+
+
+def read_options(file: Path | None = None) -> dict:
+    """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}]}, each part checked again"""
+    try:
+        raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
+        view = raw.get("view")
+        return {"view": int(view) if view is not None else None,
+                "kill": [a for a in raw.get("kill", []) if ADAPTER.fullmatch(str(a))],
+                "apps": [{"path": parse_program(a["path"]), "until": None if a["until"] is None else float(a["until"])}
+                         for a in raw.get("apps", [])]}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {"view": None, "kill": [], "apps": []}
+
+
+def parse_target(text: str) -> tuple[str, str]:
+    """("ip" or "site", value in one fixed spelling). ValueError if it cannot be blocked."""
+    s = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text.strip().lower())
+    host = re.split(r"[/?#]", s)[0]
+    m = re.fullmatch(r"\[([0-9a-f:.]+)\](?::\d+)?|(\d+\.\d+\.\d+\.\d+):\d+", host)
+    host = (m[1] or m[2]) if m else host
+    is_range = re.fullmatch(r"[0-9a-f:.]+/\d+", s)
+    try:
+        net = ipaddress.ip_network(s if is_range else host, strict=False)
+    except ValueError:
+        if is_range:
+            raise
+    else:
+        mapped = getattr(net.network_address, "ipv4_mapped", None)
+        if mapped and net.prefixlen == 128:
+            net = ipaddress.ip_network(mapped)
+        if net.prefixlen < (8 if net.version == 4 else 16) or any(
+                n.version == net.version and n.overlaps(net) for n in NEVER):
+            raise ValueError(text)
+        single = net.prefixlen == net.max_prefixlen
+        return "ip", str(net.network_address) if single else str(net)
+    host = re.sub(r":\d+$", "", host).rstrip(".")
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise ValueError(text) from None
+    host = host.removeprefix("www.")
+    labels = host.split(".")
+    if (len(host) > 250 or len(labels) < 2 or labels[-1].isdigit() or labels[-1] == "localhost"
+            or not all(LABEL.fullmatch(x) for x in labels)):
+        raise ValueError(text)
+    return "site", host
+
+
+def migrate():
+    """Takes over from the time when this program was called IPWave: same blocks, same switches, nothing old left."""
+    old = ROOT / "usr/local/libexec/ipwave-block"
+    if not old.exists():
+        return
+    folder = ROOT / "var/lib/ipwave"
+    blocks, options = active(read_blocks(folder / "blocks.json")), read_options(folder / "options.json")
+    if subprocess.run(["/usr/bin/python3", "-I", str(old), "reset"], capture_output=True).returncode:
+        subprocess.run(["/usr/bin/python3", "-I", str(old), "clear"], capture_output=True)      # before 2.0
+    if old.exists():
+        raise Failed("the old root part could not be removed")
+    if blocks:
+        change([], blocks)
+    options["apps"] = active(options["apps"])
+    if options["view"] is not None or options["kill"] or options["apps"]:
+        set_options({"view": None, "kill": [], "apps": []}, options)
+
+
+def is_program(target: str) -> bool:
+    return target.startswith("/")
+
+
+def active(blocks: list[dict], now: float | None = None) -> list[dict]:
+    now = time.time() if now is None else now
+    return [b for b in blocks if b["until"] is None or b["until"] > now]
+
+
+def read_blocks(file: Path | None = None) -> list[dict]:
+    """The current list. Everyone may read it, and each entry is checked again."""
+    try:
+        data = json.loads((file or state_file()).read_text(encoding="utf-8"))
+        out = []
+        for b in data:
+            kind, target = parse_target(b["target"])
+            until = None if b["until"] is None else float(b["until"])
+            out.append({"kind": kind, "target": target, "until": until})
+        return out
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+
+
+# ------------------------------------------------------------ the panel's side
+
+def supported() -> bool:
+    return sys.platform.startswith("linux")
+
+
+def ask_root(*args: str) -> tuple[bool, str]:
+    """Runs this file as root. (done, error text); no text when the user cancelled."""
+    tool = shutil.which("pkexec") or shutil.which("run0")
+    if not tool:
+        return False, "pkexec is missing (package: polkit)"
+    mine = Path(__file__).resolve()
+    try:       # prefer the copy that only root can change
+        if helper_file().read_bytes() == mine.read_bytes():
+            mine = helper_file()
+    except OSError:
+        pass
+    try:
+        p = subprocess.run([tool, "/usr/bin/python3", "-I", str(mine), *args],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    if p.returncode == 126:              # password window closed
+        return False, ""
+    lines = p.stderr.strip().splitlines()
+    return p.returncode == 0, lines[-1] if lines else f"error {p.returncode}"
+
+
+# ------------------------------------------------------------- the root's side
+
+class Failed(Exception):
+    pass
+
+
+def tool(*cmd: str, text: str | None = None, check=True) -> bool:
+    try:
+        p = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Failed(f"{cmd[0]}: {e}") from None
+    if check and p.returncode:
+        raise Failed(f"{cmd[0]}: {(p.stderr.strip().splitlines() or ['failed'])[0]}")
+    return p.returncode == 0
+
+
+def rules(ips: list[str]) -> str:
+    """Input for nft; the whole text takes effect at once or not at all."""
+    out, into = [], []
+    for ip in ips:
+        family = "ip6" if ":" in ip else "ip"
+        out += [f"    {family} daddr {ip} meta l4proto tcp reject with tcp reset",
+                f"    {family} daddr {ip} reject"]
+        # our own "refused" answers come in through lo and must reach the app
+        into.append(f'    iifname != "lo" {family} saddr {ip} drop')
+    text = "table inet sysnet\ndelete table inet sysnet\n"
+    if ips:
+        text += ("table inet sysnet {\n  chain output {\n    type filter hook output priority 0;\n"
+                 + "\n".join(out) + "\n  }\n  chain input {\n    type filter hook input priority 0;\n"
+                 + "\n".join(into) + "\n  }\n}\n")
+    return text
+
+
+def hosts_text(old: str, sites: list[str]) -> str:
+    """/etc/hosts with our section replaced; every other line stays as it is."""
+    text = re.sub(rf"(?ms)^{BEGIN}$.*?^{END}$\n?", "", old)
+    if not sites:
+        return text
+    if text and not text.endswith("\n"):
+        text += "\n"
+    lines = [f"{ip} {s} www.{s} m.{s}" for s in sites for ip in ("0.0.0.0", "::")]
+    return text + "\n".join([BEGIN, *lines, END]) + "\n"
+
+
+def put(path: Path, data: bytes, mode: int):
+    """Replaces a file at once, readable for everyone, writable for root."""
+    try:
+        if path.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_bytes(data)
+    tmp.chmod(mode)
+    os.replace(tmp, path)
+
+
+def set_firewall(blocks: list[dict]):
+    ips = [b["target"] for b in blocks if b["kind"] == "ip"]
+    if ips or shutil.which("nft"):
+        tool("nft", "-f", "-", text=rules(ips))
+
+
+def set_hosts(blocks: list[dict]):
+    path = ROOT / "etc/hosts"
+    old = path.read_bytes().decode("utf-8", "surrogateescape") if path.exists() else ""
+    new = hosts_text(old, [b["target"] for b in blocks if b["kind"] == "site"])
+    if new != old:
+        # Written in place: keeps owner, rights and the SELinux label.
+        path.write_bytes(new.encode("utf-8", "surrogateescape"))
+
+
+def set_timer(on: bool):
+    units = ROOT / "etc/systemd/system"
+    if on or read_options()["kill"] or read_options()["apps"]:
+        put(helper_file(), Path(__file__).read_bytes(), 0o755)
+        put(units / "sysnet-block.service", SERVICE.encode(), 0o644)
+        put(units / "sysnet-block.timer", TIMER.encode(), 0o644)
+        tool("systemctl", "daemon-reload")
+        tool("systemctl", "enable", "--now", "sysnet-block.timer")
+        tool("systemctl", "enable", "sysnet-block.service")          # at the start, before the network
+    elif (units / "sysnet-block.timer").exists():
+        tool("systemctl", "disable", "--now", "sysnet-block.timer", check=False)
+        tool("systemctl", "disable", "sysnet-block.service", check=False)
+        for name in ("sysnet-block.timer", "sysnet-block.service"):
+            (units / name).unlink(missing_ok=True)
+        tool("systemctl", "daemon-reload", check=False)
+
+
+def set_state(blocks: list[dict]):
+    if blocks:
+        put(state_file(), json.dumps(blocks).encode(), 0o644)
+    else:
+        state_file().unlink(missing_ok=True)
+        if not options_file().exists():
+            helper_file().unlink(missing_ok=True)
+        if state_file().parent.is_dir() and not any(state_file().parent.iterdir()):
+            state_file().parent.rmdir()
+
+
+def change(old: list[dict], new: list[dict]):
+    """All steps, or back to how it was."""
+    steps = (lambda b: set_firewall(b), lambda b: set_hosts(b),
+             lambda b: set_timer(bool(b)), lambda b: set_state(b))
+    try:
+        for step in steps:
+            step(new)
+    except (Failed, OSError) as e:
+        for step in steps:
+            try:
+                step(active(old))
+            except (Failed, OSError):
+                pass
+        raise Failed(str(e)) from None
+
+
+KILL_LAN = "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255"
+TUNNELS = ("tun", "tap", "wg", "nordlynx", "nordtun", "ppp", "proton", "mullvad", "wt")
+
+
+def kill_rules(adapters: list[str]) -> str:
+    """While this is on, a program of the user reaches the internet through the VPN or not at all.
+
+    System services and marked packets stay allowed, because the VPN itself is made of them.
+    DNS to the home network is refused: it would tell the router every website.
+    """
+    text = "table inet sysnet_kill\ndelete table inet sysnet_kill\n"
+    if not adapters:
+        return text
+    names = [f'    oifname "{a}" accept' for a in dict.fromkeys(adapters)] + [f'    oifname "{t}*" accept' for t in TUNNELS]
+    return text + "\n".join([
+        "table inet sysnet_kill {", "  chain output {", "    type filter hook output priority 10;",
+        '    oifname "lo" accept', *names, "    meta skuid 0 accept", "    meta mark != 0 accept",
+        "    meta l4proto { tcp, udp } th dport { 53, 853 } reject",
+        "    meta skuid 1-999 accept",             # system accounts: openvpn runs as one
+        "    meta l4proto ipv6-icmp accept", f"    ip daddr {{ {KILL_LAN} }} accept",
+        "    ip6 daddr { fe80::/10, fc00::/7, ff00::/8 } accept", "    meta l4proto tcp reject with tcp reset",
+        "    reject", "  }", "}"]) + "\n"
+
+
+def app_rules(on: bool) -> str:
+    text = "table inet sysnet_apps\ndelete table inet sysnet_apps\n"
+    if on:
+        text += ("table inet sysnet_apps {\n  chain output {\n    type filter hook output priority 0;\n"
+                 '    oifname "lo" accept\n'
+                 f'    socket cgroupv2 level 1 "{GROUP}" meta l4proto tcp reject with tcp reset\n'
+                 f'    socket cgroupv2 level 1 "{GROUP}" reject\n  }}\n}}\n')
+    return text
+
+
+def set_apps(new: list[dict], replace: set[str]):
+    """Adds these blocked programs and drops the ones to replace."""
+    options = read_options()
+    apps = [a for a in active(options["apps"]) if a["path"] not in replace] + new
+    if new or apps != options["apps"]:
+        set_options(options, {**options, "apps": apps})
+
+
+def set_options(old: dict, new: dict):
+    """Kill switch, blocked programs and full view; all of it or back to how it was."""
+    units = ROOT / "etc/systemd/system"
+
+    def carry_out(o: dict):
+        serve = o["view"] is not None or bool(o["apps"])
+        if o["kill"] or shutil.which("nft"):
+            tool("nft", "-f", "-", text=kill_rules(o["kill"]))
+        if any(v for v in (o["kill"], o["apps"])) or o["view"] is not None:
+            put(options_file(), json.dumps(o).encode(), 0o644)
+        else:
+            options_file().unlink(missing_ok=True)
+        blocks = active(read_blocks())
+        set_timer(bool(blocks))
+        if serve:
+            put(helper_file(), Path(__file__).read_bytes(), 0o755)
+            put(units / "sysnet-view.service", VIEW_SERVICE.encode(), 0o644)
+            tool("systemctl", "daemon-reload")
+            tool("systemctl", "enable", "sysnet-view.service")
+            tool("systemctl", "restart", "sysnet-view.service")
+        elif (units / "sysnet-view.service").exists():
+            tool("systemctl", "disable", "--now", "sysnet-view.service", check=False)
+            (units / "sysnet-view.service").unlink(missing_ok=True)
+            tool("systemctl", "daemon-reload", check=False)
+        set_state(blocks)                       # also removes this file when nothing is left
+    try:
+        carry_out(new)
+    except (Failed, OSError) as e:
+        try:
+            carry_out(old)
+        except (Failed, OSError):
+            pass
+        raise Failed(str(e)) from None
+
+
+def firewall_on():
+    """Starts the firewall that is installed; it then refuses connections from outside."""
+    if shutil.which("firewall-cmd"):
+        tool("systemctl", "enable", "--now", "firewalld")
+    elif shutil.which("ufw"):
+        tool("ufw", "--force", "enable")
+    else:
+        raise Failed("no firewall is installed (firewalld or ufw)")
+
+
+def end_process(pid: int, ticks: str, force: bool):
+    """Ends a process of the system or another user, if it still is the one that was meant."""
+    import signal
+    base = Path("/proc") / str(pid)
+    try:
+        now = (base / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        exe = os.readlink(base / "exe")               # kernel threads have none
+    except (OSError, IndexError):
+        raise Failed("this process is gone or belongs to the kernel") from None
+    if now != ticks:
+        raise Failed("this process is gone")
+    if pid < 2 or NEEDED.search(exe):
+        raise Failed(f"the computer needs {exe}")
+    try:
+        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
+def wifi_powersave_off():
+    """For now with iw, for later with a NetworkManager setting. The connection stays up."""
+    put(ROOT / "etc/NetworkManager/conf.d/wifi-powersave-off.conf",
+        b"# written by SysNet, delete this file to undo\n[connection]\nwifi.powersave = 2\n", 0o644)
+    if shutil.which("nmcli"):
+        tool("nmcli", "general", "reload", "conf", check=False)
+    for path in sorted((ROOT / "sys/class/net").glob("*/wireless")):
+        if shutil.which("iw"):
+            tool("iw", "dev", path.parent.name, "set", "power_save", "off")
+
+
+FIXES = {"firewall_on": firewall_on, "wifi_powersave_off": wifi_powersave_off}
+
+
+def batch(old: list[dict], blocks: list[dict], steps: list[dict]):
+    """Several approved changes with one password. Every step is checked again here."""
+    if not isinstance(steps, list) or len(steps) > 50:
+        raise Failed("bad list of changes")
+    fixes, touched, before = [], False, active(read_options()["apps"])
+    apps, kill = {a["path"]: a for a in before}, []
+    for s in steps:
+        if s["do"] in FIXES:
+            fixes.append(s["do"])
+            continue
+        if s["do"] == "kill_on":
+            if not ADAPTER.fullmatch(str(s["target"])):
+                raise Failed("bad adapter name")
+            kill = [s["target"]]
+            continue
+        if s["do"] in ("add", "remove") and is_program(str(s["target"])):
+            seconds = int(s.get("seconds", 0))
+            if not 0 <= seconds <= LONGEST:
+                raise Failed("bad time")
+            path = parse_program(s["target"])
+            apps.pop(path, None)
+            if s["do"] == "add":
+                apps[path] = {"path": path, "until": time.time() + seconds if seconds else None}
+            continue
+        kind, target = parse_target(s["target"])
+        blocks = [b for b in blocks if b["target"] != target]
+        touched = True
+        if s["do"] == "add":
+            seconds = int(s["seconds"])
+            if not 0 <= seconds <= LONGEST:
+                raise Failed("bad time")
+            blocks.append({"kind": kind, "target": target, "until": time.time() + seconds if seconds else None})
+        elif s["do"] != "remove":
+            raise Failed("unknown change")
+    if touched:
+        change(old, blocks)
+    if list(apps.values()) != before:
+        set_apps(list(apps.values()), {a["path"] for a in before})
+    if kill:
+        options = read_options()
+        set_options(options, {**options, "kill": kill})
+    errors = []
+    for name in dict.fromkeys(fixes):
+        try:
+            FIXES[name]()
+        except (Failed, OSError) as e:
+            errors.append(f"{name}: {e}")
+    if errors:
+        raise Failed("; ".join(errors))
+
+
+def command(args: list[str]):
+    old = read_blocks()
+    blocks = [dict(b) for b in active(old)]
+    if args == ["apply"]:
+        ips = any(b["kind"] == "ip" for b in blocks)
+        options = read_options()
+        if blocks != old or not (blocks or options["kill"]):
+            change(old, blocks)
+        else:                     # after a restart, or when another program removed them
+            if ips and not tool("nft", "list", "table", "inet", "sysnet", check=False):
+                set_firewall(blocks)
+            set_hosts(blocks)
+        if options["kill"] and not tool("nft", "list", "table", "inet", "sysnet_kill", check=False):
+            tool("nft", "-f", "-", text=kill_rules(options["kill"]))
+        apps = active(options["apps"])
+        if apps != options["apps"]:               # also ends the service when nobody needs it any more
+            set_options(options, {**options, "apps": apps})
+    elif args == ["migrate"]:
+        migrate()
+    elif args == ["clear"]:
+        change(old, [])
+        set_apps([], {a["path"] for a in read_options()["apps"]})
+    elif len(args) >= 3 and args[0] in ("end", "kill-process") and len(args) % 2:
+        errors = []
+        for pid, ticks in zip(args[1::2], args[2::2]):
+            try:
+                end_process(int(pid), ticks, args[0] == "kill-process")
+            except Failed as e:
+                errors.append(str(e))
+        if errors:
+            raise Failed(errors[0])
+    elif args == ["reset"]:                       # nothing of SysNet stays behind
+        change(old, [])
+        set_options(read_options(), {"view": None, "kill": [], "apps": []})
+    elif len(args) == 2 and args[0] == "view":
+        options = read_options()
+        user = None if args[1] == "off" else int(args[1])
+        set_options(options, {**options, "view": user})
+    elif len(args) >= 2 and args[0] == "kill":
+        options = read_options()
+        adapters = [] if args[1:] == ["off"] else args[1:]
+        if not all(ADAPTER.fullmatch(a) for a in adapters):
+            raise Failed("bad adapter name")
+        set_options(options, {**options, "kill": adapters})
+    elif len(args) >= 3 and args[0] == "add" and args[-1].isdigit() and int(args[-1]) <= LONGEST:
+        until = time.time() + int(args[-1]) if int(args[-1]) else None
+        apps, args = [parse_program(a) for a in args[1:-1] if is_program(a)], [a for a in args if not is_program(a)]
+        wanted = {target: kind for kind, target in map(parse_target, args[1:-1])}
+        for b in blocks:                  # blocked already: only the time changes
+            if b["target"] in wanted:
+                wanted.pop(b["target"])
+                b["until"] = until
+        if len(args) > 2:
+            change(old, blocks + [{"kind": k, "target": t, "until": until} for t, k in wanted.items()])
+        set_apps([{"path": p, "until": until} for p in apps], set(apps))
+    elif len(args) >= 2 and args[0] == "remove":
+        apps, gone = {a for a in args[1:] if is_program(a)}, {parse_target(a)[1] for a in args[1:] if not is_program(a)}
+        if gone:
+            change(old, [b for b in blocks if b["target"] not in gone])
+        set_apps([], apps)
+    elif len(args) == 2 and args[0] == "batch":
+        batch(old, blocks, json.loads(args[1]))
+    else:
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | reset")
+
+
+# --------------------------------------------------- the service behind the full view
+
+COUNT_RULES = "table inet sysnet_count\ndelete table inet sysnet_count\ntable inet sysnet_count {\n" + "".join(
+    f"  set {way}{v} {{ typeof {way[0]}ifname . {ip} {side} . udp {port}; flags dynamic; counter; size 20000; timeout 30m; }}\n"
+    for way, side, port in (("in", "saddr", "sport"), ("out", "daddr", "dport")) for v, ip in ((4, "ip"), (6, "ip6"))) + """\
+  chain input {
+    type filter hook input priority -300;
+    iifname "lo" accept
+    meta l4proto udp update @in4 { iifname . ip saddr . udp sport }
+    meta l4proto udp update @in6 { iifname . ip6 saddr . udp sport }
+  }
+  chain output {
+    type filter hook output priority 300;
+    oifname "lo" accept
+    meta l4proto udp update @out4 { oifname . ip daddr . udp dport }
+    meta l4proto udp update @out6 { oifname . ip6 daddr . udp dport }
+  }
+}
+"""
+
+
+def output(*cmd: str) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def udp_counts() -> dict[str, list[int]]:
+    """{"adapter address port": [bytes in, bytes out]} since the start"""
+    out: dict[str, list[int]] = {}
+    try:
+        items = json.loads(output("nft", "-j", "list", "table", "inet", "sysnet_count"))["nftables"]
+        for item in items:
+            s = item.get("set") or {}
+            side = 1 if str(s.get("name", "")).startswith("out") else 0
+            for e in s.get("elem", []):
+                e = e["elem"]
+                nic, ip, port = e["val"]["concat"]
+                out.setdefault(f"{nic} {ip} {port}", [0, 0])[side] = e["counter"]["bytes"]
+    except (ValueError, KeyError, TypeError):
+        pass
+    return out
+
+
+def process_cards(pids: set[int]) -> dict[str, dict]:
+    """Program file, user and service of each process. Command lines are left out: they can hold secrets."""
+    import pwd
+    out = {}
+    for pid in sorted(pids)[:400]:
+        base = Path("/proc") / str(pid)
+        try:
+            exe = os.readlink(base / "exe")
+            uid = (base / "status").read_text().split("Uid:")[1].split()[0]
+            group = (base / "cgroup").read_text().strip().splitlines()[-1].split(":", 2)[2]
+            try:
+                user = pwd.getpwuid(int(uid)).pw_name
+            except KeyError:
+                user = uid
+            out[str(pid)] = {"exe": exe, "user": user, "unit": group}
+        except (OSError, IndexError, ValueError):
+            continue
+    return out
+
+
+def answer() -> bytes:
+    """Everything the panel may ask for"""
+    tcp, udp = output("ss", "-tinpeHO"), output("ss", "-unpeHO")
+    listening = output("ss", "-tulnpeHO")
+    pids = {int(p) for text in (tcp, udp, listening) for p in re.findall(r"pid=(\d+)", text)}
+    return json.dumps({"version": 1, "tcp": tcp, "udp": udp, "listening": listening, "counts": udp_counts(),
+                       "processes": process_cards(pids)}).encode() + b"\n"
+
+
+class Warden:
+    """Keeps blocked programs in their control group."""
+
+    def __init__(self, groups=Path("/sys/fs/cgroup")):
+        self.groups, self.home, self.on = groups, {}, False       # home: process -> group it came from
+
+    def paths(self) -> set[str]:
+        now = time.time()
+        return {a["path"] for a in read_options()["apps"] if a["until"] is None or a["until"] > now}
+
+    def round(self):
+        wanted = self.paths()
+        if bool(wanted) != self.on:
+            if wanted:
+                (self.groups / GROUP).mkdir(exist_ok=True)
+            tool("nft", "-f", "-", text=app_rules(bool(wanted)))
+            self.on = bool(wanted)
+        for pid in [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit()] if wanted else []:
+            self.catch(pid, wanted)
+        self.release(wanted)
+
+    def release(self, wanted: set[str]):
+        """Lets everything go that is neither blocked nor was started by a blocked program."""
+        try:
+            inside = [int(x) for x in (self.groups / GROUP / "cgroup.procs").read_text().split()]
+        except OSError:
+            return
+        for pid in inside:
+            if not self.belongs(pid, wanted):
+                home = self.home.pop(pid, None)
+                if not (home and self.move(pid, home)):
+                    (self.groups / FREE).mkdir(exist_ok=True)
+                    self.move(pid, FREE)
+        self.home = {pid: g for pid, g in self.home.items() if pid in inside}
+        for name in (GROUP, FREE):
+            if not wanted or name == FREE:
+                try:
+                    (self.groups / name).rmdir()
+                except OSError:              # missing, or still in use
+                    pass
+
+    def belongs(self, pid: int, wanted: set[str]) -> bool:
+        for _ in range(12):
+            if self.exe(pid) in wanted:
+                return True
+            try:
+                pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                return False
+            if pid < 2:
+                return False
+        return False
+
+    @staticmethod
+    def exe(pid: int) -> str | None:
+        try:
+            return os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")
+        except OSError:
+            return None
+
+    def move(self, pid: int, group: str) -> bool:
+        try:
+            (self.groups / group.lstrip("/") / "cgroup.procs").write_text(str(pid))
+            return True
+        except OSError:
+            return False
+
+    def catch(self, pid: int, wanted: set[str]):
+        if self.exe(pid) not in wanted:
+            return
+        try:
+            group = [x.split(":", 2)[2] for x in Path(f"/proc/{pid}/cgroup").read_text().split("\n") if x.startswith("0::")][0]
+        except (OSError, IndexError):
+            return
+        if group.strip("/") != GROUP and self.move(pid, GROUP):
+            self.home[pid] = group
+            self.cut(pid)
+
+    @staticmethod
+    def cut(pid: int):
+        """Ends the connections it already has; the firewall only knows new ones by their group."""
+        for kind in ("-t", "-u"):
+            for line in output("ss", kind + "npHO").splitlines():
+                f = [x for x in line.split() if re.search(r":\d+$", x)]      # local and other address
+                if f"pid={pid}," in line and len(f) >= 2:
+                    (here, a), (there, b) = f[0].rsplit(":", 1), f[1].rsplit(":", 1)
+                    output("ss", "-K", kind, "src", here, "sport", "=", f":{a}", "dst", there, "dport", "=", f":{b}")
+
+
+def new_programs():
+    """The kernel tells about every started program, so a blocked one has no head start."""
+    import socket
+    import struct
+    try:
+        s = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 11)          # NETLINK_CONNECTOR
+        s.bind((os.getpid(), 1))
+        body = struct.pack("=IIIIHHI", 1, 1, 0, 0, 4, 0, 1)                  # process events: listen
+        s.send(struct.pack("=IHHII", 16 + len(body), 3, 0, 0, os.getpid()) + body)
+        return s
+    except OSError:
+        return None
+
+
+def serve() -> int:
+    """Runs as a service until it is switched off."""
+    import selectors
+    import signal
+    import socket
+    import struct
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    SOCKET.parent.mkdir(mode=0o755, exist_ok=True)
+    SOCKET.unlink(missing_ok=True)
+    user = read_options()["view"]
+    warden, selector, clients = Warden(), selectors.DefaultSelector(), {}
+    door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        door.bind(str(SOCKET))
+        os.chmod(SOCKET, 0o600)
+        if user is not None:
+            os.chown(SOCKET, user, -1)
+        door.listen(4)
+        door.setblocking(False)
+        selector.register(door, selectors.EVENT_READ, "door")
+        tool("nft", "-f", "-", text=COUNT_RULES)
+        events = new_programs()
+        if events:
+            events.setblocking(False)
+            selector.register(events, selectors.EVENT_READ, "events")
+        due = 0.0
+        while True:
+            if time.monotonic() >= due:
+                try:
+                    warden.round()
+                except (Failed, OSError) as e:
+                    print(e, file=sys.stderr)
+                due = time.monotonic() + (2 if warden.on else 10)
+            for key, _ in selector.select(max(0.05, due - time.monotonic())):
+                if key.data == "events":
+                    try:
+                        data = key.fileobj.recv(4096)
+                        what = struct.unpack_from("=I", data, 36)[0]
+                        if what == 2 and warden.on:                          # a program was started
+                            warden.catch(struct.unpack_from("=i", data, 56)[0], warden.paths())
+                    except (OSError, struct.error):
+                        pass
+                elif key.data == "door":
+                    c, _ = door.accept()
+                    uid = struct.unpack("3i", c.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+                    if uid not in (0, user) or len(clients) >= 8:
+                        c.close()
+                        continue
+                    c.settimeout(5)
+                    clients[c] = 0.0
+                    selector.register(c, selectors.EVENT_READ, "client")
+                else:
+                    c = key.fileobj
+                    try:
+                        asked = c.recv(64)
+                        if asked:
+                            time.sleep(max(0, min(1, clients[c] + 0.5 - time.monotonic())))
+                            clients[c] = time.monotonic()
+                            c.sendall(answer())
+                            continue
+                    except OSError:
+                        pass
+                    selector.unregister(c)
+                    clients.pop(c, None)
+                    c.close()
+    finally:
+        SOCKET.unlink(missing_ok=True)
+        for table in ("sysnet_count", "sysnet_apps"):
+            output("nft", "delete", "table", "inet", table)
+        warden.release(set())
+        try:
+            SOCKET.parent.rmdir()
+        except OSError:
+            pass
+
+
+def main() -> int:
+    import fcntl               # does not exist on Windows, where this never runs
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    os.umask(0o022)
+    if os.geteuid():
+        print("must run as root", file=sys.stderr)
+        return 1
+    if sys.argv[1:] == ["serve"]:
+        return serve()
+    with open("/run/sysnet-block.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)        # the timer may run at the same moment
+        try:
+            command(sys.argv[1:])
+        except (Failed, ValueError, KeyError, TypeError, OSError) as e:
+            print(str(e) or type(e).__name__, file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

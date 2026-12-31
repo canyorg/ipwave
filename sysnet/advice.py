@@ -27,7 +27,7 @@ class Report:
 
 def usual(past: list[dict], key: str) -> float | None:
     """Upper quartile, so a few bad days do not become the new normal."""
-    values = sorted(e[key] for e in past[-30:])
+    values = sorted(e[key] for e in past[-100:])
     return values[(len(values) * 3) // 4] if len(values) >= MIN_PAST else None
 
 

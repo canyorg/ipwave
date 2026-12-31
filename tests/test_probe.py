@@ -1,8 +1,8 @@
 import struct
 from datetime import datetime
 
-from ipwave import probe, store
-from ipwave.net import Geo
+from sysnet import probe, store
+from sysnet.net import Geo
 
 
 def test_vpn_names(tmp_path):
@@ -68,31 +68,6 @@ def test_leak_verdict():
     assert probe.leak_verdict(True, "Google", "Mullvad", "Telekom") == "check"
 
 
-SS = ('ESTAB 0 0 10.0.0.5:4000 1.2.3.4:443 users:(("firefox",pid=9,fd=5)) cubic bytes_sent:90 bytes_acked:{a} bytes_received:{b} segs\n'
-      'ESTAB 0 0 10.0.0.5:4001 1.2.3.4:443 users:(("git",pid=8,fd=5)) cubic bytes_acked:10 bytes_received:{c}\n'
-      'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("db",pid=7,fd=5)) cubic bytes_acked:999999 bytes_received:999999\n')
-
-
-def test_top_app():
-    now = [0.0]
-    t = probe.TopApp(clock=lambda: now[0])
-    assert t._linux(SS.format(a=100, b=5_000_000, c=0)) is None      # only a baseline
-    now[0] = 2.0
-    assert t._linux(SS.format(a=100, b=5_001_000, c=8000)) == ("git", "rate", 4000)
-    now[0] = 4.0
-    assert t._linux(SS.format(a=100, b=5_001_000, c=8000)) is None
-
-
-def test_closed_socket_keeps_its_app():
-    now = [0.0]
-    t = probe.TopApp(clock=lambda: now[0])
-    line = "{} 0 0 10.0.0.5:4000 1.2.3.4:443 {}cubic bytes_acked:{} bytes_received:0\n"
-    t._linux(line.format("ESTAB", 'users:(("ipwave",pid=9,fd=5)) ', 1000))
-    for n in (3000, 5000):
-        now[0] += 2
-        assert t._linux(line.format("FIN-WAIT-1", "", n)) == ("ipwave", "rate", 1000)
-
-
 def test_wifi_names():
     assert probe.parse_nmcli("no:Other\nyes:My\\:Net\n") == "My:Net"
     assert probe.parse_netsh("  Name  : Wi-Fi\n  SSID                   : Home 5G\n  BSSID : aa:bb\n") == "Home 5G"
@@ -131,4 +106,3 @@ def test_usage(tmp_path):
 def test_live_calls_do_not_raise():
     probe.wifi_name()
     probe.lan_ip("10.0.0.1", True)
-    probe.TopApp().sample()

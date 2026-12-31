@@ -1,0 +1,3277 @@
+"""The floating panel."""
+from __future__ import annotations
+
+import html
+import ipaddress
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from collections import deque
+from datetime import datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
+    # Native Wayland windows may not stay on top or remember their position,
+    # so prefer XWayland and fall back to Wayland if xcb cannot start.
+    os.environ.setdefault("QT_QPA_PLATFORM", "xcb;wayland")
+
+import psutil
+from PySide6.QtCore import (QDir, QLocale, QLockFile, QObject, QPoint, QPointF, QRect, QRectF,
+                            QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
+from PySide6.QtNetwork import QNetworkInformation
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
+                               QLabel, QLineEdit, QMenu, QMessageBox,
+                               QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
+                               QTabWidget, QToolTip, QVBoxLayout, QWidget)
+
+from . import advice, ai, block, conns, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
+from .i18n import LANGUAGES, T
+
+HERE = Path(__file__).resolve().parent
+W, H, PAD = 312, 168, 12
+IP_WIDTH = 120
+APP_ROW = 6             # line of the busiest program
+MORE = 128             # extra height when the details are open
+SAMPLE_MS = 500        # traffic reading
+FRAME_MS = 50          # wave animation
+POINTS = 60            # 30 seconds of history
+IP_EVERY = 60          # seconds between public IP checks
+RETRY_EVERY = 10       # same, while offline
+LOCAL_EVERY = 1.5      # adapter change check (VPN on/off, other Wi-Fi)
+STARTUP = 15           # seconds before a new connection without answers counts as offline
+DROP_MS = 8000         # a VPN that is back within this time only reconnected
+DNS_EVERY = 15
+LEAK_EVERY = 600       # DNS leak check; also after every IP change
+PING_EVERY = 2
+APP_EVERY = 3          # apps and their servers, only while somebody can see them
+WIFI_EVERY = 60
+SAVE_EVERY_MS = 60_000
+TEST_HOURS = 3         # automatic speed test: this often, 0 = never
+HOUR_CHOICES = (1, 3, 6, 12, 24)
+APP_IDLE = 10          # the same while nobody looks: for risky addresses and the traffic report
+RISK_PAUSE = 600       # seconds between two notifications about risky addresses
+SYSTEM_EVERY = 5       # temperature and battery; faster while the system window is open
+SYSTEM_FAST = 1.5
+LAN_EVERY = 900        # seconds between two looks for new devices, only where the user wants it
+AI_HOURS = 6           # automatic analysis, once it is switched on
+OWN_SETTINGS = ("vpn_alert_on", "risk_alert_on", "browser_log")     # changes that need no password
+REMIND = 12            # hours before the same trouble is reported again
+SETTLE = 300           # seconds on the same network before it may start
+QUIET = 60_000         # bytes/s; the test waits until nobody needs the line
+RECHECK = 180          # a slow result is measured again before anyone is told
+
+BG, EDGE = QColor(16, 20, 28, 238), QColor(255, 255, 255, 28)
+TEXT, DIM = QColor("#eef2f7"), QColor("#8b97a8")
+DOWN, UP, WARN = QColor("#38bdf8"), QColor("#fb923c"), QColor("#f87171")
+GOOD, MAYBE = QColor("#4ade80"), QColor("#facc15")
+LINE_DOWN, LINE_UP = QColor("#0ea5e9"), QColor("#ea6a12")      # the same hues, darker for the report
+BLOCK_FOR = (("min", 15, 900), ("hour", 1, 3600), ("hour", 3, 10800), ("hour", 8, 28800),
+             ("day", 1, 86400), ("day", 7, 604800), ("forever", 0, 0))
+SHARED = {"Google", "Microsoft"} | conns.HOSTS - {"Amazon AWS", "Google Cloud"}      # one address, many sites
+
+INTERPRETER = re.compile(r"(python|node|perl|ruby|php|java|bash|sh|dash|zsh|electron)[\d.]*")
+HELP = "https://github.com/canyorg/sysnet-monitoring/blob/main/README{}.md"
+
+STYLE = """
+QMenu, QDialog { background: #161b26; color: #eef2f7; }
+QMenu { border: 1px solid #2b3446; padding: 5px; }
+QMenu::item { padding: 5px 22px 5px 26px; border-radius: 5px; }
+QMenu::item:selected { background: #27324a; }
+QMenu::item:disabled { color: #5d6878; }
+QMenu::separator { height: 1px; background: #2b3446; margin: 5px 8px; }
+QToolTip { background: #161b26; color: #eef2f7; border: 1px solid #2b3446; }
+QTabWidget::pane { border: 1px solid #2b3446; }
+QTabBar::tab { background: #161b26; color: #8b97a8; padding: 7px 16px; }
+QTabBar::tab:selected { color: #eef2f7; border-bottom: 2px solid #38bdf8; }
+QTableWidget { background: #10141c; alternate-background-color: #141a25; color: #eef2f7;
+               gridline-color: #222a39; border: none; selection-background-color: #27324a; }
+QHeaderView::section { background: #161b26; color: #8b97a8; border: none; padding: 6px; }
+QLabel { color: #8b97a8; }
+QCheckBox { color: #eef2f7; spacing: 7px; }
+QCheckBox::indicator, QTableWidget::indicator { width: 13px; height: 13px; border: 1px solid #4b5a78; border-radius: 4px; background: #10141c; }
+QCheckBox::indicator:checked, QTableWidget::indicator:checked { background: #38bdf8; border-color: #38bdf8; }
+QTextBrowser { background: #10141c; color: #c9d3e0; border: 1px solid #2b3446; padding: 6px; }
+QScrollBar:vertical { background: #10141c; width: 10px; }
+QScrollBar::handle:vertical { background: #33415f; border-radius: 4px; min-height: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QPushButton { background: #27324a; color: #eef2f7; border: none; border-radius: 5px; padding: 6px 14px; }
+QPushButton:hover { background: #33415f; }
+QPushButton:disabled { color: #5d6878; }
+QLineEdit, QComboBox { background: #10141c; color: #eef2f7; border: 1px solid #2b3446; border-radius: 5px;
+                       padding: 5px 8px; }
+QComboBox QAbstractItemView { background: #161b26; color: #eef2f7; selection-background-color: #27324a; }
+"""
+
+
+def system_language() -> str:
+    code = QLocale.system().name()[:2]
+    return code if code in LANGUAGES else "en"
+
+
+# --------------------------------------------------------------- background
+
+def robot() -> QPixmap:
+    """SysNet's own sign for the AI"""
+    img = QPixmap(64, 64)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(DOWN, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(32, 8), QPointF(32, 18))
+    p.drawLine(QPointF(5, 34), QPointF(5, 44))
+    p.drawLine(QPointF(59, 34), QPointF(59, 44))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(DOWN)
+    p.drawEllipse(QPointF(32, 7), 5, 5)
+    p.drawRoundedRect(QRectF(11, 18, 42, 40), 11, 11)
+    p.setBrush(QColor(BG.name()))
+    p.drawEllipse(QPointF(23, 34), 5.5, 5.5)
+    p.drawEllipse(QPointF(41, 34), 5.5, 5.5)
+    p.drawRoundedRect(QRectF(23, 46, 18, 5), 2.5, 2.5)
+    p.end()
+    return img
+
+
+class Watcher(QObject):
+    """Does everything slow on its own thread and reports with signals."""
+    ip = Signal(object, object)     # address or None, Geo or None
+    dns = Signal(list)
+    adapter = Signal(object, object, object)    # name, VPN on?, LAN address
+    wifi = Signal(str)
+    resolver = Signal(object)                   # Geo of the real DNS resolver
+
+    def __init__(self):
+        super().__init__()
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._geo = net.GeoLookup()
+        self._round = 0          # grows with every network change
+
+    def start(self):
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def refresh(self):
+        self._wake.set()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+
+    @staticmethod
+    def _look() -> tuple:
+        """What identifies the current route. A VPN that reconnects often gets
+        the same name and address again, but its adapter has a new number."""
+        local = net.local_ip()
+        nic = net.active_nic(local)
+        try:
+            number = socket.if_nametoindex(nic) if nic else 0
+        except OSError:
+            number = 0
+        return local, nic, number
+
+    def _watch(self):
+        """Only looks at the adapters, so slow internet can never delay the VPN light."""
+        seen = None
+        while not self._stop.is_set():
+            asked = self._wake.is_set()
+            self._wake.clear()
+            now = self._look()
+            if now != seen or asked:
+                seen = now
+                self._round += 1
+                local, nic, _ = now
+                vpn = probe.is_vpn(nic, local)
+                self.adapter.emit(nic, vpn, probe.lan_ip(local, vpn))
+                threading.Thread(target=self._fetch, args=(self._round, now), daemon=True).start()
+            self._wake.wait(LOCAL_EVERY)
+
+    def _fetch(self, my_round: int, look: tuple):
+        """Slow questions about one connection. Ends when the network changes."""
+        local, start = look[0], time.monotonic()
+        last_addr, servers = None, []
+        next_ip = next_dns = next_leak = next_wifi = 0.0
+
+        def valid():      # an answer that came over another route is worthless
+            return self._round == my_round and not self._stop.is_set() and self._look() == look
+
+        while self._round == my_round and not self._stop.is_set():
+            now = time.monotonic()
+            if now >= next_dns:
+                servers = net.dns_servers(local)
+                if valid():
+                    self.dns.emit(servers)
+                next_dns = now + DNS_EVERY
+            if now >= next_ip:
+                addr = net.public_ip() if local else None
+                place = self._geo(addr) if addr else None
+                if not valid():
+                    self._stop.wait(0.5)
+                    continue
+                early = local and not addr and time.monotonic() - start < STARTUP
+                if not early:       # a new VPN tunnel needs a moment before it carries data
+                    self.ip.emit(addr, place)
+                next_ip = time.monotonic() + (IP_EVERY if addr else 2 if early else RETRY_EVERY)
+                if addr != last_addr:
+                    last_addr, next_leak = addr, 0.0
+            if now >= next_leak and last_addr:
+                found = probe.real_resolver(servers)
+                place = self._geo(found) if found else None
+                if valid():
+                    self.resolver.emit(place)
+                next_leak = time.monotonic() + LEAK_EVERY
+            if now >= next_wifi:
+                name = probe.wifi_name()
+                if valid():
+                    self.wifi.emit(name)
+                next_wifi = now + WIFI_EVERY
+            self._stop.wait(1)
+
+
+class Meter(QObject):
+    """Ping and connections, on a second thread so slow lookups never delay them."""
+    ping = Signal(object, int)
+    app = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.online, self.want_app, self.restart = False, False, False
+        self.guard = 0           # look every so many seconds while nobody watches, 0 = never
+        self.outside = None      # home network address while a VPN is on
+        self.nic = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self):
+        stats, top, next_app = probe.PingStats(), conns.Connections(), 0.0
+        watched = False
+        while not self._stop.wait(PING_EVERY):
+            if self.restart:
+                self.restart, stats = False, probe.PingStats()
+            if self.online:
+                stats.add(probe.ping())
+                if self.restart:     # the network changed during this ping
+                    continue
+                self.ping.emit(*stats.summary())
+            if self.want_app != watched:         # somebody starts or stops looking
+                watched, next_app = self.want_app, 0.0
+            if not (watched or self.guard):
+                top.reset()
+                next_app = 0.0
+            elif time.monotonic() >= next_app:
+                self.app.emit(top.sample(self.outside, self.nic))
+                next_app = time.monotonic() + (APP_EVERY if watched else self.guard) - 0.5
+
+
+class SpeedTest(QObject):
+    """Runs one speed test at a time on its own thread."""
+    progress = Signal(str, float)       # "down" or "up", Mbps right now
+    done = Signal(object, str)          # result or None, name of the error text or ""
+
+    def __init__(self):
+        super().__init__()
+        self._cancel, self._thread = threading.Event(), None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        if not self.running:
+            self._cancel = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(self._cancel,), daemon=True)
+            self._thread.start()
+
+    def stop(self):
+        self._cancel.set()
+
+    def _run(self, cancel):
+        try:
+            self.done.emit(speed.run_test(cancel, self.progress.emit, link=probe.link_info), "")
+        except speed.Cancelled:
+            self.done.emit(None, "")
+        except net.RateLimited:
+            self.done.emit(None, "limited")
+        except speed.Failed:
+            self.done.emit(None, "failed")
+
+
+# ---------------------------------------------------------------- autostart
+
+def launch_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    exe = shutil.which("sysnet", path=str(Path(sys.executable).parent))
+    return [exe] if exe else [sys.executable, str(HERE.parent / "run.py")]
+
+
+class Autostart:
+    KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
+    supported = sys.platform == "win32" or sys.platform.startswith("linux")
+
+    @staticmethod
+    def _file() -> Path:
+        cfg = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        return Path(cfg) / "autostart" / "sysnet.desktop"
+
+    @classmethod
+    def enabled(cls) -> bool:
+        if sys.platform == "win32":
+            return QSettings(cls.KEY, QSettings.Format.NativeFormat).contains("SysNet")
+        return cls._file().exists()
+
+    @classmethod
+    def set(cls, on: bool):
+        cmd = " ".join(f'"{c}"' for c in launch_command())
+        if sys.platform == "win32":
+            reg = QSettings(cls.KEY, QSettings.Format.NativeFormat)
+            reg.setValue("SysNet", cmd) if on else reg.remove("SysNet")
+        elif on:
+            cls._file().parent.mkdir(parents=True, exist_ok=True)
+            cls._file().write_text("[Desktop Entry]\nType=Application\nName=SysNet Monitoring\n"
+                                   f"Exec={cmd}\nIcon=sysnet\nTerminal=false\n", encoding="utf-8")
+        else:
+            cls._file().unlink(missing_ok=True)
+
+
+# -------------------------------------------------------------------- panel
+
+def ui_font(px: float, bold=False, mono=False) -> QFont:
+    f = QFont()
+    if mono:
+        f.setFamilies(["JetBrains Mono", "Cascadia Mono", "Adwaita Mono", "Source Code Pro",
+                       "Consolas", "DejaVu Sans Mono", "monospace"])
+        f.setStyleHint(QFont.StyleHint.Monospace)
+    f.setPixelSize(round(px))
+    f.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+    return f
+
+
+def timer(parent: QObject, ms: int, once=False) -> QTimer:
+    # Setters, not keyword arguments: PySide6 on Python 3.14 can reject those.
+    t = QTimer(parent)
+    t.setInterval(ms)
+    t.setSingleShot(once)
+    return t
+
+
+@lru_cache(maxsize=300)
+def flag_picture(code: str) -> QPixmap:
+    picture = QPixmap()
+    if code:
+        try:
+            with zipfile.ZipFile(HERE / "flags.zip") as z:
+                picture.loadFromData(z.read(f"{code.lower()}.png"))
+        except (KeyError, OSError):
+            pass
+    return picture
+
+
+def metered() -> bool:
+    """True on mobile data and other connections marked as metered."""
+    try:
+        if not QNetworkInformation.instance():
+            QNetworkInformation.loadBackendByFeatures(QNetworkInformation.Feature.Metered)
+        info = QNetworkInformation.instance()
+        return bool(info and info.isMetered())
+    except (AttributeError, RuntimeError):
+        return False
+
+
+class Analyst(QObject):
+    """Collects the facts and asks the AI on its own thread, one question at a time."""
+    done = Signal(object, str, bool)        # report or None, error, error needs the user
+    facts = Signal(str)                     # what would be sent
+
+    def __init__(self, keys: ai.Keys):
+        super().__init__()
+        self.keys, self.busy = keys, False
+
+    def start(self, known: dict, sources: tuple, provider: str = "", model: str = "", language: str = "English"):
+        """Without a provider the facts are only shown."""
+        if not self.busy:
+            self.busy = True
+            threading.Thread(target=self._run, args=(known, sources, provider, model, language),
+                             daemon=True).start()
+
+    def _run(self, known, sources, provider, model, language):
+        report, error, fatal = None, "", False
+        try:
+            facts = {**known, "system": ai.system_facts(), **ai.connections(*sources)}
+            if provider:
+                report = ai.ask(provider, self.keys.get(provider), model, facts, language)
+        except ai.Failed as e:
+            error, fatal = str(e), e.fatal
+        except Exception as e:      # an odd system must not leave the window waiting forever
+            error = f"{type(e).__name__}: {e}"
+        self.busy = False
+        try:
+            if provider or error:
+                self.done.emit(report, error, fatal)
+            else:
+                self.facts.emit(json.dumps(facts, ensure_ascii=False, indent=1))
+        except RuntimeError:        # the app was closed meanwhile
+            pass
+
+
+class SystemWatch(QObject):
+    """Processor, battery and memory on a thread of its own"""
+    look = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.name = sysinfo.cpu_name()
+        self.fast = False                  # the system window is open
+        self._stop, self._wake = threading.Event(), threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+
+    def hurry(self, fast: bool):
+        self.fast = fast
+        if fast:
+            self._wake.set()
+
+    def _run(self):
+        reader, turn = sysinfo.Reader(), 0
+        while not self._stop.is_set():
+            self._wake.wait(SYSTEM_FAST if self.fast else SYSTEM_EVERY)
+            self._wake.clear()
+            if self._stop.is_set():
+                return
+            turn += 1
+            try:
+                self.look.emit(reader.look(processes=self.fast and (turn % 2 == 0 or turn < 3)))
+            except (psutil.Error, OSError, ValueError) as e:      # one odd sensor must not end it
+                print(f"SysNet system watch: {e}", file=sys.stderr)
+            except RuntimeError:
+                return
+
+
+class Panel(QWidget):
+    report_wanted = Signal(str)     # the button in a notification was pressed
+    block_done = Signal(bool, str)
+    newip_done = Signal(object, str)
+    heat_found = Signal(float, str, float, bool)
+    health_done = Signal(object)
+    program_found = Signal(object)
+    lan_done = Signal(object)
+
+    def __init__(self, settings: QSettings, folder: Path, watcher: Watcher | None = None,
+                 meter: Meter | None = None, tester: SpeedTest | None = None, systemwatch: SystemWatch | None = None):
+        super().__init__()
+        self.cfg, self.watcher, self.meter = settings, watcher, meter
+        T.set(self.cfg.value("language", "", str) or system_language())
+        self.history, self.usage = store.History(folder), store.Usage(folder)
+        self.speeds, self.tester = store.SpeedLog(folder), tester
+        self.test_now: tuple[str, float] | None = None      # direction and speed while testing
+        self.test_note = ""
+        self.test_context = ("", None)                      # ISP and VPN at the start
+        self.test_auto = False
+        self.test_hours = self.cfg.value("test_hours", -1, int)
+        if self.test_hours < 0:      # up to 1.3 there was only a daily test, on or off
+            self.test_hours = TEST_HOURS if self.cfg.value("daily_test", True, bool) else 0
+        self.recheck = False
+        self.not_before = 0.0                               # next automatic try
+        self.report = self.assess_last()
+        self._report_window = None
+        self.report_wanted.connect(self.open_from_alert)
+        self.guard = probe.VpnGuard()
+        self.drop_told = False
+        self.vpn, self.lan, self.wifi = None, None, ""
+        self.ping: tuple[float | None, int] | None = None
+        self.resolver, self.tested = None, False
+        self.flows: conns.Snapshot | None = None
+        self.names = conns.Names()
+        self.countries, self.journal = geo.Countries(), forensics.Journal()
+        self.traffic_log, self._traffic_window = traffic.TrafficLog(folder), None
+        self._flows_window, self._block_window = None, None
+        self.block_busy = False
+        self.block_done.connect(self.blocks_changed)
+        self.newip_done.connect(self.newip_ran)
+        self.newip_busy, self.newip_old, self.newip_error = False, None, ""
+        self.fresh_until = self.same_until = 0.0
+        self._newip_wait = timer(self, 20_000, once=True)        # for the new address, once the command has ended
+        self._newip_wait.timeout.connect(self.newip_over)
+        self.ai_icon = self.load_ai_icon(folder)
+        self.system: sysinfo.Look | None = None
+        self.systemwatch, self._system_window = systemwatch, None
+        self.cpu_name = systemwatch.name if systemwatch else ""
+        self.heat = sysinfo.HeatGuard(self.cfg.value("heat_limit", sysinfo.LIMIT, int))
+        self.long_heat = sysinfo.LongHeat(self.heat.limit)
+        self.heat_log = heatlog.HeatLog(folder)
+        self.battery_test = sysinfo.BatteryTest(folder)
+        self.heat_found.connect(self.tell_heat)
+        if systemwatch:
+            systemwatch.look.connect(self.set_system)
+        self.after_root = None                              # what to do once the running root step ended
+        self.programs, self.identifier = programs.Programs(folder), programs.Identifier()
+        self.tell_new = self.cfg.value("tell_new", True, bool)
+        self.program_found.connect(self.tell_program)
+        self.health: list[health.Check] = []
+        self.health_busy, self.health_at = False, 0.0
+        self.health_done.connect(self.set_health)
+        self.devices, self.devices_now, self.lan_busy, self.lan_note, self.lan_at = lan.Devices(folder), None, False, "", 0.0
+        self._new_router, self._network_question = "", None
+        self.lan_done.connect(self.set_devices)
+        self._safety_window, self._detail_windows = None, []
+        self.kill_on = bool(block.read_options()["kill"])
+        self.tray, self.alert_report = None, ""
+        self.lists = risk.Lists(folder)
+        self.risk_on = self.cfg.value("risk", True, bool)
+        self.risk_quiet = 0.0                               # no notification before this moment
+        self.risk_told = self._remembered("risk_told")      # address -> when
+        self.analyst = Analyst(ai.Keys(folder))
+        self.analyst.done.connect(self.ai_done)
+        self.reports = store.Reports(folder)
+        self.reasons, self.applying = store.Reasons(folder), []
+        self.folder, self._browser_file, self._browser_window = Path(folder), store.BrowserLog(folder), None
+        self.learn_sites()
+        self.ai_error, self._ai_window = "", None
+        self.ai_told = self._remembered("ai_told")          # problem -> when
+        self._history_window = None
+        self.addr, self.geo, self.loaded = None, None, False
+        self.dns: list[str] = []
+        self.nic = None
+        self.os_text = net.os_label()
+        self.hidden = self.cfg.value("hide_ip", False, bool)
+        self.on_top = self.cfg.value("on_top", True, bool)
+        self.open = self.cfg.value("details", False, bool)
+        self.notify = self.cfg.value("notify_vpn", True, bool)
+        self.keep = self.cfg.value("keep_history", True, bool)
+        self.traffic = net.Traffic()
+        self.down = deque([0.0] * (POINTS + 2), maxlen=POINTS + 2)
+        self.up = deque([0.0] * (POINTS + 2), maxlen=POINTS + 2)
+        self.peak = 20_000.0
+        self.sampled = time.monotonic()
+        self.flash_until = 0.0
+        self._press: QPoint | None = None
+
+        self.setFixedSize(W, H + (MORE if self.open else 0))
+        self.setWindowTitle("SysNet Monitoring")
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setMouseTracking(True)
+        self._flags()
+        self._restore_position()
+
+        self._saver = timer(self, 400, once=True)
+        self._saver.timeout.connect(lambda: self.cfg.setValue("pos", self.pos()))
+        self._sampler = timer(self, SAMPLE_MS)
+        self._sampler.timeout.connect(self.take_sample)
+        self._sampler.start()
+        self._frames = timer(self, FRAME_MS)
+        self._frames.timeout.connect(self._frame)
+        self._frames.start()
+
+        self._usage_saver = timer(self, SAVE_EVERY_MS)
+        self._usage_saver.timeout.connect(self.usage.save)
+        self._usage_saver.timeout.connect(self.heat_log.save)
+        self._usage_saver.timeout.connect(lambda: self.battery_test.save_if(self.keep))
+        self._usage_saver.start()
+
+        self._drop = timer(self, DROP_MS, once=True)
+        self._drop.timeout.connect(self.vpn_dropped)
+        self._daily = timer(self, 30_000)
+        self._daily.timeout.connect(self.daily_check)
+        self._daily.start()
+
+        self._care = timer(self, 60_000)
+        self._care.timeout.connect(self.care)
+        self._care.start()
+
+        if tester:
+            tester.progress.connect(self.set_test_progress)
+            tester.done.connect(self.set_test_result)
+        if meter:
+            meter.want_app = self.open
+            self.set_guard()
+            meter.ping.connect(self.set_ping)
+            meter.app.connect(self.set_app)
+        if watcher:
+            watcher.wifi.connect(self.set_wifi)
+            watcher.resolver.connect(self.set_resolver)
+            watcher.ip.connect(self.set_ip)
+            watcher.dns.connect(self.set_dns)
+            watcher.adapter.connect(self.set_nic)
+
+    # -- window
+
+    def _flags(self):
+        f = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+        if self.on_top:
+            f |= Qt.WindowType.WindowStaysOnTopHint
+        self.setWindowFlags(f)
+
+    def _restore_position(self):
+        pos = self.cfg.value("pos")
+        if isinstance(pos, QPoint):
+            r = QRect(pos, self.size())
+            for s in QGuiApplication.screens():
+                seen = s.availableGeometry().intersected(r)
+                if seen.width() > 60 and seen.height() > 40:
+                    self.move(pos)
+                    return
+        a = QGuiApplication.primaryScreen().availableGeometry()
+        self.move(a.right() - W - 24, a.top() + 24)
+
+    def moveEvent(self, _):
+        if hasattr(self, "_saver"):
+            self._saver.start()
+
+    # -- data
+
+    def set_ip(self, addr, geo):
+        if self.newip_busy and addr and addr != self.newip_old:
+            self.newip_busy, self.fresh_until = False, time.monotonic() + 5
+            self._newip_wait.stop()
+        self.addr, self.geo, self.loaded = addr, geo, True
+        if geo and geo.isp and self.vpn is False:
+            self.cfg.setValue("home_isp", geo.isp)   # needed to recognise a leak later
+        if addr and self.keep:
+            self.history.record(addr, geo, self.vpn)
+        self._tooltip()
+        self.update()
+
+    def set_dns(self, servers):
+        self.dns = self.names.servers = servers
+        self._tooltip()
+        self.update()
+
+    def _tooltip(self):
+        self.setToolTip("" if self.hidden else self.details())
+
+    def set_nic(self, nic, vpn, lan):
+        if (nic, vpn) != (self.nic, self.vpn):      # the old address no longer applies
+            self.addr, self.geo, self.loaded = None, None, nic is None
+        self.nic, self.vpn, self.lan = nic, vpn, lan
+        self.not_before = max(self.not_before, time.monotonic() + SETTLE)
+        self.ping, self.resolver, self.tested = None, None, False
+        self.names.sites.expire()                   # another DNS may know other addresses
+        if self.meter:
+            self.meter.online, self.meter.restart = nic is not None, True
+            self.meter.outside, self.meter.nic = lan if vpn else None, nic
+        if self.test_now:      # half on the VPN and half off it would mean nothing
+            self.stop_speed_test()
+        event = self.guard.update(vpn)
+        if event == "down":
+            self._drop.start()
+        elif event == "up":
+            self._drop.stop()
+            if self.drop_told and self.notify:
+                self.alert(T["vpn_up"], T["vpn_up_text"])
+            self.drop_told = False
+        self.update()
+
+    def vpn_dropped(self):
+        if self.vpn is None or self.newip_busy:           # offline right now, so nothing leaks: look again later
+            self._drop.start()
+        elif not self.vpn:
+            self.drop_told = True
+            if self.notify and self.kill_on:
+                self.alert(T["vpn_cut"], T["vpn_cut_text"])
+            elif self.notify:
+                self.alert(T["vpn_down"], T["vpn_down_text"])
+
+    def set_wifi(self, name):
+        self.wifi = name
+        self.update()
+
+    def set_ping(self, ms, loss):
+        self.ping = (ms, loss)
+        self.update()
+
+    def set_resolver(self, geo):
+        self.resolver, self.tested = geo, True
+        self.update()
+
+    def set_app(self, flows):
+        self.flows = flows
+        self.journal.add(flows)
+        if self.keep:
+            self.traffic_log.add(flows)
+        self.watch_programs(flows)
+        if self._flows_window and self._flows_window.isVisible():
+            self._flows_window.fill()
+        self.check_risk()
+        self.update()
+
+    # -- processor, battery, processes
+
+    def set_system(self, look: sysinfo.Look):
+        self.system = look
+        self.battery_test.add(look.battery)
+        if look.battery:
+            look.battery.measured = self.battery_test.capacity
+        if self._system_window and self._system_window.isVisible():
+            self._system_window.show_look(look)
+        if self.keep:
+            self.heat_log.add(look.temp)
+        short, long = self.heat.update(look.temp), self.long_heat.update(look.temp)
+        if short or long:
+            self.find_heater(look.temp if short else self.long_heat.mean, not short)
+        if self.open:
+            self.update()
+
+    def find_heater(self, temp: float, long: bool):
+        def work():
+            watch = sysinfo.ProcessWatch()
+            watch.look()
+            time.sleep(2)
+            app, cpu = sysinfo.busiest(watch.look())
+            try:
+                self.heat_found.emit(temp, app, cpu, long)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def tell_heat(self, temp: float, app: str, cpu: float, long=False):
+        if long:
+            self.alert(T["heat_long"].format(n=round(temp)), T["heat_long_text"].format(
+                m=self.long_heat.MINUTES, limit=self.long_heat.limit, app=app, cpu=T.percent(round(cpu))), report="system")
+            return
+        self.alert(T["heat_title"].format(n=round(temp)), T["heat_text"].format(app=app, cpu=T.percent(round(cpu))), report="system")
+
+    def set_heat_limit(self, limit: int):
+        self.cfg.setValue("heat_limit", limit)
+        self.heat, self.long_heat = sysinfo.HeatGuard(limit), sysinfo.LongHeat(limit)
+
+    def system_text(self) -> str:
+        k = self.system
+        if not k:
+            return "—"
+        parts = [f"CPU {k.cpu:.0f}%" + (f" {k.temp:.0f}°C" if k.temp is not None else ""), f"RAM {k.memory.percent:.0f}%"]
+        if k.battery:
+            sign = {"charging": "+", "full": "="}.get(k.battery.state, "")
+            parts.append(f"{T['bat']} {k.battery.percent:.0f}%{sign}")
+        return " · ".join(parts)
+
+    def system_hot(self) -> bool:
+        return bool(self.system and self.system.temp is not None and self.system.temp >= (self.heat.limit or 95))
+
+    def watch_system(self, on: bool):
+        if self.systemwatch:
+            self.systemwatch.hurry(on)
+
+    def show_system(self, search=""):
+        from .syswindow import SystemWindow
+        if not (self._system_window and self._system_window.isVisible()):
+            self._system_window = SystemWindow(self)
+            self._system_window.show()
+            self.watch_system(True)
+        self._system_window.search.setText(search)
+        if search:
+            self._system_window.tabs.setCurrentIndex(0)
+        self._system_window.raise_()
+
+    def end_processes(self, processes: list[sysinfo.Process], force: bool, parent=None):
+        """Own ones directly, others through the root helper with the password"""
+        denied, errors = [], []
+        for p in processes:
+            result = "denied" if not p.mine and block.supported() else sysinfo.end(p, force)
+            if result == "denied":
+                denied.append(p)
+            elif result:
+                errors.append(f"{p.name}: {result}")
+        if denied and not block.supported():
+            errors.append(T["proc_denied"].format(name=denied[0].name))
+        elif denied:
+            pairs = [x for p in denied[:50] if (ticks := sysinfo.start_ticks(p.pid)) for x in (str(p.pid), ticks)]
+
+            def then(ok, error):
+                if error and not ok:
+                    QMessageBox.warning(parent, "SysNet Monitoring", f"{T['root_failed']}: {error}")
+            if pairs and not self.block_busy:
+                self.after_root = then
+                self.change_blocks("kill-process" if force else "end", *pairs, show=False)
+        if errors:
+            QMessageBox.warning(parent, "SysNet Monitoring", "\n".join(errors[:5]))
+        self.watch_system(bool(self._system_window and self._system_window.isVisible()))
+
+    def show_app(self):
+        """The App row: everything about the busiest program online"""
+        top = self.flows.top_app() if self.flows else None
+        self.show_system(top[0] if top else "")
+
+    # -- another address
+
+    def get_new_ip(self):
+        """Runs the user's own command in the background; the watcher then sees the new address."""
+        if self.newip_busy:
+            return
+        self.newip_busy, self.newip_old, self.newip_error = True, self.addr, ""
+        self.same_until = 0.0
+        self.update()
+
+        def work(own=self.cfg.value("newip_cmd", "", str)):
+            result = newip.change(own)
+            try:
+                self.newip_done.emit(*result)
+            except RuntimeError:         # the app was closed meanwhile
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def newip_ran(self, worked: bool | None, said: str):
+        if worked is None:
+            self.newip_busy = False
+            self.update()
+            if self.ask_newip_command():
+                self.get_new_ip()
+            return
+        self.refresh()
+        if self.newip_busy:
+            self.newip_error = "" if worked else said or "?"
+            self._newip_wait.start()
+
+    def newip_over(self):
+        """No other address came in time."""
+        self._newip_wait.stop()
+        self.newip_busy = False
+        if self.newip_error:
+            self.alert(T["ip_failed"], self.newip_error)
+        elif self.addr:
+            self.same_until = time.monotonic() + 8
+        self.update()
+
+    def ask_newip_command(self) -> bool:
+        """True if there is a command now"""
+        text, ok = QInputDialog.getText(None, "SysNet Monitoring", T["ip_ask"], QLineEdit.EchoMode.Normal, self.cfg.value("newip_cmd", "", str))
+        if ok:
+            self.cfg.setValue("newip_cmd", text.strip())
+        return ok and bool(text.strip())
+
+    # -- the picture on the AI button
+
+    @staticmethod
+    def load_ai_icon(folder) -> QPixmap:
+        own = QPixmap(str(Path(folder) / "ai-icon.png"))
+        return robot() if own.isNull() else own
+
+    def pick_ai_icon(self):
+        file, _ = QFileDialog.getOpenFileName(None, "SysNet Monitoring", str(Path.home()), "PNG, JPG, SVG, WEBP (*.png *.jpg *.jpeg *.svg *.webp)")
+        if file:
+            self.set_ai_icon(file)
+
+    def set_ai_icon(self, file: str = ""):
+        """A picture of the user's own, kept only on this computer; without one the robot"""
+        target, picture = self.folder / "ai-icon.png", QPixmap(file) if file else QPixmap()
+        if not picture.isNull():
+            self.folder.mkdir(parents=True, exist_ok=True)
+            picture.scaled(128, 128, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation
+                           ).copy(0, 0, 128, 128).save(str(target))
+        elif not file:
+            target.unlink(missing_ok=True)
+        self.ai_icon = self.load_ai_icon(self.folder)
+        self.update()
+
+    # -- programs that go online
+
+    def watch_programs(self, flows):
+        """Books them, and tells about new ones after the first day."""
+        learning = self.programs.learning
+        fresh = self.programs.add(flows)
+        if fresh:
+            def work():
+                self.programs.find_packages()
+                try:
+                    if not learning:
+                        self.program_found.emit(fresh)
+                except RuntimeError:
+                    pass
+            threading.Thread(target=work, daemon=True).start()
+
+    def tell_program(self, fresh: list[dict]):
+        if not self.tell_new:
+            return
+        e = fresh[0]
+        package = e.get("package")
+        where = f"{T['d_package']}: {package}" if package else f"{T['prog_none']}: {e['exe']}" if "package" in e else e.get("exe", "")
+        site = " · ".join(x for x in (self.site_text(e["ip"]), e["ip"]) if x)
+        more = f"\n+{len(fresh) - 1}" if len(fresh) > 1 else ""
+        self.alert(T["prog_title"].format(app=e["name"]), f"→ {site}\n{where}{more}", report="programs")
+
+    def toggle_new(self, on):
+        self.tell_new = on
+        self.cfg.setValue("tell_new", on)
+
+    def show_details(self, flow):
+        from .safetywindow import DetailsWindow
+        self._detail_windows = [w for w in self._detail_windows if w.isVisible()]
+        window = DetailsWindow(self, flow)
+        self._detail_windows.append(window)
+        window.show()
+        window.raise_()
+
+    def app_block_actions(self, menu: QMenu, flow, parent) -> list[QAction]:
+        out = []
+        for unit, n, seconds in BLOCK_FOR:
+            a = QAction(duration(unit, n), menu)
+            a.triggered.connect(lambda _=False, s=seconds: self.block_app(flow, s, parent))
+            out.append(a)
+        return out
+
+    def add_app_block(self, menu: QMenu, flow, parent):
+        if block.supported() and flow.exe and flow.app:
+            sub = menu.addMenu(T["block_app"].format(app=flow.app))
+            for a in self.app_block_actions(sub, flow, parent):
+                sub.addAction(a)
+
+    def block_app(self, flow, seconds: int, parent=None):
+        path = flow.exe.removesuffix(" (deleted)")
+        try:
+            block.parse_program(path)
+        except ValueError:
+            QMessageBox.warning(parent, "SysNet Monitoring", T["warn_app_system"].format(app=flow.app))
+            return
+        words = [T["warn_app"].format(app=flow.app)]
+        if flow.system:
+            words.append(T["warn_app_system"].format(app=flow.app))
+        if INTERPRETER.fullmatch(Path(path).name):
+            words.append(T["warn_python"].format(app=Path(path).name))
+        if QMessageBox.question(parent, "SysNet Monitoring", "\n\n".join([*words, T["anyway"]])) == QMessageBox.StandardButton.Yes:
+            self.change_blocks("add", path, str(seconds))
+
+    # -- full view and kill switch
+
+    def full_view(self) -> bool:
+        """Is the root service there and does it answer?"""
+        return bool(self.flows and self.flows.full) or block.SOCKET.exists()
+
+    def view_outdated(self) -> bool:
+        """After an update the root part may still be the old one."""
+        try:
+            return (block.read_options()["view"] is not None
+                    and block.helper_file().read_bytes() != Path(block.__file__).read_bytes())
+        except OSError:
+            return False
+
+    def offer_view(self):
+        """Once after the installation, and when the root part has to follow an update."""
+        if not block.supported() or not Path("/run/systemd/system").is_dir():
+            return
+        if self.view_outdated():
+            if QMessageBox.question(None, "SysNet Monitoring", T["view_update"]) == QMessageBox.StandardButton.Yes:
+                self.root_step("view", str(os.getuid()))
+        elif block.read_options()["view"] is None and not self.cfg.value("view_asked", False, bool):
+            self.cfg.setValue("view_asked", True)
+            self.set_view(True)
+
+    def set_view(self, on: bool, parent=None):
+        if not on:
+            self.root_step("view", "off")
+        elif QMessageBox.question(parent, T["view_title"], T["view_ask"]) == QMessageBox.StandardButton.Yes:
+            self.root_step("view", str(os.getuid()))
+
+    def set_kill(self, on: bool, parent=None):
+        if not on:
+            self.root_step("kill", "off")
+        elif not self.vpn or not self.nic:
+            QMessageBox.information(parent, "SysNet Monitoring", T["kill_first"])
+        elif QMessageBox.question(parent, "SysNet Monitoring", f"{T['kill_ask']}\n\n{T['anyway']}") == QMessageBox.StandardButton.Yes:
+            self.root_step("kill", self.nic)
+
+    def root_step(self, *args):
+        """Like change_blocks, for everything that is not in the block window"""
+        def then(ok, error):
+            self.kill_on = bool(block.read_options()["kill"])
+            if error and not ok:
+                QMessageBox.warning(None, "SysNet Monitoring", f"{T['root_failed']}: {error}")
+            if self._flows_window:
+                self._flows_window.name_view()
+            self.check_health()
+            self.refresh()
+        if not self.block_busy:
+            self.after_root = then
+            self.change_blocks(*args, show=False)
+
+    # -- security score and home network
+
+    def check_health(self):
+        if self.health_busy:
+            return
+        self.health_busy, self.health_at = True, time.monotonic()
+        if self._safety_window:
+            self._safety_window.fill_checks()
+        day = time.time() - 86400
+        bad = sorted({ip for ip, when in self.risk_told.items() if when > day})
+        loose = [e["name"] for e in self.programs.entries() if e.get("package") == "" and e.get("last", 0) > day]
+        facts = (self.vpn, self.verdict(), bad, loose)
+
+        def work():
+            self.programs.find_packages()
+            try:
+                found = health.look(*facts)
+            except Exception as e:           # one odd system must not end the checks for good
+                print(f"SysNet security check: {e}", file=sys.stderr)
+                found = []
+            try:
+                self.health_done.emit(found)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def set_health(self, checks):
+        self.health_busy, self.health = False, checks or self.health
+        if self._safety_window:
+            self._safety_window.fill_checks()
+
+    def show_safety(self, tab=0):
+        from .safetywindow import SafetyWindow
+        if not (self._safety_window and self._safety_window.isVisible()):
+            self._safety_window = SafetyWindow(self, tab)
+            self._safety_window.show()
+            self.check_health()
+        self._safety_window.tabs.setCurrentIndex(tab)
+        self._safety_window.raise_()
+
+    def fix(self, action: str, parent=None):
+        """Buttons of the security window"""
+        if action == "firewall_on":
+            self.root_step("batch", json.dumps([{"do": "firewall_on"}]))
+        elif action == "kill_on":
+            self.set_kill(True, parent)
+        elif action == "flows":
+            self.show_flows()
+        elif action == "leaktest":
+            self.run_leak_test()
+
+    def lan_place(self) -> tuple[str, str] | None:
+        """(adapter, own address) in the home network, also while a VPN is on"""
+        nic, ip = probe.lan_adapter(net.local_ip(), self.vpn)
+        return (nic, ip) if nic and ip else None
+
+    def scan_lan(self, parent=None):
+        """By hand: asks whether this is really the user's own network."""
+        place = self.lan_place()
+        area = lan.network(*place) if place else None
+        if not area:
+            self.lan_note = "lan_public"
+        else:
+            box = QMessageBox(QMessageBox.Icon.Question, "SysNet Monitoring", T["lan_ask"].format(net=area), QMessageBox.StandardButton.Cancel, parent)
+            own = box.addButton(T["lan_own"], QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is own:
+                self.look_at_lan(place)
+        if self._safety_window:
+            self._safety_window.fill_devices()
+
+    def look_at_lan(self, place, router=""):
+        """router: only in the network with this router; nobody was asked about any other"""
+        if self.lan_busy:
+            return
+        self.lan_busy, self.lan_note, self.lan_at = True, "", time.monotonic()
+
+        def work():
+            try:
+                near = lan.neighbours(place[0]).get(lan.gateway(place[0]), "") if router else ""
+                found = lan.scan(*place) if near == router else ()
+            except OSError:
+                found = []
+            try:
+                self.lan_done.emit(found)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def set_devices(self, found):
+        self.lan_busy = False
+        if found:
+            fresh = self.devices.add(found)
+            self.devices_now = found
+            if fresh and self.devices.watched(self.devices.network(found)):
+                d = fresh[0]
+                more = f"\n+{len(fresh) - 1}" if len(fresh) > 1 else ""
+                self.alert(T["lan_title"], " · ".join(x for x in (d.name, d.vendor or (T["lan_private"] if d.private else ""), d.ip, d.mac) if x)
+                           + more, report="lan")
+        elif found != ():
+            self.lan_note = "lan_public" if found is None else "lan_empty"
+        if self._safety_window:
+            self._safety_window.fill_devices()
+
+    def ask_network(self):
+        """Watching for new devices is on by default, but only in the user's own network. Asked once per network."""
+        place = self.lan_place() if not self.lan_busy else None
+        if not place or not lan.network(*place):
+            return
+        router = lan.neighbours(place[0]).get(lan.gateway(place[0]), "")
+        if not router or self.devices.decided(router):
+            return
+        if router != self._new_router:            # look again in a minute: passing networks are not worth a question
+            self._new_router = router
+            return
+        self.devices.decide(router, False)        # never twice, also when the window is just closed
+        box = QMessageBox(QMessageBox.Icon.Question, "SysNet Monitoring", T["lan_yours"].format(name=self.wifi or router),
+                          QMessageBox.StandardButton.NoButton)
+        own = box.addButton(T["lan_own"], QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(T["lan_not_own"], QMessageBox.ButtonRole.RejectRole)
+        box.setModal(False)                       # nothing else waits for the answer
+        own.clicked.connect(lambda: self.is_my_network(place, router))
+        self._network_question = box
+        box.show()
+
+    def is_my_network(self, place, router: str):
+        self.devices.decide(router, True)
+        self.look_at_lan(place, router)
+
+    def watch_lan(self):
+        """Looks for new devices where the user asked for it, and only there."""
+        if self.lan_busy or not self.devices.any_watched() or time.monotonic() - self.lan_at < LAN_EVERY:
+            return
+        place = self.lan_place()
+        router = lan.neighbours(place[0]).get(lan.gateway(place[0]), "") if place else ""
+        if router and self.devices.watched(router):
+            self.look_at_lan(place, router)
+
+    # -- risky addresses
+
+    def _remembered(self, key: str) -> dict:
+        try:
+            data = json.loads(self.cfg.value(key, "{}", str))
+            return {str(k): float(v) for k, v in data.items() if 0 <= time.time() - float(v) < 86400}
+        except (ValueError, TypeError, AttributeError):
+            return {}
+
+    def care(self):
+        """Once a minute: keeps the lists fresh and starts the analysis when it is due."""
+        if not self.nic:
+            return
+        if self.risk_on:
+            self.lists.refresh()
+        self.name_traffic()
+        self.programs.save_if(self.keep)
+        self.kill_on = bool(block.read_options()["kill"])
+        if time.monotonic() - self.health_at > 6 * 3600 or not self.health_at:
+            self.check_health()
+        self.ask_network()
+        self.watch_lan()
+        if self.ai_due():
+            self.start_analysis()
+
+    def name_traffic(self):
+        """Finds out the sites while their addresses are fresh."""
+        if not self.keep or not conns.LINUX:
+            return
+        nameless = self.traffic_log.nameless()
+        if nameless:
+            self.names.sites.refresh()
+        for ip in nameless[:60]:
+            site = self.names.site(ip)
+            if site and (site not in conns.HOSTS or self.names.sites.ready):
+                self.traffic_log.name(ip, self.names.domains(ip)[0] if self.names.domains(ip) else site)
+        self.traffic_log.save()
+
+    def rate(self, flow) -> tuple[int | None, list[tuple]]:
+        return ai.rate(flow, self.names, self.lists) if self.risk_on else (None, [])
+
+    def check_risk(self):
+        """Tells once a day about each address that is known as dangerous."""
+        if not self.flows or not self.risk_on or time.monotonic() < self.risk_quiet:
+            return
+        bad = {}
+        for f in self.flows.flows:
+            value, reasons = self.lists.score(f.ip, f.port)
+            if value and value >= risk.DANGER and time.time() - self.risk_told.get(f.ip, 0) > 86400:
+                bad.setdefault(f.ip, (value, f, reasons))
+        if not bad:
+            return
+        value, f, reasons = max(bad.values(), key=lambda b: b[0])
+        now = time.time()
+        self.risk_told.update(dict.fromkeys(bad, now))
+        self.cfg.setValue("risk_told", json.dumps(self.risk_told))
+        self.risk_quiet = time.monotonic() + RISK_PAUSE
+        more = f"\n+{len(bad) - 1}" if len(bad) > 1 else ""
+        self.alert(T["risk_title"], f"{f.app or T['system']} → {f.address}  ({value}/10)\n"
+                                    f"{self.reason_text(reasons)}{more}", report="flows")
+        if self.ai_on and now - self.ai_last() > 1800:
+            self.cfg.remove("ai_last")               # let the AI have a look at it now
+
+    @staticmethod
+    def reason_text(reasons: list[tuple]) -> str:
+        return "\n".join(T[key].format(n=n) for key, n in reasons) or T["r_none"]
+
+    @staticmethod
+    def app_name(flow) -> str:
+        if not flow.app:
+            return T["way_tunnel" if flow.beside == "tunnel" else "nameless"]
+        return T["of_system"].format(app=flow.app) if flow.system else flow.app
+
+    def site_text(self, ip: str) -> str:
+        name = self.names.site(ip)
+        return T["behind"].format(owner=name) if name in conns.HOSTS else name
+
+    def toggle_risk(self, on):
+        self.risk_on = on
+        self.cfg.setValue("risk", on)
+        self.set_guard()
+        self.care()
+
+    def set_guard(self):
+        if self.meter:
+            self.meter.guard = APP_IDLE if self.ai_on or self.risk_on or self.keep else 0
+
+    # -- analysis by an AI, off until the user turns it on
+
+    @property
+    def ai_on(self) -> bool:
+        return self.cfg.value("ai_on", False, bool)
+
+    @property
+    def ai_provider(self) -> str:
+        name = self.cfg.value("ai_provider", "claude", str)
+        return name if name in ai.PROVIDERS else "claude"
+
+    def set_ai(self, on: bool):
+        self.cfg.setValue("ai_on", on)
+        self.set_guard()
+        self.update()
+
+    def ai_connected(self) -> bool:
+        return self.cfg.value(f"ai_key_{self.ai_provider}", False, bool)
+
+    def ai_badge(self) -> tuple[str, QColor]:
+        """The small AI button on the panel: invitation, at work, or the last result"""
+        if not self.ai_connected():
+            return T["ai_badge"], DIM
+        if self.analyst.busy:
+            return "…", MAYBE
+        if self.ai_error:
+            return "?", WARN
+        if not self.reports.data:
+            return T["ai_short"], DOWN
+        worst = max((p["severity"] for p in self.reports.data[-1]["problems"]), default=0)
+        return (f"{worst}/10", QColor(risk.color(worst))) if worst else ("✓", GOOD)
+
+    def ai_model(self) -> str:
+        return self.cfg.value(f"ai_model_{self.ai_provider}", "", str) or ai.PROVIDERS[self.ai_provider]["models"][0]
+
+    def ai_last(self) -> float:
+        return self.cfg.value("ai_last", 0.0, float)
+
+    def ai_due(self) -> bool:
+        if not (self.ai_on and self.addr) or self.analyst.busy or self.test_now or metered():
+            return False
+        waited = time.time() - self.ai_last()
+        return waited < 0 or waited >= self.cfg.value("ai_hours", AI_HOURS, int) * 3600
+
+    def ai_facts(self) -> dict:
+        """The part of the snapshot that the panel knows. No own address, network name or VPN server."""
+        def tests(entries):
+            return [{k: e.get(k) for k in ("time", "down", "up", "ping", "loaded", "loss", "vpn")} for e in entries]
+
+        last = self.speeds.data[-5:]
+        return {"time": datetime.now().isoformat(timespec="minutes"), "vpn": self.vpn,
+                "country": self.geo.country if self.geo else None, "provider": self.geo.isp if self.geo else None,
+                "dns_test": self.verdict(), "dns_answered_by": self.resolver.isp if self.resolver else None,
+                "ping_ms": self.ping[0] if self.ping else None, "packet_loss_percent": self.ping[1] if self.ping else None,
+                "speed_tests": tests(last), "usual_download": self.report.usual_down,
+                "contract_download": self.cfg.value("expected", 0, int) or None,
+                "speed_problems": self.report.problems,
+                "sysnet_settings": {"vpn_alert": self.notify, "risk_alert": self.risk_on, "kill_switch": self.kill_on,
+                                    "full_view": bool(self.flows and self.flows.full)},
+                "temperature_last_week": self.ai_heat(),
+                "security_score": health.score(self.health) if self.health else None,
+                "security_checks": [{"check": c.key, "state": c.state, "found": c.value} for c in self.health],
+                "programs_new_this_week": [
+                    {"program": e["name"], "file": forensics.tidy(e.get("exe", "")), "package": e.get("package") or "none known",
+                     "first_online_days_ago": round((time.time() - e["first"]) / 86400, 1)}
+                    for e in self.programs.entries() if e["first"] > max(time.time() - 7 * 86400, self.programs.data["since"] + programs.LEARN)][:25],
+                **self.ai_records(), "browser_log": self.ai_browser_log(),
+                "reported_before": sorted(self.ai_told)}
+
+    def ai_heat(self) -> dict | None:
+        total, _ = self.heat_log.report(7, 86400)
+        return {"average": round(total.mean), "highest": round(total.high), "hours_measured": round(total.seconds / 3600, 1),
+                "hours_at_80_or_more": round(sum(total.spent[-2:]) / 3600, 1)} if total.seconds else None
+
+    def ai_records(self) -> dict:
+        """What the reports say about the last week. Own addresses are left out."""
+        def mb(v):
+            return round(v / 1e6, 1)
+
+        rows = []
+        for ip, r in self.traffic_log.report(7, "ip", self.countries.code)[:70]:
+            home = self.names.owner(ip) == "LAN" if ip not in (traffic.OTHER, traffic.REST) else False
+            rows.append({"site": "UDP/QUIC or other, cannot be divided" if ip == traffic.OTHER else
+                         "many small ones" if ip == traffic.REST else traffic.largest(r.sites)[0],
+                         "ip": "home network" if home else ip, "country": traffic.largest(r.countries)[0],
+                         "apps": [a or "system service" for a in list(r.apps)[:5]],
+                         "received_mb": mb(r.down), "sent_mb": mb(r.up)})
+        since = self.traffic_log.since()
+        week = stats.select(self.speeds.data, 7)
+        return {"traffic_recorded_since": since.date().isoformat() if since else None, "traffic_last_days": rows,
+                "network_history": [{k: e.get(k) for k in ("time", "country", "isp", "vpn")}
+                                    for e in self.history.data[-25:]],
+                "speed_last_days": {key: {k: round(v, 1) if v is not None else None for k, v in s.items()}
+                                    for key, s in stats.groups(week)},
+                "past_investigations": [
+                    {"time": e["time"], "problems": [f"{p['id']} ({p['severity']}/10): {p['title']}" for p in e["problems"]],
+                     "changes_made": [f"{a['kind']} {a['target']}".strip() for a in e.get("actions", []) if a.get("done")]}
+                    for e in self.reports.data[-5:]],
+                "blocked_now": [{"target": b["target"], "minutes_left": round((b["until"] - time.time()) / 60)
+                                 if b["until"] else None, "why": self.reasons.get(b["target"])}
+                                for b in block.active(block.read_blocks())]}
+
+    # -- the browser's own network log
+
+    @property
+    def browser_log(self) -> dict:
+        return self._browser_file.data if self._browser_file.data.get("hosts") else {}
+
+    def set_browser_log(self, log: dict | None):
+        self._browser_file.set(log, self.keep)
+        self.learn_sites()
+
+    def learn_sites(self):
+        """The browser knows for certain which website an address belongs to."""
+        log, seen = self.browser_log, {}
+        if log and 0 <= time.time() - (log.get("end") or 0) / 1000 < 7 * 86400:
+            for host, d in log["hosts"].items():
+                for ip in d["ips"]:
+                    seen.setdefault(ip, []).append(host.removeprefix("www."))
+        self.names.sites.learn({ip: list(dict.fromkeys(hosts)) for ip, hosts in seen.items()})
+
+    @staticmethod
+    def names_outside(ips: list[str]) -> bool:
+        return not ips or any(ipaddress.ip_address(ip).is_global for ip in ips)
+
+    def ai_browser_log(self) -> dict | None:
+        """The part for the AI, while it is fresh"""
+        log = self.browser_log
+        if not log or not 0 <= time.time() - (log.get("end") or 0) / 1000 < 86400:
+            return None
+
+        def mb(v):
+            return round(v / 1e6, 2)
+        names = log["extensions"]
+        return {"browser": log["browser"], "minutes": round(((log["end"] or 0) - (log["start"] or 0)) / 60000, 1),
+                "secure_dns": log["secure_dns"], "secure_dns_in_use": log["secure_dns_in_use"],
+                "hosts": [[h, [ip for ip in d["ips"][:3] if ipaddress.ip_address(ip).is_global], d["requests"], mb(d["down"]),
+                           mb(d["up"]), d["quic"], d["plain"], d["pages"][:3],
+                           [names.get(e) or e for e in d["extensions"]], list(d["errors"]),
+                           max((self.lists.score(ip, 443)[0] or 0 for ip in d["ips"]), default=0)]
+                          for h, d in list(log["hosts"].items())[:150]]}
+
+    def show_browser(self):
+        from .browserwindow import BrowserWindow
+        if not (self._browser_window and self._browser_window.isVisible()):
+            self._browser_window = BrowserWindow(self)
+            self._browser_window.show()
+        self._browser_window.raise_()
+
+    # -- changes proposed by the AI, only after the user approved them
+
+    def action_text(self, a: dict) -> str:
+        if a["kind"] == "block":
+            hours = a["hours"]
+            period = T["forever"] if not hours else duration("day", hours // 24) if hours % 24 == 0 \
+                else duration("hour", hours)
+            return f"{T['block_ip'].format(ip=a['target'])} · {period}"
+        if a["kind"] == "block_app":
+            return f"{T['block_app'].format(app=a['target'])} · {duration('hour', a['hours']) if a['hours'] else T['forever']}"
+        return T["act_" + a["kind"]].format(ip=a["target"])
+
+    def action_warning(self, a: dict) -> str:
+        return self.block_warning(a["target"]) if a["kind"] == "block" else T["warn_app"].format(app=a["target"]) \
+            if a["kind"] == "block_app" else ""
+
+    def program_path(self, app: str) -> str:
+        """The file of a program that was online, if it may be blocked"""
+        for f, _ in self.journal.flows():
+            if f.app[:15] == app[:15] and f.exe and not f.system:
+                try:
+                    return block.parse_program(f.exe.removesuffix(" (deleted)"))
+                except ValueError:
+                    pass
+        return ""
+
+    def root_word(self, a: dict) -> dict:
+        """One approved change in the words of the root helper"""
+        if a["kind"] == "block_app":
+            return {"do": "add", "target": self.program_path(a["target"]), "seconds": a["hours"] * 3600}
+        if a["kind"] == "kill_switch_on":
+            return {"do": "kill_on", "target": self.nic}
+        return {"do": {"block": "add", "unblock": "remove"}.get(a["kind"], a["kind"]), "target": a["target"],
+                "seconds": a["hours"] * 3600}
+
+    def apply_actions(self, chosen: list[dict]):
+        """One password for all of them; what needs no password is done at once."""
+        if self.block_busy or not chosen:
+            return
+        self.applying = chosen
+        steps = [self.root_word(a) for a in chosen if a["kind"] not in OWN_SETTINGS]
+        if steps:
+            self.change_blocks("batch", json.dumps(steps), show=False)
+        else:
+            self.blocks_changed(True, "")
+
+    def mark_applied(self, chosen: list[dict]):
+        for a in chosen:
+            if a["kind"] == "vpn_alert_on":
+                self.toggle_notify(True)
+            elif a["kind"] == "risk_alert_on":
+                self.toggle_risk(True)
+            elif a["kind"] == "browser_log":
+                self.show_browser()
+            elif a["kind"] == "block":
+                self.reasons.set(a["target"], a["reason"])
+            elif a["kind"] == "block_app":
+                self.reasons.set(self.program_path(a["target"]), a["reason"])
+            elif a["kind"] == "kill_switch_on":
+                self.kill_on = True
+            a["done"] = datetime.now().isoformat(timespec="seconds")
+        self.reports.save_if(self.keep)
+
+    def start_analysis(self, only_show=False):
+        self.lists.refresh()
+        self.names.sites.refresh()
+        sources = (self.names, self.lists, self.countries, self.journal, self.lan if self.vpn else None, self.nic)
+        if only_show:
+            self.analyst.start(self.ai_facts(), sources)
+        else:
+            self.cfg.setValue("ai_last", time.time())        # also when it fails: no endless tries
+            self.analyst.start(self.ai_facts(), sources, self.ai_provider, self.ai_model(),
+                               {"en": "English", "tr": "Turkish", "de": "German", "ru": "Russian"}[T.lang])
+        if self._ai_window:
+            self._ai_window.fill()
+        self.update()
+
+    def ai_done(self, report, error, fatal):
+        before, self.ai_error = self.ai_error, error
+        if report:
+            # Never even offered, whatever the answer says: that would cut the internet.
+            report["actions"] = [a for a in report.get("actions", [])
+                                 if (a["kind"] != "block" or not self.needed_for_network(a["target"]))
+                                 and (a["kind"] != "block_app" or self.program_path(a["target"]))]
+            self.reports.add(report, self.ai_provider, self.ai_model(), keep=self.keep)
+            now = time.time()
+            fresh = [p for p in report["problems"] if p["severity"] >= 5 and now - self.ai_told.get(p["id"], 0) > 86400]
+            still = {p["id"] for p in report["problems"]}
+            self.ai_told = {k: v for k, v in self.ai_told.items() if k in still}      # solved ones may return
+            self.ai_told.update({p["id"]: now for p in fresh})
+            self.cfg.setValue("ai_told", json.dumps(self.ai_told))
+            seen = self._ai_window and self._ai_window.isActiveWindow()
+            if fresh and not seen:
+                more = f"\n+{len(fresh) - 1}" if len(fresh) > 1 else ""
+                count = len(report.get("actions", []))
+                offer = "\n" + T["ai_offer"].format(n=count) if count else ""
+                self.alert(fresh[0]["title"], fresh[0]["why"][:220] + more + offer, report="ai")
+        elif fatal and error != before and not (self._ai_window and self._ai_window.isVisible()):
+            self.alert(T["ai_failed"], error, report="ai")
+        if self._ai_window:
+            self._ai_window.fill()
+        self.update()
+
+    def show_ai(self):
+        from .aiwindow import AiWindow
+        if not (self._ai_window and self._ai_window.isVisible()):
+            self._ai_window = AiWindow(self)
+            self._ai_window.show()
+        self._ai_window.raise_()
+
+    def open_from_alert(self, what: str):
+        {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1),
+         "lan": lambda: self.show_safety(2), "system": self.show_system}[what]()
+
+    def watch_flows(self):
+        """Connections are only read while they can be seen."""
+        if self.meter:
+            window = self._flows_window
+            self.meter.want_app = self.open or bool(window and window.isVisible())
+
+    def daily_due(self) -> bool:
+        try:
+            last = datetime.fromisoformat(self.cfg.value("daily_last", "", str))
+        except ValueError:
+            return True
+        hours = (datetime.now() - last).total_seconds() / 3600
+        return hours >= self.test_hours or hours < 0      # below 0: the clock was wrong
+
+    def daily_check(self):
+        """Starts the automatic test when it is due and disturbs nobody."""
+        if (self.test_hours and self.tester and self.addr and self.geo and not self.test_now
+                and time.monotonic() >= self.not_before and (self.recheck or self.daily_due())
+                and (sum(self.down) + sum(self.up)) / len(self.down) < QUIET and not metered()):
+            self.start_speed_test(auto=True)
+
+    def daily_result(self, ok: bool):
+        """True: tell the user. A slow first result is measured again."""
+        if not ok:
+            self.not_before = time.monotonic() + 3600
+            return False
+        if self.report.problems and not self.recheck:
+            self.recheck, self.not_before = True, time.monotonic() + RECHECK
+            return False
+        self.recheck = False
+        now = datetime.now()
+        self.cfg.setValue("daily_last", now.isoformat(timespec="seconds"))
+        if not self.report.problems:
+            self.cfg.remove("told_last")
+            return False
+        try:
+            told = datetime.fromisoformat(self.cfg.value("told_last", "", str))
+            if timedelta(0) <= now - told < timedelta(hours=REMIND):
+                return False                     # still the same trouble: say it once
+        except ValueError:
+            pass
+        self.cfg.setValue("told_last", now.isoformat(timespec="seconds"))
+        return True
+
+    def assess_last(self) -> advice.Report:
+        last = self.speeds.last
+        if not last:
+            return advice.Report()
+        past = [e for e in self.speeds.data if e is not last]
+        return advice.assess(last, past, self.cfg.value("expected", 0, int))
+
+    def start_speed_test(self, auto=False):
+        if self.tester and not self.tester.running and self.nic:
+            self.test_auto = auto
+            if not auto:
+                self.toggle_details(True)
+            self.test_now, self.test_note = ("down", 0.0), ""
+            self.test_context = (self.geo.isp if self.geo else "", self.vpn)
+            self.tester.start()
+            self.update()
+
+    def stop_by_hand(self):
+        if self.test_auto:       # not wanted now, so wait for the next turn
+            self.recheck = False
+            self.cfg.setValue("daily_last", datetime.now().isoformat(timespec="seconds"))
+        self.stop_speed_test()
+
+    def stop_speed_test(self):
+        if self.tester:
+            self.tester.stop()
+
+    def set_test_progress(self, kind, mbps):
+        self.test_now = (kind, mbps)
+        self.update()
+
+    def set_test_result(self, result, error):
+        auto, self.test_auto = self.test_auto, False
+        self.test_now, self.test_note = None, "" if auto else error
+        if result:
+            loss = self.ping[1] if self.ping and self.ping[1] < 100 else 0
+            self.speeds.record({**result, "loss": loss, "auto": auto}, *self.test_context, keep=self.keep)
+            self.report = self.assess_last()
+            if self._report_window and self._report_window.isVisible():
+                self.show_report()
+            if self._history_window:
+                self._history_window.fill()
+        if auto and (result or error) and self.daily_result(bool(result)):
+            self.alert_slow()
+        self.update()
+
+    def alert_slow(self):
+        r, last = self.report, self.speeds.last
+        mbps = f"↓ {speed.human_mbps(last['down'])}  ↑ {speed.human_mbps(last['up'])} {T['mbps']}"
+        usual = f"  ({T['usual']}: ↓ {speed.human_mbps(r.usual_down)})" if r.usual_down else ""
+        self.alert(T["slow_title" if r.slow else "problem_title"],
+                   f"{mbps}{usual}\n{T[r.problems[0]]}", report="report")
+
+    def alert(self, title, text, report=""):
+        """report: what the button opens (see open_from_alert), if anything"""
+        if self.tray:
+            self.alert_report = report
+            self.tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Warning)
+        elif tool := shutil.which("notify-send"):
+            cmd = [tool, "-u", "normal" if report else "critical", "-a", "SysNet Monitoring", "-i", "sysnet"]
+            word = T["open_report" if report == "report" else "open_details"]
+            button = ["-A", f"open={word}"] if report else []
+            threading.Thread(target=self._notify, args=(cmd, button, [title, html.escape(text, False)], report), daemon=True).start()
+
+    def _notify(self, cmd, button, texts, report):
+        try:      # with a button, notify-send waits and prints what was pressed
+            done = subprocess.run(cmd + button + ["--", *texts], capture_output=True, text=True)
+            if button and done.returncode:       # older notify-send without buttons
+                subprocess.run(cmd + ["--", *texts], capture_output=True)
+            elif done.stdout.strip() == "open":
+                self.report_wanted.emit(report)
+        except (OSError, RuntimeError):
+            pass
+
+    def tray_clicked(self):
+        if self.alert_report:
+            self.open_from_alert(self.alert_report)
+
+    def show_report(self):
+        if self._report_window:
+            self._report_window.close()
+        self._report_window = ReportWindow(self)
+        self._report_window.show()
+        self._report_window.raise_()
+
+    def take_sample(self):
+        d, u = self.traffic.sample(self.nic)
+        self.usage.add(*self.traffic.delta)
+        self.add_sample(d, u)
+
+    def add_sample(self, d, u):
+        self.down.append(d)
+        self.up.append(u)
+        self.sampled = time.monotonic()
+        self.update()
+
+    def _frame(self):
+        target = max(20_000.0, max(self.down), max(self.up))
+        self.peak += (target - self.peak) * 0.15
+        if self.newip_busy:
+            self.update(self.new_rect())
+        if any(self.down) or any(self.up):   # nothing to animate on a flat line
+            self.update(self.wave_rect())
+
+    # -- text
+
+    def ip_text(self) -> str:
+        if not self.addr:
+            return "—" if not self.loaded else T["kill_cut" if self.kill_on and self.vpn is False else "offline"]
+        if self.hidden:
+            return "•••.•••.•••.•••"
+        return self.addr
+
+    def place_text(self) -> str:
+        if not self.loaded:
+            return T["wait"]
+        if not self.addr:
+            return ""
+        if not self.geo:
+            return T["noloc"]
+        return ", ".join(x for x in (self.geo.country, net.short_city(self.geo.city)) if x)
+
+    def ping_text(self) -> str:
+        if not self.nic or not self.ping:
+            return ""
+        ms, loss = self.ping
+        if loss == 100:
+            return T["noping"]
+        text = "—" if ms is None else f"{ms:.0f} ms"
+        return f"{text} · {T.percent(loss)}" if loss else text
+
+    def verdict(self) -> str:
+        if not self.resolver:
+            return "none"
+        return probe.leak_verdict(self.vpn, self.resolver.isp, self.geo.isp if self.geo else "",
+                                  self.cfg.value("home_isp", "", str))
+
+    def leak_text(self) -> str:
+        if not self.resolver:
+            return "—" if self.tested or not self.nic else T["testing"]
+        who = self.resolver.isp + (f" ({self.resolver.country})" if self.resolver.country else "")
+        v = self.verdict()
+        return who if v == "info" else f"{T[v]} · {who}"
+
+    def app_text(self) -> str:
+        top = self.flows.top_app() if self.flows else None
+        if top and top[1] == "conn":
+            return f"{top[0] or T['system']} · {top[2]} {T['conns']}"
+        value = top[2] if top else 0
+        if self.flows and (rest := sum(self.flows.unseen.values())) > max(value, 100_000):
+            apps = {f.app for f in self.flows.udp() if f.app}     # nobody counts UDP, but
+            who = f"{apps.pop()} (UDP)" if len(apps) == 1 else T["udp"]   # one app leaves no doubt
+            return f"{who} · {net.human_rate(rest)}"
+        return f"{top[0] or T['system']} · {net.human_rate(value)}" if top else "—"
+
+    def server_text(self, side: str) -> tuple[str, str]:
+        """(site, address with port) of the server with the most traffic"""
+        if not self.flows:
+            return "—", ""
+        if self.hidden:
+            return "•••", ""
+        if not self.flows.rated:
+            return T["flow_click"], ""
+        f = self.flows.busiest(side)
+        if self.flows.unseen.get(side, 0) > max(getattr(f, side) if f else 0, 100_000):
+            peers = self.flows.udp()
+            if len(peers) != 1:
+                return T["udp"], ""
+            f = peers[0]
+        return (self.site_text(f.ip), f.address) if f else ("—", "")
+
+    def side_risky(self, side: str) -> bool:
+        f = self.flows.busiest(side) if self.flows and not self.hidden else None
+        return bool(f and (self.rate(f)[0] or 0) >= risk.DANGER)
+
+    def usage_text(self) -> str:
+        day, month = self.usage.totals()
+        return f"{T['today']} {net.human_size(day)} · {T['month']} {net.human_size(month)}"
+
+    def speed_text(self) -> str:
+        if self.test_now:
+            kind, mbps = self.test_now
+            return f"{'↓' if kind == 'down' else '↑'} {speed.human_mbps(mbps)} {T['mbps']}…"
+        if self.test_note:
+            return T[self.test_note]
+        last = self.speeds.last
+        if not last:
+            return T["start"]
+        when = datetime.fromisoformat(last["time"])
+        when = when.strftime("%H:%M" if when.date() == datetime.now().date() else "%d.%m.")
+        return (f"↓ {speed.human_mbps(last['down'])}  ↑ {speed.human_mbps(last['up'])} "
+                f"{T['mbps']} · {when}")
+
+    def lan_text(self) -> str:
+        ip = "•••" if self.hidden and self.lan else self.lan
+        return " · ".join(x for x in (ip, self.wifi) if x) or "—"
+
+    def details(self) -> str:
+        return "\n".join([f"IP: {self.addr or T['offline']}",
+                          f"Location: {self.place_text() or '-'}",
+                          f"ISP: {self.geo.isp if self.geo else '-'}",
+                          f"DNS: {', '.join(self.dns) or '-'}", f"DNS test: {self.leak_text()}",
+                          f"VPN: {'-' if self.vpn is None else 'on' if self.vpn else 'off'}",
+                          f"Speed: {self.speed_text()}",
+                          f"Ping: {self.ping_text() or '-'}", f"LAN: {self.lan_text()}",
+                          f"OS: {self.os_text}"])
+
+    def flag(self) -> QPixmap:
+        return flag_picture(self.geo.country if self.geo and self.addr else "")
+
+    # -- drawing
+
+    def wave_rect(self) -> QRect:
+        return QRect(1, self.height() - 42, W - 2, 41)
+
+    def ip_rect(self) -> QRect:
+        return QRect(PAD, 9, IP_WIDTH, 22)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(0.5, 0.5, W - 1, self.height() - 1), 12, 12)
+        p.fillPath(shape, BG)
+        p.save()
+        p.setClipPath(shape)
+        self._wave(p, self.down, DOWN, -1)
+        self._wave(p, self.up, UP, 1)
+        p.restore()
+        p.setPen(QPen(EDGE, 1))
+        p.drawPath(shape)
+        self._header(p)
+        self._rows(p)
+
+    def _ip_shape(self) -> tuple[QFont, str]:
+        """Font and text of the address, made to fit"""
+        text, px, room = self.ip_text(), 16, IP_WIDTH
+        while px > 9 and QFontMetrics(ui_font(px, True, True)).horizontalAdvance(text) > room:
+            px -= 1
+        font = ui_font(px, True, True)
+        return font, QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideMiddle, room)
+
+    def new_rect(self) -> QRect:
+        """The button right after the address"""
+        font, text = self._ip_shape()
+        return QRect(PAD + QFontMetrics(font).horizontalAdvance(text) + 7, 10, 20, 20)
+
+    def _header(self, p):
+        font, text = self._ip_shape()
+        p.setFont(font)
+        p.setPen(WARN if not self.addr and self.loaded else GOOD if time.monotonic() < self.fresh_until else TEXT)
+        p.drawText(self.ip_rect(), Qt.AlignmentFlag.AlignVCenter, text)
+        self._pill(p, self.new_rect(), MAYBE if self.newip_busy else DOWN, "")
+        self._round_arrow(p, QRectF(self.new_rect()).center(), MAYBE if self.newip_busy else DOWN,
+                          time.monotonic() * 360 % 360 if self.newip_busy else 0)
+        word, color = self.ai_badge()
+        r = self.ai_rect()
+        self._pill(p, r, color, "")
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRectF(r.x() + 4, r.y() + 2.5, 15, 15), self.ai_icon, QRectF(self.ai_icon.rect()))
+        p.setFont(ui_font(10, True))
+        p.setPen(color if self.ai_connected() else TEXT)
+        p.drawText(r.adjusted(23, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, word)
+
+    @staticmethod
+    def _round_arrow(p, center: QPointF, color: QColor, turn: float):
+        """The usual sign for "again"; it turns while a new address is on its way"""
+        p.save()
+        p.translate(center)
+        p.rotate(turn)
+        p.setPen(QPen(color, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        radius = 5.3                                      # clockwise, open at the right
+        shape = QPainterPath()
+        shape.arcMoveTo(QRectF(-radius, -radius, 2 * radius, 2 * radius), -22)
+        shape.arcTo(QRectF(-radius, -radius, 2 * radius, 2 * radius), -22, -(360 - 22 - 48))
+        corner = QPointF(6.3, -1.4)
+        shape.lineTo(corner)
+        p.drawPath(shape)
+        head = QPainterPath(corner + QPointF(0, -4.6))
+        head.lineTo(corner)
+        head.lineTo(corner + QPointF(-4.6, 0))
+        p.drawPath(head)
+        p.restore()
+
+    @staticmethod
+    def _pill(p, r: QRect, color: QColor, word: str):
+        glow = QColor(color)
+        glow.setAlpha(38)
+        p.setPen(QPen(color, 1))
+        p.setBrush(glow)
+        p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setFont(ui_font(10, True))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, word)
+
+    def place_note(self) -> tuple[str, QColor]:
+        """The place, or for a moment what just happened to the address"""
+        if time.monotonic() < self.flash_until:
+            return T["copied"], DOWN
+        if self.newip_busy:
+            return T["ip_busy"], MAYBE
+        if time.monotonic() < self.same_until:
+            return T["ip_same"], MAYBE
+        return self.place_text() or "—", TEXT
+
+    def _rows(self, p):
+        v = self.verdict()
+        tint = {"leak": WARN, "check": MAYBE, "ok": GOOD}.get(v, TEXT)
+        rows = [(T["place"], *self.place_note(), 0),
+                ("ISP", (self.geo.isp if self.geo else "") or "—", TEXT, 54),
+                ("DNS", net.dns_label(self.dns) or "—", WARN if v == "leak" else TEXT, 0),
+                (T["os"], self.os_text, TEXT, 18)]
+        if self.open:
+            rows += [(T["test"], self.leak_text(), tint, 0),
+                     (T["speed"], self.speed_text(),
+                      DOWN if self.test_now else WARN if self.report.problems else TEXT, 18),
+                     (T["app"], self.app_text(), DOWN, 0),
+                     *((sign, self.server_text(side), WARN if self.side_risky(side) else color, 0)
+                       for sign, side, color in (("↓", "down", DOWN), ("↑", "up", UP))),
+                     (T["data"], self.usage_text(), TEXT, 0), (T["lan"], self.lan_text(), TEXT, 0),
+                     (T["sys"], self.system_text(), WARN if self.system_hot() else TEXT, 0)]
+        font = ui_font(11)
+        fm = QFontMetrics(font)
+        p.setFont(font)
+        gap = max(32, 8 + max(fm.horizontalAdvance(row[0]) for row in rows))
+        for i, (k, text, color, reserve) in enumerate(rows):
+            y = 36 + i * 16
+            p.setPen({"↓": DOWN, "↑": UP}.get(k, DIM))
+            p.drawText(QRect(PAD, y, gap, 16), Qt.AlignmentFlag.AlignVCenter, k)
+            p.setPen(color)
+            room = W - 2 * PAD - gap - reserve
+            left = PAD + gap
+            if i == 0 and color is TEXT and not (flag := self.flag()).isNull():
+                box = QRectF(left, y + 1.5, 18, 13)
+                clip = QPainterPath()
+                clip.addRoundedRect(box, 2.5, 2.5)
+                p.save()
+                p.setClipPath(clip)
+                p.drawPixmap(box, flag, QRectF(flag.rect()))
+                p.restore()
+                left, room = left + 24, room - 24
+            if self.open and i == APP_ROW:            # a button: shows this program
+                font_small = ui_font(10, True)
+                text = QFontMetrics(font_small).elidedText(text + "  ›", Qt.TextElideMode.ElideMiddle, room - 14)
+                self._pill(p, QRect(left - 1, y + 1, QFontMetrics(font_small).horizontalAdvance(text) + 14, 15), DOWN, text)
+                p.setFont(font)
+                continue
+            if isinstance(text, tuple):       # keep the address readable, shorten the site
+                site, address = text
+                flag = flag_picture(self.countries.code(conns.split_address(address)[0]))
+                if not flag.isNull():
+                    p.drawPixmap(QRectF(left, y + 3, 14, 10.5), flag, QRectF(flag.rect()))
+                    left, room = left + 19, room - 19
+                address = fm.elidedText(address, Qt.TextElideMode.ElideMiddle, room - 40)
+                tail = f" · {address}" if site and address else address
+                text = fm.elidedText(site, Qt.TextElideMode.ElideRight,
+                                     room - fm.horizontalAdvance(tail)) + tail
+            p.drawText(QRect(left, y, room, 16), Qt.AlignmentFlag.AlignVCenter,
+                       fm.elidedText(text, Qt.TextElideMode.ElideRight, room))
+        right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
+        if self.vpn is not None:
+            color = GOOD if self.vpn else WARN
+            r = QRect(W - PAD - 50, 52, 50, 16)
+            p.setPen(color)
+            p.drawText(r, right, "VPN")
+            x = r.right() - fm.horizontalAdvance("VPN") - (12 if self.kill_on else 9)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(QRectF(x, r.center().y() - 2.5, 6, 6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            if self.kill_on:                      # a ring around the dot: the kill switch is on
+                p.setPen(QPen(color, 1.2))
+                p.drawEllipse(QRectF(x - 2.5, r.center().y() - 5, 11, 11))
+        r = self.menu_rect()
+        self._pill(p, r, DIM, "")
+        p.setPen(QPen(TEXT, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for dy in (-3, 0, 3):
+            y = r.center().y() + 0.5 + dy
+            p.drawLine(QPointF(r.x() + 7, y), QPointF(r.x() + 15, y))
+        p.drawText(r.adjusted(20, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, T["menu"])
+        c = self.arrow_rect().center()
+        dy = -2 if self.open else 2
+        p.setPen(QPen(DIM, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawPolyline([QPointF(c.x() - 4, c.y() - dy), QPointF(c.x(), c.y() + dy),
+                        QPointF(c.x() + 4, c.y() - dy)])
+
+        if self.open:          # play or stop sign of the speed test
+            c = QPointF(W - PAD - 6, self.speed_rect().center().y() + 0.5)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(DOWN)
+            if self.test_now:
+                p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7))
+            else:
+                p.drawPolygon([QPointF(c.x() - 3, c.y() - 4.5), QPointF(c.x() + 4.5, c.y()),
+                               QPointF(c.x() - 3, c.y() + 4.5)])
+            p.setBrush(Qt.BrushStyle.NoBrush)
+
+        font = ui_font(11, True)
+        p.setFont(font)
+        r = QRect(PAD, self.height() - 66, W - 2 * PAD, 14)
+        p.setPen(DOWN)
+        p.drawText(r, Qt.AlignmentFlag.AlignVCenter, f"↓ {net.human_rate(self.down[-1])}")
+        p.setPen(UP)
+        p.drawText(r, right, f"↑ {net.human_rate(self.up[-1])}")
+        p.setFont(ui_font(11))
+        p.setPen(WARN if self.ping and self.ping[1] >= 5 else DIM)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.ping_text())
+        p.setFont(ui_font(9))
+        r.translate(0, 12)
+        for side, color, word in ((Qt.AlignmentFlag.AlignLeft, DOWN, "download"),
+                                  (Qt.AlignmentFlag.AlignRight, UP, "upload")):
+            faint = QColor(color)
+            faint.setAlpha(190)
+            p.setPen(faint)
+            p.drawText(r, side | Qt.AlignmentFlag.AlignVCenter, word)
+        if self.ping_text():
+            p.setPen(DIM)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "ping")
+
+    def ai_rect(self) -> QRect:
+        """Icon and state of the AI, right of the round arrow"""
+        word = self.ai_badge()[0]
+        width = 23 + (QFontMetrics(ui_font(10, True)).horizontalAdvance(word) + 7 if word else 0)
+        return QRect(self.new_rect().right() + 7, 10, width, 20)
+
+    def menu_rect(self) -> QRect:
+        width = QFontMetrics(ui_font(10, True)).horizontalAdvance(T["menu"]) + 27
+        return QRect(W - PAD - width, 10, width, 20)
+
+    def arrow_rect(self) -> QRect:
+        return QRect(W - PAD - 16, 84, 20, 16)
+
+    def speed_rect(self) -> QRect:
+        return QRect(PAD, 116, W - 2 * PAD, 16) if self.open else QRect()
+
+    def flows_rect(self) -> QRect:
+        """The ↓ and ↑ rows"""
+        return QRect(PAD, 148, W - 2 * PAD, 32) if self.open else QRect()
+
+    def app_rect(self) -> QRect:
+        return QRect(PAD, 132, W - 2 * PAD, 16) if self.open else QRect()
+
+    def system_rect(self) -> QRect:
+        return QRect(PAD, 212, W - 2 * PAD, 16) if self.open else QRect()
+
+    def _wave(self, p, data, color, direction):
+        """Incoming grows up from the middle line, outgoing grows down."""
+        box = QRectF(self.wave_rect())
+        mid, amp = box.center().y(), box.height() / 2 - 3
+        step = box.width() / (POINTS - 1)
+        phase = min(1.0, (time.monotonic() - self.sampled) * 1000 / SAMPLE_MS)
+        # Square root keeps small traffic visible beside a big download.
+        pts = [QPointF(box.left() + (i - phase) * step,
+                       mid + direction * (1 + amp * min(1.0, (v / self.peak) ** 0.5)))
+               for i, v in enumerate(data)]
+        line = QPainterPath(pts[0])
+        for a, b in zip(pts[1:], pts[2:]):   # curve through the midpoints
+            line.quadTo(a, (a + b) / 2)
+        line.lineTo(pts[-1])
+        area = QPainterPath(line)
+        area.lineTo(pts[-1].x(), mid)
+        area.lineTo(pts[0].x(), mid)
+        area.closeSubpath()
+        g = QLinearGradient(0, mid, 0, mid + direction * amp)
+        near, far = QColor(color), QColor(color)
+        near.setAlpha(30)
+        far.setAlpha(150)
+        g.setColorAt(0, near)
+        g.setColorAt(1, far)
+        p.fillPath(area, g)
+        p.setPen(QPen(color, 1.4))
+        p.drawPath(line)
+
+    # -- mouse
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._press = e.position().toPoint()
+
+    def mouseMoveEvent(self, e):
+        pos = e.position().toPoint()
+        over = self.menu_rect().contains(pos) or self.app_rect().contains(pos) or self.system_rect().contains(pos) or self.new_rect().contains(pos) or self.ai_rect().contains(pos) or self.flows_rect().contains(pos) or self.speed_rect().contains(pos) or self.arrow_rect().contains(pos) or (self.ip_rect().contains(pos) and self.addr)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
+        if self._press is not None and (pos - self._press).manhattanLength() > 4:
+            start, self._press = self._press, None
+            handle = self.windowHandle()
+            if not (handle and handle.startSystemMove()):
+                self.move(e.globalPosition().toPoint() - start)
+                self._press = start
+
+    def mouseReleaseEvent(self, e):
+        if self._press is not None and self.new_rect().contains(self._press):
+            self.get_new_ip()
+        elif self._press is not None and self.ip_rect().contains(self._press):
+            self.copy(self.addr)
+        elif self._press is not None and self.ai_rect().contains(self._press):
+            self.show_ai()
+        elif self._press is not None and self.arrow_rect().contains(self._press):
+            self.toggle_details(not self.open)
+        elif self._press is not None and self.menu_rect().contains(self._press):
+            self._press = None
+            self.open_menu(self.mapToGlobal(self.menu_rect().bottomLeft() + QPoint(0, 4)))
+        elif self._press is not None and self.app_rect().contains(self._press):
+            self.show_app()
+        elif self._press is not None and self.system_rect().contains(self._press):
+            self.show_system()
+        elif self._press is not None and self.flows_rect().contains(self._press):
+            self.show_flows()
+        elif self._press is not None and self.speed_rect().contains(self._press):
+            self.stop_by_hand() if self.test_now else self.start_speed_test()
+        self._press = None
+
+    def copy(self, text):
+        if text:
+            QGuiApplication.clipboard().setText(text)
+            self.flash_until = time.monotonic() + 1.2
+            self.update()
+
+    # -- menu
+
+    def contextMenuEvent(self, e):
+        self.open_menu(e.globalPos())
+
+    def open_menu(self, pos: QPoint):
+        self.build_menu(QMenu(self)).exec(pos)
+
+    def build_menu(self, m: QMenu) -> QMenu:
+        m.clear()
+
+        def add(text, slot, checked=None, enabled=True, menu=None):
+            a = QAction(text, menu or m)
+            a.setEnabled(enabled)
+            if checked is not None:
+                a.setCheckable(True)
+                a.setChecked(checked)
+            a.triggered.connect(slot)
+            if not menu:
+                m.addAction(a)
+            return a
+
+        name = ai.PROVIDERS[self.ai_provider]["name"]
+        add(T["ai_menu"].format(name=name) if self.ai_connected() else T["ai"], self.show_ai)
+        font = QFont(m.font())
+        font.setBold(True)
+        m.actions()[0].setFont(font)
+        points = health.score(self.health) if self.health else None
+        add(T["safety"] + ("…" if points is None else f" ({points}/100)…"), lambda: self.show_safety())
+        add(T["sys_menu"], lambda: self.show_system())
+        m.addSeparator()
+        add(T["copy"], lambda: self.copy(self.addr), enabled=bool(self.addr))
+        add(T["ip_get"], self.get_new_ip, enabled=not self.newip_busy)
+        add(T["copyall"], lambda: self.copy(self.details()))
+        add(T["refresh"], self.refresh)
+        if self.test_now:
+            add(T["speedstop"], self.stop_by_hand)
+        else:
+            add(T["speedtest"], lambda: self.start_speed_test(), enabled=bool(self.nic))
+        add(T["leaktest"], self.run_leak_test)
+        add(T["report"], self.show_report, enabled=self.speeds.last is not None)
+        add(T["speedreport"], lambda: self.show_history(0))
+        if conns.LINUX:
+            add(T["traffic"], self.show_traffic)
+        add(T["history"], lambda: self.show_history(1))
+        add(T["flows"], self.show_flows)
+        add(T["browser"], self.show_browser)
+        if block.supported():
+            add(T["block"], lambda: self.show_blocks())
+            m.addSeparator()
+            add(T["view"], lambda on: self.set_view(on), block.read_options()["view"] is not None, not self.block_busy)
+            add(T["kill"], lambda on: self.set_kill(on), bool(block.read_options()["kill"]), not self.block_busy)
+        m.addSeparator()
+        add(T["more"], self.toggle_details, self.open)
+        add(T["hide"], self.toggle_hidden, self.hidden)
+        add(T["top"], self.toggle_top, self.on_top)
+        box = m.addMenu(T["settings"])
+
+        def option(*args, **kwargs):
+            box.addAction(add(*args, **kwargs, menu=box))
+        option(T["notify"], self.toggle_notify, self.notify)
+        sub = box.addMenu(T["daily"])
+        group = QActionGroup(sub)
+        for hours in (0, *HOUR_CHOICES):
+            a = QAction(T["every_h"].format(n=hours) if hours else T["off"], sub)
+            a.setCheckable(True)
+            a.setChecked(hours == self.test_hours)
+            a.triggered.connect(lambda _, h=hours: self.set_test_hours(h))
+            group.addAction(a)
+            sub.addAction(a)
+        sub = box.addMenu(T["heat_menu"])
+        group = QActionGroup(sub)
+        for limit in sysinfo.LIMITS:
+            a = QAction(T["heat_from"].format(n=limit) if limit else T["off"], sub)
+            a.setCheckable(True)
+            a.setChecked(limit == self.heat.limit)
+            a.triggered.connect(lambda _, n=limit: self.set_heat_limit(n))
+            group.addAction(a)
+            sub.addAction(a)
+        option(T["risk_menu"], self.toggle_risk, self.risk_on)
+        option(T["prog_alert"], self.toggle_new, self.tell_new)
+        option(T["keep"], self.toggle_keep, self.keep)
+        if Autostart.supported:
+            option(T["auto"], lambda on: Autostart.set(on), Autostart.enabled())
+        box.addSeparator()
+        option(T["expected"], self.ask_expected)
+        option(T["ip_command"], self.ask_newip_command)
+        sub = box.addMenu(T["icon_menu"])
+        sub.addAction(T["icon_pick"]).triggered.connect(self.pick_ai_icon)
+        sub.addAction(T["icon_own"]).triggered.connect(lambda: self.set_ai_icon())
+        sub = m.addMenu(T["language"])
+        group = QActionGroup(sub)
+        for code, name in LANGUAGES.items():
+            a = QAction(name, sub)
+            a.setCheckable(True)
+            a.setChecked(code == T.lang)
+            a.triggered.connect(lambda _, c=code: self.set_language(c))
+            group.addAction(a)
+            sub.addAction(a)
+        add(T["help"], lambda: QDesktopServices.openUrl(
+            QUrl(HELP.format("" if T.lang == "en" else "." + T.lang))))
+        add(T["quit"], QApplication.quit)
+        return m
+
+    def set_language(self, code):
+        T.set(code)
+        self.cfg.setValue("language", code)
+        for window in (self._history_window, self._report_window, self._flows_window,
+                       self._block_window, self._ai_window, self._traffic_window,
+                       self._browser_window, self._safety_window, self._system_window, *self._detail_windows):
+            if window:
+                window.close()
+        self._tooltip()
+        self.update()
+
+    def refresh(self):
+        if self.watcher:
+            self.watcher.refresh()
+
+    def run_leak_test(self):
+        self.toggle_details(True)
+        self.refresh()
+
+    def toggle_details(self, on):
+        if on == self.open:
+            return
+        self.open = on
+        self.cfg.setValue("details", on)
+        if self.meter:
+            self.watch_flows()
+            self.flows = None
+        self.setFixedSize(W, H + (MORE if on else 0))
+        screen = self.screen().availableGeometry()
+        if self.y() + self.height() > screen.bottom():   # opened at the bottom edge
+            self.move(self.x(), max(screen.top(), screen.bottom() - self.height()))
+        self.update()
+
+    def toggle_notify(self, on):
+        self.notify = on
+        self.cfg.setValue("notify_vpn", on)
+
+    def on_cleared(self):
+        self.report = self.assess_last()
+        self.update()
+
+    def set_test_hours(self, hours):
+        self.test_hours, self.recheck = hours, False
+        self.cfg.setValue("test_hours", hours)
+
+    def ask_expected(self):
+        value, ok = QInputDialog.getInt(None, "SysNet Monitoring", T["expected_ask"],
+                                        self.cfg.value("expected", 0, int), 0, 100_000, 10)
+        if ok:
+            self.cfg.setValue("expected", value)
+            self.report = self.assess_last()
+            self.update()
+
+    def toggle_keep(self, on):
+        self.keep = on
+        self.cfg.setValue("keep_history", on)
+        self.set_guard()
+
+    def show_flows(self):
+        if not (self._flows_window and self._flows_window.isVisible()):
+            self._flows_window = FlowsWindow(self)
+            self._flows_window.show()
+            self.watch_flows()
+            self.names.sites.refresh()
+            if self.risk_on:
+                self.lists.refresh()
+        self._flows_window.raise_()
+
+    def show_blocks(self, suggestion=""):
+        if not (self._block_window and self._block_window.isVisible()):
+            self._block_window = BlockWindow(self)
+            self._block_window.show()
+        if suggestion:
+            self._block_window.input.setText(suggestion)
+        self._block_window.raise_()
+
+    def block_warning(self, target: str) -> str:
+        """What else would stop working, or nothing"""
+        kind, value = block.parse_target(target)
+        if kind != "ip":
+            return ""
+        area = ipaddress.ip_network(value)
+        if self.needed_for_network(value):
+            return T["warn_net"].format(ip=value)
+        owner = self.names.site(str(area.network_address))
+        return T["warn_shared"].format(ip=value, owner=owner) if owner in SHARED else ""
+
+    def needed_for_network(self, value: str) -> bool:
+        """Is this the DNS or VPN server in use?"""
+        try:
+            area = ipaddress.ip_network(value)
+        except ValueError:
+            return False
+        used = [*self.dns, conns.split_address(self.flows.tunnel)[0]
+                if self.flows and self.flows.tunnel else ""]
+        for ip in used:
+            try:
+                if ipaddress.ip_address(ip.split("%")[0]) in area:
+                    return True
+            except ValueError:
+                pass
+        return False
+
+    def block_target(self, target: str, seconds: int, parent=None):
+        try:
+            value = block.parse_target(target)[1]
+        except ValueError:
+            self.block_done.emit(False, T["block_bad"])
+            return
+        if domains := self.ip_domains(value):
+            choice = self.ask_site(value, domains[0], parent)
+            if not choice:
+                return
+            value = choice
+        warning = "" if domains else self.block_warning(value)
+        if warning and QMessageBox.question(parent, "SysNet Monitoring", f"{warning} {T['anyway']}") != QMessageBox.StandardButton.Yes:
+            return
+        self.change_blocks("add", value, str(seconds))
+
+    def ip_domains(self, value: str) -> list[str]:
+        try:
+            return self.names.domains(str(ipaddress.ip_address(value)))
+        except ValueError:           # a website or a range
+            return []
+
+    @staticmethod
+    def ask_site(ip: str, domain: str, parent) -> str:
+        """A site has several addresses, so its name works better. The choice, or nothing."""
+        box = QMessageBox(QMessageBox.Icon.Question, "SysNet Monitoring", T["site_better"].format(ip=ip, site=domain),
+                          QMessageBox.StandardButton.Cancel, parent)
+        name = box.addButton(domain, QMessageBox.ButtonRole.AcceptRole)
+        only = box.addButton(ip, QMessageBox.ButtonRole.ActionRole)
+        box.setDefaultButton(name)
+        box.exec()
+        return {name: domain, only: ip}.get(box.clickedButton(), "")
+
+    def change_blocks(self, *args, show=True):
+        """Asks for the password and works in the background meanwhile."""
+        if self.block_busy:
+            return
+        self.block_busy = True
+        if show:
+            self.show_blocks()
+        if self._block_window:
+            self._block_window.fill()
+
+        def work():
+            result = block.ask_root(*args)
+            try:
+                self.block_done.emit(*result)
+            except RuntimeError:         # the app was closed meanwhile
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def blocks_changed(self, ok: bool, error: str):
+        self.block_busy = False
+        applied, self.applying = self.applying, []
+        then, self.after_root = self.after_root, None
+        if ok and applied:
+            self.mark_applied(applied)
+        self.reasons.tidy({b["target"] for b in block.read_blocks()} | {a["path"] for a in block.read_options()["apps"]})
+        if self._block_window:
+            self._block_window.finished(ok, error)
+        if self._ai_window:
+            self._ai_window.applied(ok, error, bool(applied))
+        if then:
+            then(ok, error)
+
+    def show_traffic(self):
+        if not (self._traffic_window and self._traffic_window.isVisible()):
+            self.name_traffic()
+            self._traffic_window = TrafficWindow(self)
+            self._traffic_window.show()
+        self._traffic_window.raise_()
+
+    def show_history(self, tab=0):
+        self._history_window = HistoryWindow(self.history, self.speeds, self.cfg.value("expected", 0, int))
+        self._history_window.tabs.setCurrentIndex(tab)
+        self._history_window.cleared.connect(self.on_cleared)
+        self._history_window.show()
+
+    def toggle_hidden(self, on):
+        self.hidden = on
+        self.cfg.setValue("hide_ip", on)
+        self._tooltip()
+        self.update()
+
+    def toggle_top(self, on):
+        self.on_top = on
+        self.cfg.setValue("on_top", on)
+        pos = self.pos()
+        self._flags()
+        self.move(pos)
+        self.show()
+
+
+class FlowsWindow(QDialog):
+    """Live list: which app talks to which server."""
+
+    def __init__(self, panel: Panel):
+        super().__init__()
+        self.panel = panel
+        self.setWindowTitle("SysNet Monitoring — " + T["flows"].rstrip("…"))
+        self.resize(1000, 460)
+        self.head = QLabel()
+        self.table = HistoryWindow._table(T["flow_cols"], stretch=1)
+        self.note = QLabel(T["flow_note"] if conns.LINUX else T["flow_note_win"])
+        self.note.setWordWrap(True)
+        close = QPushButton(T["close"])
+        close.clicked.connect(self.close)
+        row = QHBoxLayout()
+        row.addWidget(self.note, 1)
+        self.paused = False              # the list stands still while its menu is open
+        self.rows: list[conns.Flow] = []
+        self.view = QPushButton(T["view_button"])
+        self.view.setAutoDefault(False)
+        self.view.clicked.connect(lambda: panel.set_view(True, self))
+        row.addWidget(self.view)
+        self.table.cellDoubleClicked.connect(lambda y, _: panel.show_details(self.rows[y]))
+        ask = QPushButton(T["ai_ask"])
+        ask.setAutoDefault(False)
+        ask.clicked.connect(panel.show_ai)
+        row.addWidget(ask)
+        if block.supported():
+            self.note.setText(T["flow_block"] + "\n" + self.note.text())
+            blocks = QPushButton(T["block"])
+            blocks.setAutoDefault(False)
+            blocks.clicked.connect(lambda: panel.show_blocks())
+            row.addWidget(blocks)
+            self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.table.customContextMenuRequested.connect(self.open_menu)
+        row.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addWidget(self.head)
+        box.addWidget(self.table)
+        box.addLayout(row)
+        self.name_view()
+        self.fill()
+
+    def name_view(self):
+        on = self.panel.full_view()
+        self.view.setVisible(block.supported() and not on)
+        if block.supported():
+            self.note.setText(T["view_on" if on else "view_off"] + " " + T["flow_block"] + "\n" + T["flow_note"])
+
+    def closeEvent(self, e):
+        super().closeEvent(e)
+        QTimer.singleShot(0, self.panel.watch_flows)      # after the window is hidden
+
+    def open_menu(self, pos):
+        y = self.table.rowAt(pos.y())
+        if y >= 0:
+            self.paused = True
+            self.build_menu(self.table.item(y, 3).text(), self.rows[y]).exec(self.table.viewport().mapToGlobal(pos))
+            self.paused = False
+
+    def build_menu(self, ip: str, flow: conns.Flow | None = None) -> QMenu:
+        m = QMenu(self)
+        if flow:
+            m.addAction(T["what"]).triggered.connect(lambda: self.panel.show_details(flow))
+        m.addAction(T["copy"]).triggered.connect(lambda: self.panel.copy(ip))
+        sub = m.addMenu(T["block_ip"].format(ip=ip))
+        for unit, n, seconds in BLOCK_FOR:
+            sub.addAction(duration(unit, n)).triggered.connect(
+                lambda _=False, s=seconds: self.panel.block_target(ip, s, self))
+        sites = self.panel.names.domains(ip)
+        for site in sites[:3]:
+            sub = m.addMenu(T["block_ip"].format(ip=site))
+            for unit, n, seconds in BLOCK_FOR:
+                sub.addAction(duration(unit, n)).triggered.connect(
+                    lambda _=False, d=site, s=seconds: self.panel.block_target(d, s, self))
+        if flow:
+            self.panel.add_app_block(m, flow, self)
+        owner = self.panel.names.owner(ip)
+        m.addAction(T["block_site"]).triggered.connect(
+            lambda: self.panel.show_blocks(sites[0] if sites else owner if "." in owner else ""))
+        return m
+
+    def fill(self):
+        snap = self.panel.flows
+        if self.paused:
+            return
+        if not snap:
+            self.head.setText(T["wait"])
+            return
+        code = self.panel.countries.code(conns.split_address(snap.tunnel)[0]) if snap.tunnel else ""
+        place = f" ({self.panel.countries.name(code, T.lang)})" if code else ""
+        tunnel = f"   ·   {T['tunnel']}: {snap.tunnel}{place}" if snap.tunnel else ""
+        self.head.setText(f"{len(snap.flows)} {T['conns']}{tunnel}")
+
+        def rate(v):
+            return "—" if v is None else net.human_rate(v)
+
+        rows, notes = [], []
+        self.panel.names.sites.refresh()
+        rated = [(f, *self.panel.rate(f)) for f in snap.flows]
+        rated.sort(key=lambda r: -(r[1] if (r[1] or 0) >= risk.DANGER else 0))       # dangerous ones first
+        rated += [(f, *self.panel.rate(f)) for f in snap.beside]
+        self.rows = [f for f, _, _ in rated]
+        for f, value, reasons in rated:
+            site, host = self.panel.site_text(f.ip), self.panel.names.host(f.ip)
+            if self.panel.names.domains(f.ip):
+                host = self.panel.names.owner(f.ip)
+            full = f"{site}  ({host})" if host and host != site else site
+            notes.append((value, self.panel.reason_text(reasons) if value else T["r_unrated"]))
+            port = f"{f.port} · {f.service}" if f.service else str(f.port)
+            if f.beside:
+                full = " · ".join(x for x in (T["way_" + f.beside] if f.app or f.beside != "tunnel" else "", full) if x and x != "LAN")
+            rows.append([self.panel.app_name(f), full or "—", f"● {value}/10" if value else "—", f.ip,
+                         self.panel.countries.name(self.panel.countries.code(f.ip), T.lang) or "—", port, f.proto, rate(f.down), rate(f.up)])
+        HistoryWindow._rows(self.table, rows)
+        for y in range(len(rows)):
+            self.table.item(y, 7).setForeground(DOWN)
+            self.table.item(y, 8).setForeground(UP)
+            flag = flag_picture(self.panel.countries.code(rows[y][3]))
+            if not flag.isNull():
+                self.table.item(y, 4).setIcon(QIcon(flag))
+            f = self.rows[y]
+            self.table.item(y, 0).setToolTip("\n".join(x for x in (f.exe, f.unit.rsplit("/", 1)[-1], f.user if not f.user.isdigit() else "") if x))
+            if f.beside:
+                self.table.item(y, 1).setForeground(MAYBE if f.beside == "bypass" else DIM)
+            value, note = notes[y]
+            self.table.item(y, 2).setToolTip(note)
+            if value:
+                self.table.item(y, 2).setForeground(QColor(risk.color(value)))
+            if value and value >= risk.DANGER:
+                for x in (0, 1, 3, 4, 5, 6):
+                    self.table.item(y, x).setForeground(WARN)
+
+
+def duration(unit: str, n: int) -> str:
+    return T[unit].format(n=n)
+
+
+def time_left(until: float | None) -> str:
+    if until is None:
+        return "—"
+    minutes = max(0, math.ceil((until - time.time()) / 60))
+    if minutes < 60:
+        return duration("min", minutes)
+    if minutes < 48 * 60:
+        return f"{duration('hour', minutes // 60)} {duration('min', minutes % 60)}"
+    return f"{duration('day', minutes // 1440)} {duration('hour', minutes % 1440 // 60)}"
+
+
+class BlockWindow(QDialog):
+    """Blocks an address or a website and lists what is blocked."""
+
+    def __init__(self, panel: Panel):
+        super().__init__()
+        self.panel = panel
+        self.setWindowTitle("SysNet Monitoring — " + T["block"].rstrip("…"))
+        self.resize(820, 420)
+        self.input = QLineEdit()
+        self.input.setPlaceholderText(T["block_hint"])
+        self.period = QComboBox()
+        for unit, n, seconds in BLOCK_FOR:
+            self.period.addItem(duration(unit, n), seconds)
+        self.period.setCurrentIndex(1)
+        self.go = QPushButton(T["block_go"])
+        self.go.clicked.connect(self.add)
+        self.input.returnPressed.connect(self.add)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.table = HistoryWindow._table(T["block_cols"], stretch=4)
+        note = QLabel(T["block_note"])
+        note.setWordWrap(True)
+        self.lift, self.lift_all = QPushButton(T["unblock"]), QPushButton(T["unblock_all"])
+        self.lift.clicked.connect(self.remove)
+        self.lift_all.clicked.connect(lambda: panel.change_blocks("clear"))
+        close = QPushButton(T["close"])
+        close.clicked.connect(self.close)
+        for button in (self.go, self.lift, self.lift_all, close):
+            button.setAutoDefault(False)
+        top, bottom = QHBoxLayout(), QHBoxLayout()
+        for widget in (self.input, self.period, self.go):
+            top.addWidget(widget, 1 if widget is self.input else 0)
+        for widget in (self.lift, self.lift_all):
+            bottom.addWidget(widget)
+        bottom.addStretch()
+        bottom.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addLayout(top)
+        box.addWidget(self.status)
+        box.addWidget(self.table)
+        box.addWidget(note)
+        box.addLayout(bottom)
+        self.input.textChanged.connect(self.name_button)
+        self.table.itemSelectionChanged.connect(self.name_button)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.open_menu)
+        self.shown = None
+        self._tick = timer(self, 5000)
+        self._tick.timeout.connect(self.fill)
+        self._tick.start()
+        self.fill()
+
+    def closeEvent(self, e):
+        self._tick.stop()
+        super().closeEvent(e)
+
+    def say(self, text: str, color: QColor = DIM):
+        self.status.setStyleSheet(f"color: {color.name()}")
+        self.status.setText(text)
+
+    def selected(self) -> list[str]:
+        return [self.shown[i.row()][0] for i in self.table.selectionModel().selectedRows()] if self.shown else []
+
+    def name_button(self):
+        """With a row selected and nothing typed, the same button changes the time of that row."""
+        change = not self.input.text().strip() and self.selected()
+        self.go.setText(T["block_change"] if change else T["block_go"])
+
+    def add(self):
+        if self.panel.block_busy:
+            return
+        if self.input.text().strip():
+            self.panel.block_target(self.input.text(), self.period.currentData(), self)
+        elif self.selected():
+            self.set_time(self.period.currentData())
+        else:
+            self.say(T["block_empty"], MAYBE)
+
+    def set_time(self, seconds: int):
+        if targets := self.selected():
+            self.panel.change_blocks("add", *targets, str(seconds))
+
+    def build_menu(self) -> QMenu:
+        m = QMenu(self)
+        sub = m.addMenu(T["block_change"])
+        for unit, n, seconds in BLOCK_FOR:
+            sub.addAction(duration(unit, n)).triggered.connect(lambda _=False, s=seconds: self.set_time(s))
+        m.addAction(T["unblock"]).triggered.connect(self.remove)
+        return m
+
+    def open_menu(self, pos):
+        if self.table.rowAt(pos.y()) >= 0 and self.selected() and not self.panel.block_busy:
+            self.build_menu().exec(self.table.viewport().mapToGlobal(pos))
+
+    def remove(self):
+        if targets := self.selected():
+            self.panel.change_blocks("remove", *targets)
+
+    def finished(self, ok: bool, error: str):
+        if ok:
+            self.input.clear()
+        self.fill()
+        self.say("" if ok or not error else error, WARN)
+
+    def fill(self):
+        busy = self.panel.block_busy
+        blocks = block.active(block.read_blocks()) + block.active(
+            [{"kind": "app", "target": a["path"], "until": a["until"]} for a in block.read_options()["apps"]])
+        rows = [[b["target"], T["program"] if b["kind"] == "app" else "IP" if b["kind"] == "ip" else T["site"],
+                 datetime.fromtimestamp(b["until"]).strftime("%d.%m. %H:%M") if b["until"] else T["forever"],
+                 time_left(b["until"]),
+                 "AI: " + self.panel.reasons.get(b["target"]) if self.panel.reasons.get(b["target"]) else "—"] for b in blocks]
+        if rows != self.shown:
+            chosen = {self.shown[i.row()][0] for i in self.table.selectionModel().selectedRows()} \
+                if self.shown else set()
+            self.shown = rows
+            HistoryWindow._rows(self.table, rows)
+            for y, row in enumerate(rows):
+                self.table.item(y, 4).setToolTip(f"<p>{html.escape(row[4])}</p>" if len(row[4]) > 1 else "")
+                flag = flag_picture(self.panel.countries.code(row[0]))
+                if not flag.isNull():
+                    self.table.item(y, 0).setIcon(QIcon(flag))
+            self.table.clearSelection()
+            self.table.setSelectionMode(QTableWidget.SelectionMode.MultiSelection)
+            for y, row in enumerate(rows):
+                if row[0] in chosen:
+                    self.table.selectRow(y)
+            self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
+        for widget in (self.go, self.input):
+            widget.setEnabled(not busy)
+        for widget in (self.lift, self.lift_all):
+            widget.setEnabled(not busy and bool(rows))
+        if busy:
+            self.say(T["block_wait"], MAYBE)
+
+
+class NumberItem(QTableWidgetItem):
+    """Shows '1.2 MB' and sorts by the number behind it"""
+
+    def __init__(self, text: str, value: float):
+        super().__init__(text)
+        self.value = value
+        self.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    def __lt__(self, other):
+        return self.value < getattr(other, "value", 0)
+
+
+class TrafficWindow(QDialog):
+    """How much went to which site, address, app or country"""
+
+    def __init__(self, panel: Panel):
+        super().__init__()
+        self.panel = panel
+        self.setWindowTitle("SysNet Monitoring — " + T["traffic"].rstrip("…"))
+        self.resize(980, 600)
+        self.period, self.by, self.search = QComboBox(), QComboBox(), QLineEdit()
+        for key, days in (("today_only", 1), ("last_week", 7), ("last_month", 30), ("all_time", 0)):
+            self.period.addItem(T[key], days)
+        for key in ("site", "ip", "app", "country"):
+            self.by.addItem(T["by_" + key], key)
+        self.search.setPlaceholderText(T["search"])
+        self.head = QLabel()
+        self.table = HistoryWindow._table(T["traffic_cols"], stretch=0)
+        self.table.horizontalHeader().setSortIndicatorShown(True)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.open_menu)
+        note = QLabel(T["traffic_note"])
+        note.setWordWrap(True)
+        copy, save, clear, close = (QPushButton(T[k]) for k in ("copyreport", "save_csv", "clear", "close"))
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text()))
+        save.clicked.connect(self.save)
+        clear.clicked.connect(self.clear)
+        close.clicked.connect(self.close)
+        top, bottom = QHBoxLayout(), QHBoxLayout()
+        for widget in (self.period, self.by):
+            top.addWidget(widget)
+        top.addWidget(self.search, 1)
+        for button in (copy, save, clear, close):
+            button.setAutoDefault(False)
+        for button in (copy, save):
+            top.addWidget(button)
+        bottom.addWidget(clear)
+        bottom.addStretch()
+        bottom.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addLayout(top)
+        box.addWidget(self.head)
+        box.addWidget(self.table)
+        box.addWidget(note)
+        box.addLayout(bottom)
+        self.rows: list[tuple[str, traffic.Row]] = []
+        self.period.currentIndexChanged.connect(self.fill)
+        self.by.currentIndexChanged.connect(self.fill)
+        self.search.textChanged.connect(self.fill)
+        self._tick = timer(self, 15_000)
+        self._tick.timeout.connect(self.refresh)
+        self._tick.start()
+        panel.countries.load()
+        self.table.sortByColumn(6, Qt.SortOrder.DescendingOrder)
+        self.fill()
+
+    def closeEvent(self, e):
+        self._tick.stop()
+        super().closeEvent(e)
+
+    def refresh(self):
+        self.panel.name_traffic()
+        self.fill()
+
+    def word(self, column: str, value: str) -> str:
+        """One cell: names that only the program knows become readable"""
+        if value in (traffic.OTHER, traffic.REST):
+            return T["udp" if value == traffic.OTHER else "traffic_rest"]
+        if column == "countries":
+            return self.panel.countries.name(value, T.lang) if value else "—"
+        if column == "sites" and value in conns.HOSTS:
+            return T["behind"].format(owner=value)
+        return value or "—"
+
+    def cells(self, row: traffic.Row) -> list[str]:
+        out = []
+        for column in ("sites", "ips", "apps", "countries"):
+            name, more = traffic.largest(getattr(row, column))
+            if column == "apps" and not name:
+                name = "" if traffic.OTHER in row.sites else T["system"]
+            out.append(self.word(column, name) + (f"  +{more}" if more else ""))
+        return out
+
+    def fill(self):
+        by = self.by.currentData()
+        rows = self.panel.traffic_log.report(self.period.currentData(), by, self.panel.countries.code)
+        wanted = self.search.text().strip().lower()
+        if wanted:
+            def fits(row):
+                words = [self.word(c, v) for c in ("sites", "ips", "apps", "countries") for v in getattr(row, c)]
+                return any(wanted in w.lower() for w in words)
+            rows = [r for r in rows if fits(r[1])]
+        self.rows = rows
+        order = self.table.horizontalHeader()
+        column, direction = order.sortIndicatorSection(), order.sortIndicatorOrder()
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(len(rows))
+        for y, (_, row) in enumerate(rows):
+            for x, text in enumerate(self.cells(row)):
+                self.table.setItem(y, x, QTableWidgetItem(text))
+            for x, (value, color) in enumerate(((row.down, DOWN), (row.up, UP), (row.total, TEXT)), 4):
+                item = NumberItem(net.human_size(value), value)
+                item.setForeground(color)
+                self.table.setItem(y, x, item)
+            self.table.item(y, 0).setData(Qt.ItemDataRole.UserRole, y)
+            for x, column_name in ((0, "sites"), (1, "ips"), (2, "apps"), (3, "countries")):
+                values = getattr(row, column_name)
+                if len(values) > 1:
+                    top = sorted(values.items(), key=lambda v: -v[1])[:15]
+                    self.table.item(y, x).setToolTip("\n".join(
+                        f"{self.word(column_name, k)}: {net.human_size(v)}" for k, v in top))
+            flag = flag_picture(traffic.largest(row.countries)[0])
+            if not flag.isNull():
+                self.table.item(y, 3).setIcon(QIcon(flag))
+        self.table.setSortingEnabled(True)
+        self.table.sortByColumn(column, direction)
+        down, up = sum(r.down for _, r in rows), sum(r.up for _, r in rows)
+        since = self.panel.traffic_log.since()
+        self.head.setText(f"{T['traffic_total']}:  ↓ {net.human_size(down)}   ↑ {net.human_size(up)}"
+                          + (f"   ·   {T['traffic_since'].format(day=since.strftime('%d.%m.%Y'))}" if since else "")
+                          if rows else T["traffic_empty"] if self.panel.keep else T["traffic_off"])
+
+    def row_at(self, y: int) -> traffic.Row:
+        return self.rows[self.table.item(y, 0).data(Qt.ItemDataRole.UserRole)][1]
+
+    def build_menu(self, row: traffic.Row) -> QMenu:
+        m = QMenu(self)
+        ip, site = traffic.largest(row.ips)[0], traffic.largest(row.sites)[0]
+        if ip:
+            m.addAction(T["copy"]).triggered.connect(lambda: self.panel.copy(ip))
+        targets = [t for t in (site if "." in site else "", ip) if t] if block.supported() else []
+        for target in targets:
+            sub = m.addMenu(T["block_ip"].format(ip=target))
+            for unit, n, seconds in BLOCK_FOR:
+                sub.addAction(duration(unit, n)).triggered.connect(
+                    lambda _=False, t=target, s=seconds: self.panel.block_target(t, s, self))
+        return m
+
+    def open_menu(self, pos):
+        y = self.table.rowAt(pos.y())
+        if y >= 0 and self.by.currentData() in ("site", "ip"):
+            self._tick.stop()
+            m = self.build_menu(self.row_at(y))
+            if m.actions():
+                m.exec(self.table.viewport().mapToGlobal(pos))
+            self._tick.start()
+
+    def text(self) -> str:
+        names = T["traffic_cols"].split("|")
+        lines = [f"SysNet Monitoring — {T['traffic'].rstrip('…')} ({self.period.currentText()}, {self.by.currentText()})",
+                 self.head.text(), "", "\t".join(names)]
+        lines += ["\t".join(self.table.item(y, x).text() for x in range(len(names)))
+                  for y in range(self.table.rowCount())]
+        return "\n".join(lines)
+
+    def save(self):
+        path, _ = QFileDialog.getSaveFileName(self, "SysNet Monitoring", str(Path.home() / "sysnet-traffic.csv"), "CSV (*.csv)")
+        if path:
+            try:
+                Path(path).write_text(traffic.to_csv(self.rows), encoding="utf-8")
+            except OSError as e:
+                QMessageBox.warning(self, "SysNet Monitoring", str(e))
+
+    def clear(self):
+        if QMessageBox.question(self, "SysNet Monitoring", T["traffic_clear"]) == QMessageBox.StandardButton.Yes:
+            self.panel.traffic_log.clear()
+            self.fill()
+
+
+class SpeedChart(QWidget):
+    """Download and upload of every test over time; the mouse shows single tests."""
+    LEFT, RIGHT, TOP, BOTTOM = 44, 14, 28, 24
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(200)
+        self.setMouseTracking(True)
+        self.entries, self.expected, self.at = [], 0, None
+
+    def show_entries(self, entries: list[dict], expected: int):
+        self.entries, self.expected, self.at = entries, expected, None
+        self.times = [stats.when(e).timestamp() for e in entries]
+        self.update()
+
+    def scale(self):
+        box = QRectF(self.LEFT, self.TOP, self.width() - self.LEFT - self.RIGHT,
+                     self.height() - self.TOP - self.BOTTOM)
+        first, last = self.times[0], self.times[-1]
+        if last - first < 3600:                  # one test, or a few in a row: put them in the middle
+            first, last = first - 1800, last + 1800
+        top = max([self.expected] + [max(e["down"], e["up"]) for e in self.entries] + [1]) * 1.08
+        step = 10 ** math.floor(math.log10(top / 4))
+        step *= next(k for k in (1, 2, 5, 10) if top / 4 <= step * k)
+        top = math.ceil(top / step) * step
+        return (box, first, last, step, top,
+                lambda t: box.left() + (t - first) / (last - first) * box.width(),
+                lambda v: box.bottom() - v / top * box.height())
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("#10141c"))
+        p.setFont(ui_font(11))
+        if not self.entries:
+            p.setPen(DIM)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, T["empty"])
+            return
+        box, first, last, step, top, x, y = self.scale()
+        fm = QFontMetrics(p.font())
+        grid = QColor("#222a39")
+        value = 0
+        while value <= top + step / 2:
+            p.setPen(QPen(grid, 1))
+            p.drawLine(QPointF(box.left(), y(value)), QPointF(box.right(), y(value)))
+            p.setPen(DIM)
+            p.drawText(QRectF(0, y(value) - 8, self.LEFT - 8, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{value:g}")
+            value += step
+        ticks = max(2, int(box.width() // 110))
+        shape = "%H:%M" if last - first < 36 * 3600 else "%d.%m. %H:%M" if last - first < 4 * 86400 else "%d.%m."
+        marks = [first + (last - first) * i / ticks for i in range(ticks + 1)]
+        if last - first >= 4 * 86400:            # one mark at the start of a day, not somewhere in it
+            day = datetime.fromtimestamp(first).replace(hour=0, minute=0, second=0, microsecond=0)
+            apart = math.ceil((last - first) / 86400 / ticks)
+            days = range(1, int((last - first) / 86400) + 2, apart)
+            marks = [t for t in ((day + timedelta(days=n)).timestamp() for n in days) if t <= last]
+        for t in marks:
+            text = datetime.fromtimestamp(t).strftime(shape)
+            w = fm.horizontalAdvance(text)
+            left = min(max(x(t) - w / 2, 0), self.width() - w - 2)
+            p.drawText(QPointF(left, self.height() - 7), text)
+        legend = box.left()
+        for color, word in ((LINE_DOWN, T["down"]), (LINE_UP, T["up"])):
+            p.setPen(QPen(color, 2))
+            p.drawLine(QPointF(legend, 14), QPointF(legend + 16, 14))
+            p.setPen(TEXT)
+            p.drawText(QPointF(legend + 22, 18), word)
+            legend += 22 + fm.horizontalAdvance(word) + 20
+        p.setPen(DIM)
+        p.drawText(QPointF(legend, 18), T["mbps"])
+        if self.expected:
+            p.setPen(QPen(DIM, 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(box.left(), y(self.expected)), QPointF(box.right(), y(self.expected)))
+            word = T["contract"]
+            p.drawText(QPointF(box.right() - fm.horizontalAdvance(word), y(self.expected) - 4), word)
+        gaps = sorted(b - a for a, b in zip(self.times, self.times[1:]))
+        gap = max(4 * gaps[len(gaps) // 2], 6 * 3600) if gaps else 0       # computer was off: no line
+        for key, color in (("up", LINE_UP), ("down", LINE_DOWN)):
+            line = QPainterPath()
+            for i, (t, e) in enumerate(zip(self.times, self.entries)):
+                point = QPointF(x(t), y(e[key]))
+                line.lineTo(point) if i and t - self.times[i - 1] <= gap else line.moveTo(point)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPath(line)
+            size = 4 if len(self.entries) <= 60 else 1.5
+            p.setPen(QPen(QColor("#10141c"), 1) if size == 4 else Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            for t, e in zip(self.times, self.entries):
+                p.drawEllipse(QPointF(x(t), y(e[key])), size, size)
+        if self.at is not None:
+            p.setPen(QPen(DIM, 1))
+            p.drawLine(QPointF(x(self.times[self.at]), box.top()), QPointF(x(self.times[self.at]), box.bottom()))
+
+    def mouseMoveEvent(self, e):
+        if not self.entries:
+            return
+        x = self.scale()[5]
+        self.at = min(range(len(self.times)), key=lambda i: abs(x(self.times[i]) - e.position().x()))
+        self.update()
+        QToolTip.showText(e.globalPosition().toPoint(), self.tip(self.entries[self.at]), self)
+
+    def leaveEvent(self, _):
+        self.at = None
+        self.update()
+
+    @staticmethod
+    def tip(e: dict) -> str:
+        ping = "" if e.get("ping") is None else f"\nPing {e['ping']:.0f} ms"
+        return (f"{stats.when(e):%d.%m.%Y %H:%M}\n↓ {speed.human_mbps(e['down'])}  "
+                f"↑ {speed.human_mbps(e['up'])} {T['mbps']}{ping}\n"
+                f"{e.get('isp') or '—'}{' · VPN' if e.get('vpn') else ''}")
+
+
+class SpeedReport(QWidget):
+    """Earlier speeds: chart, averages, VPN and time of day"""
+
+    def __init__(self, speeds: store.SpeedLog, expected: int):
+        super().__init__()
+        self.speeds, self.expected = speeds, expected
+        self.period, self.vpn = QComboBox(), QComboBox()
+        for key, days in (("last_day", 1), ("last_week", 7), ("last_month", 30), ("all_time", 0)):
+            self.period.addItem(T[key], days)
+        self.period.setCurrentIndex(1)
+        for key, value in (("vpn_any", None), ("vpn_on", True), ("vpn_off", False)):
+            self.vpn.addItem(T[key], value)
+        self.chart = SpeedChart()
+        self.head = QLabel()
+        self.table = HistoryWindow._table(T["stat_cols"], stretch=0)
+        copy, save = QPushButton(T["copyreport"]), QPushButton(T["save_csv"])
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text()))
+        save.clicked.connect(self.save)
+        top = QHBoxLayout()
+        top.addWidget(self.period)
+        top.addWidget(self.vpn)
+        top.addStretch()
+        for button in (copy, save):
+            button.setAutoDefault(False)
+            top.addWidget(button)
+        box = QVBoxLayout(self)
+        box.addLayout(top)
+        self.table.setFixedHeight(8 * self.table.verticalHeader().defaultSectionSize() + 4)      # all rows
+        box.addWidget(self.chart, 1)
+        box.addWidget(self.head)
+        box.addWidget(self.table)
+        self.period.currentIndexChanged.connect(self.fill)
+        self.vpn.currentIndexChanged.connect(self.fill)
+        self.fill()
+
+    def fill(self):
+        self.entries = stats.select(self.speeds.data, self.period.currentData(), self.vpn.currentData())
+        self.chart.show_entries(self.entries, self.expected)
+
+        def mbps(v):
+            return "—" if v is None else speed.human_mbps(v)
+
+        def ms(v):
+            return "—" if v is None else f"{v:.0f} ms"
+
+        self.rows = [[T[key], str(s["n"]), mbps(s["down"]), mbps(s["low"]), mbps(s["high"]), mbps(s["up"]),
+                      ms(s["ping"]), ms(s["loaded"])] for key, s in stats.groups(self.entries)]
+        HistoryWindow._rows(self.table, self.rows)
+        slow = stats.slow_count(self.entries, self.expected)
+        self.head.setText(T["slow_tests"].format(n=len(self.entries), slow=slow) if self.entries else "")
+
+    def text(self) -> str:
+        names = T["stat_cols"].split("|")
+        lines = [f"SysNet Monitoring — {T['speedreport'].rstrip('…')} ({self.period.currentText()}, "
+                 f"{self.vpn.currentText()}), {T['mbps']}", self.head.text(), ""]
+        for row in self.rows:
+            lines.append(f"{row[0]}: " + ", ".join(f"{n} {v}" for n, v in zip(names[1:], row[1:])))
+        return "\n".join(lines)
+
+    def save(self):
+        path, _ = QFileDialog.getSaveFileName(self, "SysNet Monitoring", str(Path.home() / "sysnet-speed.csv"), "CSV (*.csv)")
+        if path:
+            try:
+                Path(path).write_text(stats.to_csv(self.entries), encoding="utf-8")
+            except OSError as e:
+                QMessageBox.warning(self, "SysNet Monitoring", str(e))
+
+
+class HistoryWindow(QDialog):
+    cleared = Signal()
+
+    def __init__(self, history: store.History, speeds: store.SpeedLog, expected: int = 0):
+        super().__init__()
+        self.history, self.speeds = history, speeds
+        self.setWindowTitle("SysNet Monitoring — " + T["history"].rstrip("…"))
+        self.resize(840, 620)
+        self.summary = QLabel()
+        self.speed_table = self._table(T["speed_cols"], stretch=5)
+        self.ip_table = self._table(T["ip_cols"], stretch=3)
+        page = QWidget()
+        inner = QVBoxLayout(page)
+        inner.addWidget(self.summary)
+        inner.addWidget(self.speed_table)
+        self.tabs = QTabWidget()
+        self.speed_report = SpeedReport(speeds, expected)
+        self.tabs.addTab(self.speed_report, T["speedreport"].rstrip("…"))
+        self.tabs.addTab(page, T["tab_speed"])
+        self.tabs.addTab(self.ip_table, T["tab_ip"])
+        clear, close = QPushButton(T["clear"]), QPushButton(T["close"])
+        clear.clicked.connect(self.clear)
+        close.clicked.connect(self.close)
+        for button in (clear, close):
+            button.setAutoDefault(False)
+        row = QHBoxLayout()
+        row.addWidget(clear)
+        row.addStretch()
+        row.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addWidget(self.tabs)
+        box.addLayout(row)
+        clear.hide()                 # the report itself has nothing to delete
+        self.tabs.currentChanged.connect(lambda i: clear.setVisible(i > 0))
+        self.fill()
+
+    @staticmethod
+    def _table(columns: str, stretch: int) -> QTableWidget:
+        names = columns.split("|")
+        t = QTableWidget(0, len(names))
+        t.setHorizontalHeaderLabels(names)
+        t.setAlternatingRowColors(True)
+        t.setShowGrid(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        t.verticalHeader().hide()
+        t.setIconSize(QSize(18, 14))
+        head = t.horizontalHeader()
+        head.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        head.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+        return t
+
+    @staticmethod
+    def _rows(table: QTableWidget, rows: list[list[str]]):
+        """Column widths are measured once at the end and not again for every cell."""
+        head = table.horizontalHeader()
+        modes = [head.sectionResizeMode(x) for x in range(table.columnCount())]
+        head.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        table.setRowCount(len(rows))
+        for y, row in enumerate(rows):
+            for x, text in enumerate(row):
+                table.setItem(y, x, QTableWidgetItem(text))
+        for x, mode in enumerate(modes):
+            head.setSectionResizeMode(x, mode)
+
+    def fill(self):
+        def when(e):
+            return datetime.fromisoformat(e["time"]).strftime("%d.%m.%Y %H:%M")
+
+        def ms(v):
+            return "—" if v is None else f"{v:.0f} ms"
+
+        def tick(e):
+            return "✓" if e.get("vpn") else ""
+
+        def mbps(v):
+            return f"{speed.human_mbps(v)} {T['mbps']}"
+
+        self._rows(self.speed_table, [
+            [when(e), "↓ " + mbps(e["down"]), "↑ " + mbps(e["up"]), ms(e.get("ping")),
+             ms(e.get("loaded")), e.get("isp", ""), tick(e), "✓" if e.get("auto") else ""] for e in reversed(self.speeds.data)])
+        self._rows(self.ip_table, [
+            [when(e), e["ip"], ", ".join(x for x in (e.get("country"), e.get("city")) if x),
+             e.get("isp", ""), tick(e)] for e in reversed(self.history.data)])
+        self.speed_report.fill()
+        n, down, up = self.speeds.average()
+        self.summary.setText(f"{T['average'].format(n=n)}:  ↓ {mbps(down)}   ↑ {mbps(up)}" if n else T["empty"])
+
+    def clear(self):
+        (self.speeds if self.tabs.currentIndex() < 2 else self.history).clear()
+        self.cleared.emit()
+        self.fill()
+
+
+def report_facts(entry: dict, r: advice.Report, expected: int) -> list[tuple[str, str]]:
+    def mbps(v):
+        return f"{speed.human_mbps(v)} {T['mbps']}"
+
+    def line(value, usual, contract=0):
+        extra = [f"{T['usual']}: {mbps(usual)}"] if usual else []
+        extra += [f"{T['contract']}: {mbps(contract)}"] if contract else []
+        return mbps(value) + (f"   ({', '.join(extra)})" if extra else "")
+
+    rows = [(T["down"], line(entry["down"], r.usual_down, expected)), (T["up"], line(entry["up"], r.usual_up))]
+    for key, name in (("ping", "Ping"), ("loaded", T["under_load"])):
+        if entry.get(key) is not None:
+            rows.append((name, f"{entry[key]:.0f} ms"))
+    if entry.get("loss"):
+        rows.append((T["loss"], T.percent(entry["loss"])))
+    link = entry.get("link") or {}
+    if link:
+        parts = ["Wi-Fi" if link["kind"] == "wifi" else T["cable"]]
+        if link.get("ghz"):
+            parts.append(f"{link['ghz']} GHz")
+        if link.get("signal"):
+            parts.append(link["signal"])
+        if link.get("mbps"):
+            parts.append(mbps(link["mbps"]))
+        if link.get("powersave"):
+            parts.append(T["ps_on"])
+        rows.append((T["lan"], " · ".join(parts)))
+    rows.append(("ISP", (entry.get("isp") or "—") + (" · VPN" if entry.get("vpn") else "")))
+    return rows
+
+
+class ReportWindow(QDialog):
+    def __init__(self, panel: Panel):
+        super().__init__()
+        entry, r = panel.speeds.last, panel.report
+        self.setWindowTitle("SysNet Monitoring — " + T["report"].rstrip("…"))
+        self.setMinimumWidth(540)
+        title = T["good_title" if not r.problems else "slow_title" if r.slow else "problem_title"]
+        when = datetime.fromisoformat(entry["time"]).strftime("%d.%m.%Y %H:%M")
+        rows = report_facts(entry, r, panel.cfg.value("expected", 0, int))
+        lines, plain = [], [f"SysNet Monitoring — {title}", when, ""]
+        color = (WARN if r.problems else GOOD).name()
+        lines.append(f'<p style="font-size:17px; font-weight:600; color:{color}">{title}</p><p>{when}</p><table>')
+        for name, value in rows:
+            lines.append(f'<tr><td style="padding:2px 18px 2px 0">{html.escape(name)}</td>'
+                         f'<td style="color:#eef2f7">{html.escape(value)}</td></tr>')
+            plain.append(f"{name}: {value}")
+        lines.append("</table>")
+        if r.problems:
+            lines.append(f'<p style="font-weight:600; color:#eef2f7">{T["found"]}</p><ul>')
+            lines += [f"<li>{T[k]}</li>" for k in r.problems]
+            lines.append(f'</ul><p style="font-weight:600; color:#eef2f7">{T["try"]}</p><ol>')
+            plain += ["", T["found"] + ":"] + [f"- {T[k]}" for k in r.problems] + ["", T["try"] + ":"]
+            for i, k in enumerate(r.tips, 1):
+                command = advice.POWERSAVE_FIX if k == "t_powersave" else ""
+                code = f'<br><code style="color:#38bdf8">{html.escape(command)}</code>' if command else ""
+                lines.append(f'<li style="margin-bottom:5px">{T[k]}{code}</li>')
+                plain.append(f"{i}. {T[k]}" + (f"\n   {command}" if command else ""))
+            lines.append("</ol>")
+        self.text = "\n".join(plain)
+        label = QLabel("".join(lines))
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        copy, again, close = QPushButton(T["copyreport"]), QPushButton(T["again"]), QPushButton(T["close"])
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text))
+        again.clicked.connect(lambda: panel.start_speed_test())
+        close.clicked.connect(self.close)
+        row = QHBoxLayout()
+        row.addWidget(copy)
+        row.addStretch()
+        row.addWidget(again)
+        row.addWidget(close)
+        box = QVBoxLayout(self)
+        box.addWidget(label)
+        box.addStretch()
+        box.addLayout(row)
+
+
+def speed_test_in_terminal() -> int:
+    """sysnet --speed-test"""
+    try:
+        r = speed.run_test(threading.Event())
+    except (speed.Failed, net.RateLimited) as e:
+        print(f"Speed test failed: {e or 'server busy'}", file=sys.stderr)
+        return 1
+    print(f"Download: {r['down']} Mbps\nUpload: {r['up']} Mbps\n"
+          f"Ping: {r['ping']} ms\nPing under load: {r['loaded']} ms")
+    return 0
+
+
+def adopt_old_data(folder: Path):
+    """Up to 2.3 this program was called IPWave. Settings, history and autostart move over once."""
+    new = Path(QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "sysnet", "sysnet").fileName())
+    old = Path(QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "ipwave", "ipwave").fileName())
+    for before, after in ((old, new), (folder.with_name("ipwave-data"), folder)):
+        try:
+            if before.exists() and not after.exists():
+                after.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(before), str(after))
+        except OSError as e:
+            print(f"SysNet could not take over {before}: {e}", file=sys.stderr)
+    if sys.platform == "win32":
+        reg = QSettings(Autostart.KEY, QSettings.Format.NativeFormat)
+        had = reg.contains("IPWave")
+        reg.remove("IPWave")
+    else:
+        file = Autostart._file().with_name("ipwave.desktop")
+        had = file.exists()
+        file.unlink(missing_ok=True)
+    if had:
+        Autostart.set(True)
+
+
+def main() -> int:
+    if "--speed-test" in sys.argv:
+        return speed_test_in_terminal()
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLE)
+    app.setApplicationName("SysNet Monitoring")
+    app.setDesktopFileName("sysnet")
+    app.setWindowIcon(QIcon(str(HERE / "icon.png")))
+    app.setQuitOnLastWindowClosed(False)
+    lock = QLockFile(QDir.temp().filePath(f"sysnet-{os.environ.get('USER') or os.environ.get('USERNAME')}.lock"))
+    if not lock.tryLock(100):
+        # An older copy may still run after an update; do not fail silently.
+        print("SysNet is already running. Quit it first (right-click, Quit).", file=sys.stderr)
+        return 0
+    folder = Path(QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.GenericDataLocation)) / "sysnet-data"
+    adopt_old_data(folder)
+    cfg = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "sysnet", "sysnet")
+    watcher, meter, tester, systemwatch = Watcher(), Meter(), SpeedTest(), SystemWatch()
+    panel = Panel(cfg, folder, watcher, meter, tester, systemwatch)
+    panel.show()
+    if sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable():
+        tray_menu = QMenu()          # Windows shows notifications through a tray icon
+        tray_menu.aboutToShow.connect(lambda: panel.build_menu(tray_menu))
+        panel.build_menu(tray_menu)
+        panel.tray = QSystemTrayIcon(app.windowIcon(), app)
+        panel.tray.setToolTip("SysNet Monitoring")
+        panel.tray.setContextMenu(tray_menu)
+        panel.tray.messageClicked.connect(panel.tray_clicked)
+        panel.tray.show()
+    watcher.start()
+    meter.start()
+    systemwatch.start()
+    app.aboutToQuit.connect(systemwatch.stop)
+    QTimer.singleShot(5000, panel.care)
+    app.aboutToQuit.connect(watcher.stop)
+    app.aboutToQuit.connect(meter.stop)
+    app.aboutToQuit.connect(tester.stop)
+    app.aboutToQuit.connect(panel.usage.save)
+    app.aboutToQuit.connect(panel.traffic_log.save)
+    app.aboutToQuit.connect(panel.heat_log.save)
+    app.aboutToQuit.connect(lambda: panel.battery_test.save_if(panel.keep))
+    app.aboutToQuit.connect(lambda: panel.programs.save_if(panel.keep))
+    if "--smoke-test" in sys.argv:
+        panel.test_hours = 0
+    elif Autostart.supported and not cfg.value("autostart_asked", False, bool):
+        cfg.setValue("autostart_asked", True)     # on by default, once; the menu turns it off
+        if len(launch_command()) == 1:            # not when run from the source folder
+            Autostart.set(True)
+    if "--smoke-test" not in sys.argv:
+        QTimer.singleShot(1500, panel.offer_view)
+    if "--smoke-test" in sys.argv:   # used by CI: start, run briefly, exit
+        def finish():
+            panel.countries.load()
+            country = panel.countries.code("8.8.8.8")
+            print(panel.details() + f"\nCountry table: {country or 'missing'}")
+            app.exit(0 if country and not flag_picture(country).isNull() else 1)
+        QTimer.singleShot(8000, finish)
+    code = app.exec()
+    cfg.sync()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from ipwave import i18n, net, speed, store
+from sysnet import i18n, net, speed, store
 
 
 class Server(BaseHTTPRequestHandler):

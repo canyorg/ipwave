@@ -1,8 +1,10 @@
-# IPWave
+# SysNet Monitoring
 
 [English](README.md) · [Türkçe](README.tr.md) · **Deutsch** · [Русский](README.ru.md)
 
-Ein kleines Fenster auf dem Desktop, das auf einen Blick zeigt: **Wie bin ich gerade verbunden, und ist das sicher und schnell?** Für Linux und Windows.
+SysNet Monitoring überwacht Netzwerk, Sicherheit und System eines Rechners. Ein kleines Fenster auf dem Desktop zeigt auf einen Blick, wie du online bist, und ein Klick verrät, **welches Programm mit wem spricht, ob das gefährlich ist und wie du es stoppst**. Für Linux und Windows.
+
+Bis Version 2.3 hieß es IPWave.
 
 ![Geschlossenes Fenster, geöffnetes Fenster und Menü](assets/screenshot.de.png)
 
@@ -12,6 +14,14 @@ Ein kleines Fenster auf dem Desktop, das auf einen Blick zeigt: **Wie bin ich ge
 - **DNS-Lecks finden.** Auch bei aktivem VPN kann dein Internetanbieter noch sehen, welche Seiten du aufrufst.
 - **Das Internet messen.** Download, Upload und Ping mit Verlauf. So kannst du deinem Anbieter zeigen, wie schnell der Anschluss wirklich ist.
 - **Herausfinden, was langsam ist.** Ping, Paketverlust und die aktivste App zeigen, ob es am Anschluss, an einem Download oder nur an einer Website liegt.
+- **Blockieren, was du nicht willst.** Eine IP-Adresse oder Website für 15 Minuten, eine Woche oder bis du es aufhebst (Linux).
+- **Sehen, wohin deine Daten gehen.** Download und Upload je Website, IP-Adresse, App und Land, für heute, die Woche oder den Monat (Linux).
+- **Gefährliche Adressen erkennen.** Jede Verbindung bekommt eine Risikonote von 1 (grün) bis 10 (rot), bei einer gefährlichen kommt eine Meldung.
+- **Den Rechner selbst im Blick behalten.** Prozessor, Kerne, Temperatur, Speicher, Laufwerk, Akku und dessen Zustand sowie alle Prozesse, mit Alarm bei Hitze.
+- **Deinen Schutz bewerten.** Punkte von 100, was fehlt und wie du es behebst.
+- **Das Internet sperren, wenn das VPN ausfällt** (Kill-Switch), wenn du willst (Linux).
+- **Jedes Programm beim Namen nennen**, melden, wenn eines zum ersten Mal online geht, und ganze Programme sperren (Linux).
+- **Eine KI als Sicherheitsanalyst verbinden**, wenn du willst: Claude oder ChatGPT untersucht jede Verbindung mit deinem eigenen API-Schlüssel. Standardmäßig aus.
 - **Wissen, wo du zu sein scheinst.** IP, Land, Stadt und Anbieter, so wie Websites sie sehen.
 
 ## Installation
@@ -19,41 +29,89 @@ Ein kleines Fenster auf dem Desktop, das auf einen Blick zeigt: **Wie bin ich ge
 **Fedora, Ubuntu, Debian**
 
 ```bash
-git clone https://github.com/canyorg/ipwave.git
-cd ipwave
+git clone https://github.com/canyorg/sysnet-monitoring.git
+cd sysnet
 bash install.sh
 ```
 
-Aktualisieren: `git pull && bash install.sh`. Entfernen: `bash install.sh --uninstall`.
+Aktualisieren: `git pull && bash install.sh`. Kommst du von IPWave, ziehen Einstellungen, Verlauf und Sperren von selbst um. Entfernen: `bash install.sh --uninstall`.
 
-**Windows**: `IPWave.exe` unter [Releases](https://github.com/canyorg/ipwave/releases) herunterladen. Die Datei ist nicht signiert, deshalb kann SmartScreen warnen.
+**Windows**: `SysNetMonitoring.exe` unter [Releases](https://github.com/canyorg/sysnet-monitoring/releases) herunterladen. Die Datei ist nicht signiert, deshalb kann SmartScreen warnen.
 
 ## So benutzt du es
 
 1. **Verschieben**: Fenster an die gewünschte Stelle ziehen. Es merkt sich den Platz.
 2. **Details öffnen**: auf den kleinen Pfeil klicken.
 3. **IP kopieren**: auf die IP klicken.
-4. **Geschwindigkeit messen**: auf die Zeile **Tempo** (▶) klicken. Ein weiterer Klick bricht ab. Der Test dauert etwa 17 Sekunden.
-5. **Verlauf ansehen**: Rechtsklick → **Verlauf**. Ein Tab für Speedtests, einer für IP-Adressen.
-6. **Alles andere**: Rechtsklick. Verbirg die IP, bevor du den Bildschirm teilst, schalte den täglichen Test oder den Start bei der Anmeldung ein und aus oder wechsle die Sprache.
+4. **Neue IP holen**: auf den runden Pfeil (↻) neben der Adresse klicken. SysNet startet zuerst den Alias `newip` aus deiner Shell, sonst `nordvpn connect` oder den Befehl von Mullvad. Für einen anderen Befehl: Rechtsklick → **Einstellungen** → **Befehl für neue IP**. Er läuft im Hintergrund und kann deshalb kein Passwort abfragen.
+5. **Geschwindigkeit messen**: auf die Zeile **Tempo** (▶) klicken. Ein weiterer Klick bricht ab. Der Test dauert etwa 17 Sekunden.
+6. **Zurückblicken**: Rechtsklick → **Tempobericht** zeigt Diagramm und Durchschnitte, **Verlauf** jeden einzelnen Test und alle IP-Adressen.
+7. **Alles andere**: der Knopf **Menü** oder ein Rechtsklick. Verbirg die IP, bevor du den Bildschirm teilst, wähle, wie oft der automatische Speedtest läuft, schalte den Start bei der Anmeldung ein und aus oder wechsle die Sprache.
 
-**Erster Start:** Öffne IPWave einmal mit **ausgeschaltetem** VPN. So lernt es deinen eigenen Anbieter kennen und kann ein Leck später erkennen.
+**Erster Start:** Öffne SysNet einmal mit **ausgeschaltetem** VPN. So lernt es deinen eigenen Anbieter kennen und kann ein Leck später erkennen.
 
 ### Was die Zeilen bedeuten
 
 | Zeile | Bedeutung |
 |---|---|
+| Ort | Land und Stadt deiner IP-Adresse |
 | ISP | Der Anbieter, den Websites sehen. Mit VPN ist es das Netz des VPN. |
 | DNS | Der im System eingestellte DNS-Server |
 | OS | Betriebssystem und Version |
 | Test | Wer deine DNS-Anfragen wirklich beantwortet |
 | Tempo | Der letzte oder gerade laufende Speedtest |
-| App | Die App mit dem meisten Datenverkehr (Windows: mit den meisten Verbindungen) |
+| App | Die App mit dem meisten Datenverkehr (Windows: mit den meisten Verbindungen). Ein Klick zeigt ihre Prozesse. |
+| ↓ und ↑ | Der Server, von dem du am meisten lädst, und der, zu dem du am meisten sendest: Website, IP-Adresse und Port |
 | Daten | Verbrauch heute und in diesem Monat |
 | LAN | Deine Adresse im Heimnetz und der WLAN-Name |
+| Sys | Prozessor, Temperatur, Speicher und Akku. Ein Klick öffnet das Systemfenster. `+` heißt lädt, `=` am Netz. |
 | ↓ ms ↑ | Aktueller Datenverkehr, in der Mitte Ping und Paketverlust |
 
 Blaue Wellen sind eingehender, orange Wellen ausgehender Datenverkehr der letzten 30 Sekunden.
+
+### Mit wem dein Computer spricht
+
+![Verbindungsfenster](assets/connections.de.png)
+
+Klick auf die Zeile ↓ oder ↑ oder Rechtsklick → **Verbindungen**. Die Liste ist live und zeigt für jede Verbindung App, Website, IP, Port und das Tempo in beide Richtungen. Mit VPN zeigt sie die Verbindungen **im** Tunnel und nennt den VPN-Server extra.
+
+- **Websites werden an ihrer Adresse erkannt.** Viele liegen hinter Cloudflare, Fastly oder Amazon. SysNet schlägt eine feste Liste von fast 400 bekannten Adressen im DNS nach und vergleicht sie, so siehst du `chatgpt.com (Cloudflare)`. Eine Website, die nicht auf der Liste steht, erscheint als „unbekannte Website (Cloudflare)“, und eine andere kann dieselbe Adresse nutzen.
+- **Land und Flagge** zeigen, wo die Adresse registriert ist. Die Tabelle steckt in der App, online wird nichts abgefragt. Cloudflare, Google und andere nutzen eine Adresse weltweit, der antwortende Server kann also viel näher sein.
+- **„VPN/proxy“** (198.18.x.x) ist eine virtuelle Adresse in deinem Computer, meist von einem VPN oder Proxy.
+- **Port 443** ist normaler verschlüsselter Webverkehr, 22 ist SSH, 53 ist DNS. Eine unbekannte App oder viel Upload zu einer fremden Adresse solltest du dir genauer ansehen.
+- **Doppelklick auf eine Zeile: „Was ist das?“** zeigt die Datei des Programms, das Paket, den Dienst, wer es ausführt, und den Befehl zum Selbstprüfen. Sieh hier zuerst nach, wenn dir ein Name nichts sagt.
+- **„(System)“** steht für einen Systemdienst; `nordvpnd (System)` ist zum Beispiel NordVPN selbst. **„Kernel oder gerade beendet“** heißt, dass es das Programm hinter der Zeile nicht mehr gibt.
+- **Die blassen Zeilen unten** laufen nicht durch das VPN: der Tunnel selbst und dein Heimnetz. Ein gelbes **„NICHT über das VPN“** heißt, dass diese Verbindung am VPN vorbeigeht; sieh sie dir an.
+- **„IP verbergen“** verbirgt auch die Zeilen ↓ und ↑, denn sie zeigen, welche Websites du nutzt.
+
+### Vollständige Ansicht (Root-Rechte)
+
+![Fenster „Was ist das?“](assets/details.de.png)
+
+Linux zeigt fremde Programme nur Root vollständig. SysNet fragt beim ersten Start; gibst du dein Passwort **einmal** ein, siehst du Programm, Datei und Benutzer hinter jeder Verbindung, und QUIC-Websites wie YouTube werden je Adresse gezählt. Später ändern: Rechtsklick → **Vollständige Ansicht**.
+
+Das SysNet-Fenster selbst läuft **nicht** als Root, denn ein einziger Fehler in einem so großen Programm würde sonst den ganzen Rechner preisgeben. Stattdessen läuft ein kleiner Dienst (`sysnet-view`) als Root und startet mit dem Rechner. Er antwortet nur deinem Benutzer, nimmt keine Befehle an und verrät keine Programmparameter. Änderungen brauchen immer dein Passwort. Lehnst du ab, nennt SysNet die Systemdienste trotzdem beim Namen.
+
+### Risikonote
+
+| Note | Bedeutung |
+|---|---|
+| 1–3, grün | Nichts Nachteiliges bekannt. Ein unbekannter Betreiber, ein unverschlüsselter und ein ungewöhnlicher Port geben je einen Punkt. |
+| 4–6, gelb | Auf einer oder zwei Sperrlisten. Oft falscher Alarm. |
+| 7–10, rot | Auf drei oder mehr Sperrlisten oder in einem Netz von Kriminellen (Spamhaus DROP). Die Zeile wird rot und rückt nach oben. |
+
+Zeig mit der Maus auf die Note, um den Grund zu sehen. SysNet lädt die Listen [IPsum](https://github.com/stamparm/ipsum) und [Spamhaus DROP](https://www.spamhaus.org/drop/) einmal am Tag und vergleicht sie **auf deinem Computer**, niemand erfährt also, welche Adressen du nutzt. Auch ohne offenes Fenster prüft es alle 10 Sekunden und meldet jede rote Adresse höchstens einmal am Tag. Sehr kurze Verbindungen dazwischen können fehlen. Eine 1 beweist nicht, dass eine Adresse sicher ist, und Rot beweist keinen Virus: Sieh dir zuerst die App an. Ausschalten: Rechtsklick → **Einstellungen** → **Vor riskanten Adressen warnen**.
+
+### Eine Adresse oder Website blockieren
+
+![Fenster zum Blockieren](assets/block.de.png)
+
+Nur unter Linux. Rechtsklick auf eine Zeile der Verbindungsliste blockiert deren IP. Oder Rechtsklick auf das Fenster → **Blockieren** und eine IP-Adresse, einen Bereich (`203.0.113.0/24`) oder eine Website eingeben. Zur Wahl stehen 15 Minuten, 1, 3 oder 8 Stunden, 1 oder 7 Tage oder ohne Ende. Um die Dauer später zu ändern, zum Beispiel auf ohne Ende, wähl die Zeile und die neue Dauer und klick auf **Dauer ändern**, oder nutze den Rechtsklick auf die Zeile. Linux fragt bei jeder Änderung nach deinem Passwort.
+
+- **IP-Adressen** sperrt die Firewall in beide Richtungen, auch durch ein VPN. Offene Verbindungen brechen sofort ab. Hinter einer Adresse können viele Websites liegen; SysNet warnt dich, wenn sie Cloudflare, Google oder ähnlichen gehört oder dein DNS- oder VPN-Server ist.
+- **Websites** werden mit ihrem Namen in `/etc/hosts` gesperrt, zusammen mit `www.` und `m.`. Andere Subdomains und die Server, von denen eine Seite Videos lädt, heißen anders. Nimm für eine Website den Namen, nicht ihre IP.
+- **Das Ende kommt pünktlich** (auf eine Minute genau), auch wenn SysNet geschlossen ist, und die Sperre übersteht einen Neustart. Darum kümmert sich ein kleiner systemd-Timer. Endet die letzte Sperre, entfernt SysNet seine Firewall-Tabelle, seine Zeilen in `/etc/hosts` und den Timer.
+- **Es ist eine Hilfe, kein Schloss.** Wer das Admin-Passwort kennt, kann es aufheben, und ein Browser mit eigenem Proxy oder VPN-Add-on kann eine Namenssperre umgehen.
 
 ### Ergebnisse des DNS-Tests
 
@@ -64,25 +122,107 @@ Blaue Wellen sind eingehender, orange Wellen ausgehender Datenverkehr der letzte
 | Prüfen | Jemand anderes antwortet, zum Beispiel Google oder Cloudflare. In Ordnung, wenn du das so gewählt hast. |
 | **LECK** | Dein eigener Internetanbieter antwortet, obwohl das VPN an ist. |
 
-### Verlauf der Speedtests
+### Tempobericht und Verlauf
+
+![Tempobericht](assets/speeds.de.png)
+
+Der Bericht zeigt dein bisheriges Tempo für den letzten Tag, die Woche, den Monat oder die ganze Zeit: ein Diagramm, Durchschnitte mit und ohne VPN und nach Tageszeit sowie die Zahl der langsamen Tests. Zeig mit der Maus auf das Diagramm, um einen einzelnen Test zu sehen. Du kannst den Bericht kopieren oder als CSV speichern, zum Beispiel für deinen Anbieter.
 
 ![Verlaufsfenster](assets/history.de.png)
 
 **Unter Last** ist der Ping bei ausgelasteter Leitung. Liegt er deutlich über dem normalen Ping, ruckeln Anrufe und Spiele, sobald jemand etwas herunterlädt. Das nennt man Bufferbloat.
 
-## Tägliche Prüfung und Bericht
+## System und Prozesse
 
-IPWave misst dein Tempo **einmal am Tag von selbst**. Es wartet, bis du fünf Minuten im selben Netz bist und niemand die Leitung nutzt, und überspringt getaktete Verbindungen. Gute Ergebnisse landen still im Verlauf.
+![Systemfenster](assets/system.de.png)
 
-Ist ein Ergebnis niedrig, misst IPWave nach drei Minuten noch einmal. Erst wenn es niedrig bleibt, bekommst du eine Meldung. **Vorschläge zeigen** öffnet den Bericht, den du auch per Rechtsklick → **Verbindungsbericht** findest.
+Klick im Fenster auf den **App**-Knopf oder die Zeile **Sys** oder Rechtsklick → **System und Prozesse**.
+
+- **Prozessor**: Gesamtlast, Last und Temperatur jedes Kerns, Takt und Lastdurchschnitt. Zwei Threads teilen sich einen Kern, deshalb ist ihre Temperatur gleich. Der Lastdurchschnitt sagt, wie viele Aufgaben in den letzten 1, 5 und 15 Minuten gleichzeitig laufen wollten; unter der Zahl der Kerne ist alles gut.
+- **Speicher und Laufwerk**: wie voll und wie viel frei ist. „Frei“ ist beim Speicher, was Programme sofort bekommen können.
+- **Akku**: Restzeit beim jetzigen Verbrauch, Leistung, Zyklen und **Zustand**, also wie viel Prozent der ursprünglichen Ladung er noch fasst. Ab 80 % gut, unter 60 % verschlissen. Windows liefert nur Prozent und Restzeit. Meldet ein Akku nach vielen Zyklen noch Neuzustand, glaubt SysNet das nicht und schreibt **Zustand unklar**. Nutze ihn einmal von voll bis unter 20 % (mit laufendem SysNet, mindestens 50 Punkte): Es misst die gelieferte Energie und zeigt den echten Zustand.
+- **Prozesse**: suchen, per Spaltenklick sortieren, nach Programm gruppieren. Ein Doppelklick zeigt, was es ist, per Rechtsklick lässt sich das Programm fürs Internet sperren. **Prozess beenden** fragt höflich, **Sofort beenden** wartet nicht. Für Prozesse des Systems ist dein Passwort nötig; was der Rechner zum Laufen braucht, beendet SysNet nicht.
+- **Temperaturalarm**: Bleibt der Prozessor 15 Sekunden lang bei 90 °C oder mehr, nennt eine Meldung das Programm mit der meisten Last. Grenze ändern oder ausschalten: Rechtsklick → **Einstellungen** → **Temperaturalarm**. Es warnt auch, wenn der Prozessor diese Grenze nie erreicht, aber 10 Minuten lang im Schnitt bei 80 °C (10 unter der Grenze) oder mehr bleibt. Windows verrät die Temperatur nicht.
+- Reiter **Temperaturbericht**: durchschnittliche, höchste und niedrigste Temperatur für 24 Stunden, Woche, Monat und Jahr, die Zeit bei 80 °C oder mehr, ein Diagramm und wie lange der Rechner bei welcher Temperatur lief. Gemessen wird nur, solange SysNet läuft; Standby und ausgeschaltete Zeit zählen nicht. Bis 80 °C ist für Laptop-Prozessoren unbedenklich.
+
+![Temperaturbericht](assets/heat.de.png)
+
+## Sicherheit: Bewertung, Kill-Switch, neue Programme, Heimnetz
+
+![Sicherheitsfenster](assets/security.de.png)
+
+Rechtsklick → **Sicherheit**.
+
+- **Bewertung.** Updates, Festplattenverschlüsselung, Firewall, fürs Netz offene Dienste, SELinux/AppArmor, Bildschirmsperre, WLAN-Verschlüsselung, DNS-Leck, Kill-Switch und mehr. Wähle eine Zeile, um zu lesen, warum sie wichtig ist und was zu tun ist; manches erledigt SysNet mit **Jetzt beheben** selbst. Es zählt nur, was es lesen kann, und eine hohe Zahl ist keine Garantie. Unter Windows prüft es weniger.
+- **Kill-Switch** (Linux). Schalte ihn im Menü ein, während das VPN verbunden ist. Fällt es aus, haben Programme kein Internet, bis es zurück ist. Das gilt auch nach einem Neustart. Ein Ring um den VPN-Punkt zeigt, dass er an ist. Das Heimnetz funktioniert weiter, und Systemdienste dürfen hinaus, damit sich das VPN neu verbinden kann. Virtuelle Maschinen und Container sind nicht erfasst. **Schalte ihn aus, bevor du dich in einem Hotel- oder Café-WLAN anmeldest.**
+- **Neue Programme.** SysNet lernt einen Tag lang deine Programme kennen und meldet dann jedes, das zum ersten Mal online geht. Unter **Programme** stehen alle mit Paket und Datenmenge. „Kein Paket“ kann etwas selbst Heruntergeladenes sein; kennst du es nicht, sieh genauer hin.
+- **Ein Programm sperren** (Linux). Rechtsklick auf das Programm oder seine Verbindung → **Programm sperren**. Es kommt über keine Adresse mehr ins Netz, offene Verbindungen werden sofort getrennt, und von ihm gestartete Programme sind mit gesperrt. Ein Programm, das seine Datei kopiert und unter anderem Namen startet, kann das umgehen.
+- **Heimnetz.** **Geräte suchen** zeigt die Geräte in deinem Netz mit Hersteller und Name; es sucht alle 15 Minuten und meldet neue. Das ist von Anfang an ein, aber in einem neuen Netz fragt SysNet erst einmal, ob es deins ist, und durchsucht keins, bei dem du nein gesagt hast. **Nutze das nur im eigenen Netz**, nicht im Wohnheim oder bei der Arbeit. Sperrt NordVPN das Heimnetz: `nordvpn set lan-discovery on`.
+
+## Verkehrsbericht: Wer hat wie viel bekommen
+
+![Verkehrsbericht](assets/traffic.de.png)
+
+Nur unter Linux. Rechtsklick → **Verkehrsbericht** zeigt, wie viel du von jeder Website geladen und dorthin gesendet hast. Wähl heute, 7 Tage, 30 Tage oder alles und gruppiere nach Website, IP-Adresse, App oder Land. Ein Klick auf eine Spalte sortiert: **↑ Upload** zeigt, wer die meisten deiner Daten bekommen hat. Du kannst suchen, auf eine Zelle mit „+2“ zeigen, um alle zu sehen, eine Zeile per Rechtsklick blockieren oder den Bericht als CSV speichern.
+
+- **TCP-Verbindungen zählt der Kernel**, die Mengen sind also fast genau. Es fehlen Paketköpfe und Verbindungen, die in den 10 Sekunden zwischen zwei Blicken auf- und wieder zugehen.
+- **UDP/QUIC.** YouTube, Google und viele Cloudflare-Websites nutzen es im Browser. Mit der **vollständigen Ansicht** wird es je Adresse gezählt; ohne sie ist nicht zu sehen, welche Website es war, deshalb steht es in einer eigenen Zeile. Die genauen Namen zeigt das Browser-Protokoll.
+- SysNet zählt nur, solange es läuft. Tage, die älter als 90 Tage sind, werden gelöscht. **Liste löschen** entfernt alles, und ist „Verlauf speichern“ aus, wird nichts aufgezeichnet.
+
+## Browser-Protokoll: die genaue Website hinter jeder Adresse
+
+![Browser-Protokoll](assets/browser.de.png)
+
+Von außen kann SysNet die Website nur aus der Adresse erraten. Der Browser weiß sie genau, auch bei QUIC. Rechtsklick → **Browser-Protokoll** liest das Netzwerkprotokoll, das Brave, Chrome, Chromium, Edge und Vivaldi schreiben können.
+
+- **Mit Aufzeichnung starten** (Linux): Browser und 1 bis 15 Minuten wählen. Ist er offen, fragt SysNet zuerst, schließt ihn ordentlich und öffnet ihn mit deinen Tabs neu. Das Protokoll endet von selbst und wird nach dem Lesen gelöscht. Private Fenster und nicht gesendete Texte gehen beim Neustart verloren. Bei älteren Browsern (vor Version 137) beendest du die Aufzeichnung, indem du den Browser schließt.
+- **Von Hand**: `brave://net-export` (`chrome://net-export`) öffnen, „Strip private information“ lassen, Protokoll starten und stoppen. Bei offenem Fenster findet SysNet die Datei in den Downloads. Darin stehen deine besuchten Seiten, lösch sie danach.
+
+Du siehst jeden Host mit Anfragen, Mengen, Adresse, Land, Risiko und **welche Seite ihn geladen hat**. Oben steht das Wichtige: riskante Adressen, Zertifikatsfehler, unverschlüsselte Anfragen, **welche Erweiterung wen kontaktiert** und ob der Browser das DNS deines VPN umgeht. SysNet behält nur Hostnamen und Mengen, keine Seitenadressen. Eine Woche lang nutzt es diese Namen auch in der Verbindungsliste und im Verkehrsbericht.
+
+## Automatische Prüfung und Bericht
+
+SysNet misst dein Tempo **alle drei Stunden von selbst**, solange es läuft. Unter Rechtsklick → **Einstellungen** → **Automatischer Speedtest** wählst du 1, 6, 12 oder 24 Stunden oder schaltest ihn aus. Es wartet, bis du fünf Minuten im selben Netz bist und niemand die Leitung nutzt, und überspringt getaktete Verbindungen. Gute Ergebnisse landen still im Verlauf.
+
+Ist ein Ergebnis niedrig, misst SysNet nach drei Minuten noch einmal. Erst wenn es niedrig bleibt, bekommst du eine Meldung, beim selben Problem höchstens alle 12 Stunden. **Vorschläge zeigen** öffnet den Bericht, den du auch per Rechtsklick → **Verbindungsbericht** findest.
 
 ![Verbindungsbericht](assets/report.de.png)
 
 Die Vorschläge passen zu deiner Lage: WLAN-Band und Signal, Energiesparen unter Linux, Kabeltempo, VPN und Ping unter Last.
 
-**Wann gilt etwas als „niedrig“?** Unter der Hälfte deines üblichen Tempos, verglichen nur mit Tests unter gleichen Bedingungen (VPN an oder aus). Dafür sind drei frühere Tests nötig; bis dahin werden nur sehr langsame Leitungen gemeldet (unter 5 Mbit/s Download oder 1 Mbit/s Upload). Besser: Trag per Rechtsklick → **Tempo laut Vertrag** deine Vertragsleistung ein. Hoher Ping, Paketverlust und Bufferbloat werden auch gemeldet.
+**Wann gilt etwas als „niedrig“?** Unter der Hälfte deines üblichen Tempos, verglichen nur mit Tests unter gleichen Bedingungen (VPN an oder aus). Dafür sind drei frühere Tests nötig; bis dahin werden nur sehr langsame Leitungen gemeldet (unter 5 Mbit/s Download oder 1 Mbit/s Upload). Besser: Trag per Rechtsklick → **Einstellungen** → **Tempo laut Vertrag** deine Vertragsleistung ein. Hoher Ping, Paketverlust und Bufferbloat werden auch gemeldet.
 
-IPWave **startet standardmäßig bei der Anmeldung**. Das und den „Täglichen Speedtest“ kannst du im Menü ausschalten.
+SysNet **startet standardmäßig bei der Anmeldung**. Das kannst du im Menü ausschalten.
+
+## Eine KI als Sicherheitsanalyst verbinden
+
+![KI-Sicherheitsanalyst](assets/ai.de.png)
+
+Claude oder ChatGPT untersucht deinen Computer so, wie es ein Level-3-Sicherheitsanalyst tun würde. **Standardmäßig aus.** Klick auf das Robotersymbol rechts neben der Adresse oder Rechtsklick → **Mit KI verbinden**. Als Symbol geht auch ein eigenes Bild: Rechtsklick → **Einstellungen** → **KI-Symbol**.
+
+1. Claude oder ChatGPT wählen und auf **Schlüssel holen** klicken. Die API wird getrennt von einem Claude- oder ChatGPT-Abo abgerechnet.
+2. Schlüssel einfügen und **Verbinden**. Er landet im Schlüsselbund des Desktops, falls vorhanden (`secret-tool`), sonst in einer Datei, die nur du lesen kannst.
+3. Mit **Zeigen, was gesendet wird** erst die genauen Daten lesen, dann **Jetzt alles untersuchen**.
+4. Mit **Automatisch untersuchen und mich warnen** läuft die Untersuchung alle 6 Stunden (1 bis 24 wählbar) und wenn eine rote Adresse auftaucht.
+
+**Was geprüft wird**
+
+- **Alle Verbindungen**, die SysNet am letzten Tag gesehen hat: Programm, Website, Betreiber, Land, Port, Risiko, wie oft und wie viel. Bis zu 200 auf einmal, riskante zuerst.
+- **Die Programme dahinter**: wo die Datei liegt, aus welchem Paket sie stammt, wer sie gestartet hat.
+- **Was von selbst startet**, offene Ports, die hosts-Datei, `ld.so.preload`, die Zahl der SSH-Schlüssel, Firewall, SELinux und fehlgeschlagene Dienste.
+- **Die Berichte der letzten Woche**: wer wie viele Daten bekommen hat, Tempo nach Tageszeit, Wechsel von Netz und VPN und was frühere Untersuchungen ergaben.
+- **Das Browser-Protokoll** des letzten Tages, falls du eins aufgezeichnet hast. Wirkt eine Browser-Verbindung verdächtig, kann die KI dich darum bitten.
+- VPN, DNS, Leitungsqualität, Auslastung, Speicher und Festplatte.
+
+**Was du bekommst**: zu jedem Problem den Schweregrad, wie sicher sich die KI ist, die Ursache im Detail, den Beleg, die MITRE-ATT&CK-Technik, wie du es nachprüfst und was zu tun ist. Dazu kommen eine Zusammenfassung der Aufzeichnungen und ein Urteil zu allen Verbindungen. Neben dem Symbol steht das letzte Ergebnis: `✓` oder zum Beispiel `8/10`. Ab Schweregrad 5 kommt eine Meldung, beim selben Problem höchstens einmal am Tag.
+
+**Probleme beheben lassen.** Unter dem Bericht kann die KI Änderungen vorschlagen, jede mit Begründung: eine Adresse blockieren oder freigeben, die Firewall einschalten, das WLAN-Energiesparen ausschalten, die Warnungen von SysNet einschalten, das Browser-Protokoll aufzeichnen, ein Programm sperren oder den Kill-Switch einschalten. **Nichts geschieht, bis du eine Änderung ankreuzt und auf „Ausgewählte anwenden“ klickst.** Linux fragt danach einmal nach deinem Passwort. Der Grund jeder Sperre bleibt im Fenster „Blockieren“ sichtbar, dort kannst du sie ändern oder aufheben. SysNet nimmt nur diese Arten von Änderungen an, nur für Adressen, die wirklich in deinen Daten vorkommen, und nie für den genutzten VPN- oder DNS-Server. Bist du nicht da, sagt dir die Meldung, dass Vorschläge warten.
+
+Rückgängig machen: Sperren im Fenster „Blockieren“ aufheben, `/etc/NetworkManager/conf.d/wifi-powersave-off.conf` löschen oder die Firewall mit `sudo systemctl disable --now firewalld` ausschalten (Ubuntu: `sudo ufw disable`). Eine Firewall kann Programme behindern, mit denen sich andere Geräte verbinden.
+
+- **Was deinen Computer verlässt**: genau diese Daten, also auch, welche Websites und Apps du in der letzten Woche genutzt hast. Nicht deine eigene IP, der WLAN-Name, der Benutzername, Dateien, Seiteninhalte oder Programmparameter.
+- **Was es kostet**: mit den voreingestellten kleinen Modellen meist etwa einen Cent oder weniger. Größere Modelle sind gründlicher und kosten deutlich mehr. Die verbrauchten Token stehen unter jedem Bericht.
+- **Was sie nicht kann**: Sie sieht keine Paketinhalte und kann sich in beide Richtungen irren. SysNet führt nie Befehle aus, die sie schreibt. Prüfe einen Befehl, bevor du ihn benutzt.
 
 ## So sieht ein gutes System aus
 
@@ -98,27 +238,27 @@ Das sind Faustregeln, keine Normen.
 
 **Das ideale System**
 
-- **VPN an, Punkt grün, DNS-Test „kein Leck“.** Schalte in der VPN-App den Kill-Switch ein. IPWave meldet einen Abbruch, kann den Datenverkehr aber nicht sperren.
-- **Das VPN startet bei der Anmeldung**, IPWave ebenfalls.
+- **VPN an, Punkt grün, DNS-Test „kein Leck“, Kill-Switch an.** Der Kill-Switch deiner VPN-App geht auch, ebenso beide zusammen.
+- **Das VPN startet bei der Anmeldung**, SysNet ebenfalls.
 - **Nutze mit VPN dessen eigenen DNS-Server.** Ohne VPN wähle einen DNS-Anbieter, dem du vertraust.
 - **Schließe wichtige Rechner per Kabel an** oder nutze WLAN mit 5 GHz / 6 GHz nahe am Router.
 - **Halte den Router aktuell**, mit WPA3 oder WPA2 und eigenem Admin-Passwort. Steigt der Ping unter Last stark, schalte im Router SQM oder QoS ein.
 
 **Worauf du achten solltest**
 
-- **„Sicheres DNS“ im Browser.** Es kann den DNS-Server des Systems umgehen. IPWave sieht das nicht; prüfe es in den Browser-Einstellungen.
+- **„Sicheres DNS“ im Browser.** Es kann den DNS-Server des Systems umgehen. Der DNS-Test sieht das nicht, das Browser-Protokoll zeigt es.
 - **Öffentliches WLAN.** Schalte zuerst das VPN ein. Ein unerwartetes Land oder ein fremder Anbieter ist ein Grund, aufzuhören.
 - **Ein fairer Speedtest.** Downloads anhalten, Kabel benutzen, zu verschiedenen Tageszeiten messen und mit und ohne VPN vergleichen. Ein einzelnes Ergebnis sagt wenig.
-- **Datenvolumen.** Bei 100 Mbit/s lädt ein Test etwa 100 MB herunter, dazu kommt der Upload. Viel mehr als 750 MB braucht ein Test nie. Im Mobilfunknetz besser lassen.
+- **Datenvolumen.** Bei 100 Mbit/s lädt ein Test etwa 100 MB herunter, dazu kommt der Upload. Viel mehr als 750 MB braucht ein Test nie. Bei 100 Mbit/s kann der automatische Test alle drei Stunden etwa 1 GB am Tag brauchen; wähle bei begrenztem Volumen einen längeren Abstand.
 - **Screenshots.** Nutze „IP verbergen“. Standort, Anbieter und WLAN-Name bleiben sichtbar.
 
 ## Wie oft aktualisiert wird
 
-Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 1,5 s · aktivste App alle 4 s bei geöffneten Details · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest einmal am Tag und wenn du ihn startest.
+Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 1,5 s · Apps und Verbindungen alle 3 s, solange sie sichtbar sind, sonst alle 10 s für die Risikoprüfung und den Verkehrsbericht · Sperrlisten einmal am Tag · DNS alle 15 s · öffentliche IP alle 60 s · DNS-Test nach einem IP-Wechsel und alle 10 Minuten · Standort nur bei neuer Adresse · Speedtest alle 3 Stunden und wenn du ihn startest.
 
 ## Datenschutz
 
-Kein Konto, keine Telemetrie. Verlauf und Summen bleiben auf deinem Rechner in `~/.local/share/ipwave-data` (Windows: `%LOCALAPPDATA%\ipwave-data`). Du kannst sie im Verlaufsfenster löschen oder „Verlauf speichern“ ausschalten.
+Kein Konto, keine Telemetrie. Die aktuelle Verbindungsliste bleibt einen Tag im Arbeitsspeicher. Gespeichert werden die Mengen je Tag, App und Adresse für den Verkehrsbericht (90 Tage, nur für dich lesbar), die am letzten Tag gemeldeten Adressen und die KI-Berichte, falls du sie nutzt. Verlauf, Summen und Temperaturen (13 Monate) bleiben auf deinem Rechner in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Du kannst sie im Verlaufs- und im Verkehrsfenster löschen oder „Verlauf speichern“ ausschalten. Die Liste der Sperren liegt in `/var/lib/sysnet` und ist für alle Benutzer des Rechners lesbar. Auch die Listen der Programme, die online waren, und der Geräte im Heimnetz bleiben bei dir. Die KI erfährt nichts über Geräte im Heimnetz.
 
 Diese Dienste sehen deine IP, wie jede Website:
 
@@ -128,20 +268,27 @@ Diese Dienste sehen deine IP, wie jede Website:
 | `ipwho.is` (Ersatz `ipinfo.io`) | Standort und Anbieter dieser Adresse und deines DNS-Resolvers |
 | `whoami.ds.akahelp.net` | DNS-Anfrage, die die Adresse deines Resolvers zurückgibt |
 | `1.1.1.1` | Ping |
-| `speed.cloudflare.com` | Speedtest, einmal am Tag (abschaltbar) und wenn du ihn startest |
+| dein eigener DNS-Server | Namen der Adressen in der Verbindungsliste und im Verkehrsbericht |
+| dein eigener DNS-Server | außerdem: eine feste, für alle gleiche Liste bekannter Websites, alle 3 Stunden, und der Netzbetreiber von Adressen ohne Namen (`asn.cymru.com`) |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | die Sperrlisten, einmal am Tag (abschaltbar) |
+| `api.anthropic.com` oder `api.openai.com` | die KI-Untersuchung, nur wenn du sie verbindest |
+| `speed.cloudflare.com` | Speedtest, alle drei Stunden (änderbar oder abschaltbar) und wenn du ihn startest |
 
 ## Grenzen
 
 - Der Standort ist geschätzt, die Stadt kann falsch sein.
-- Ein VPN wird an seinem Netzwerkadapter erkannt. Ein VPN im Router oder IPsec ohne eigenen Adapter sieht IPWave nicht.
-- Ohne Root lässt sich QUIC und anderer UDP-Verkehr keiner App zuordnen. Macht er den größten Teil aus, steht das im Fenster.
-- Der Verbrauch wird nur gezählt, solange IPWave läuft.
+- Ein VPN wird an seinem Netzwerkadapter erkannt. Ein VPN im Router oder IPsec ohne eigenen Adapter sieht SysNet nicht.
+- Ohne die vollständige Ansicht lässt sich QUIC und anderer UDP-Verkehr keiner App zuordnen. Macht er den größten Teil aus, steht das im Fenster.
+- Vollständige Ansicht, Kill-Switch und Programmsperren brauchen nftables und systemd, Programmsperren außerdem cgroup v2 (Fedora, Ubuntu 22.04+, Debian 11+).
+- Windows zeigt das Tempo je Verbindung nur Administratoren, deshalb fehlt es dort in der Liste.
+- Das Blockieren geht unter Linux mit nftables und systemd (Fedora, Ubuntu, Debian), nicht unter Windows.
+- Der Verbrauch wird nur gezählt, solange SysNet läuft.
 - Windows 11 kann den WLAN-Namen verbergen, wenn der Standortzugriff aus ist.
-- Der Speedtest misst den Weg zum nächsten Cloudflare-Server. Andere Tests nutzen andere Server und liefern andere Werte. IPWave gehört nicht zu Cloudflare.
+- Der Speedtest misst den Weg zum nächsten Cloudflare-Server. Andere Tests nutzen andere Server und liefern andere Werte. SysNet gehört nicht zu Cloudflare.
 - IPv6 wird nur angezeigt, wenn es keine öffentliche IPv4 gibt.
 
 ## Für Entwickler
 
-`pip install . pytest && pytest` · `ipwave --speed-test` testet im Terminal · die Texte stehen in `ipwave/i18n.py` · `assets/screenshot.py` zeichnet die Bilder neu. Alle Bilder zeigen Beispieldaten.
+`pip install . pytest && pytest` · `sysnet --speed-test` testet im Terminal · die Texte stehen in `sysnet/i18n.py` · `assets/screenshot.py` zeichnet die Bilder neu · `assets/update_geo.py` erneuert die Ländertabelle. Alle Bilder zeigen Beispieldaten.
 
-Per Vibe-Coding mit Claude entstanden. Flaggen: [flag-icons](https://github.com/lipis/flag-icons) (MIT). IPWave steht unter der MIT-Lizenz.
+Per Vibe-Coding mit Claude entstanden. Flaggen: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Länder: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Stand Juni 2026. SysNet steht unter der MIT-Lizenz.

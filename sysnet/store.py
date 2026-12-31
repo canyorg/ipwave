@@ -80,8 +80,64 @@ class Usage(_JsonFile):
                 sum(sum(v) for k, v in self.data.items() if k.startswith(month)))
 
 
+class Reports(_JsonFile):
+    """What the AI found, newest last"""
+    LIMIT = 60
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "reports.json", [])
+
+    def add(self, report: dict, provider: str, model: str, now: datetime | None = None, keep: bool = True):
+        self.data.append({"time": (now or datetime.now()).isoformat(timespec="seconds"),
+                          "provider": provider, "model": model, **report})
+        del self.data[:-self.LIMIT]
+        self.save_if(keep)
+
+    def save_if(self, keep: bool):
+        if keep:
+            self.save()
+
+    def clear(self):
+        self.data = []
+        self.save()
+
+
+class BrowserLog(_JsonFile):
+    """Summary of the last network log of the browser: host names and amounts"""
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "browser.json", {})
+
+    def set(self, log: dict | None, keep: bool = True):
+        self.data = log or {}
+        if keep or not log:
+            self.save()
+
+
+class Reasons(_JsonFile):
+    """Why the AI proposed a block that the user approved"""
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "reasons.json", {})
+
+    def get(self, target: str) -> str:
+        return str(self.data.get(target, ""))
+
+    def set(self, target: str, why: str):
+        self.data[target] = why
+        self.save()
+
+    def tidy(self, targets: set[str]):
+        """Forgets the reasons of blocks that are gone."""
+        gone = set(self.data) - targets
+        if gone:
+            for t in gone:
+                del self.data[t]
+            self.save()
+
+
 class SpeedLog(_JsonFile):
-    LIMIT = 1000
+    LIMIT = 4000              # more than a year at one test every three hours
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "speed.json", [])

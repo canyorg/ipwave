@@ -5,6 +5,9 @@ Usage: QT_QPA_PLATFORM=offscreen python assets/screenshot.py
 import math
 import sys
 import tempfile
+import random
+import time
+from collections import namedtuple
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -13,9 +16,110 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu
 
-from ipwave import app as A
-from ipwave.i18n import LANGUAGES
-from ipwave.net import Geo
+from sysnet import app as A
+from sysnet.aiwindow import AiWindow
+from sysnet.browserwindow import BrowserWindow
+from sysnet.conns import Flow, Snapshot
+from sysnet.i18n import LANGUAGES
+from sysnet.net import Geo
+from sysnet.health import Check
+from sysnet.lan import Device
+from sysnet.sysinfo import Battery, Disk, Look, Process
+from sysnet.syswindow import SystemWindow
+from sysnet.safetywindow import DetailsWindow, SafetyWindow
+
+SITES = {"203.0.113.10": ("Netflix", "ipv4-c012-fra.nflxvideo.net"), "203.0.113.21": ("GitHub", "lb-fra.github.com"),
+         "203.0.113.35": ("chatgpt.com", "Cloudflare"), "203.0.113.52": ("Google", "fra16s51-in-f14.1e100.net"),
+         "203.0.113.60": ("", ""), "203.0.113.80": ("Cloudflare", ""), "203.0.113.77": ("Fedora", "proxy14.fedoraproject.org")}
+RISK = {"203.0.113.60": (9, [("r_lists", 5), ("r_port", 4444)]), "203.0.113.77": (2, [("r_plain", 80)])}
+FLOWS = [Flow("firefox", "TCP", "203.0.113.10", 443, 5.8e6, 41e3), Flow("git", "TCP", "203.0.113.21", 22, 3.1e3, 212e3),
+         Flow("firefox", "TCP", "203.0.113.35", 443, 88e3, 2.4e3), Flow("dnf", "TCP", "203.0.113.77", 80, 1.2e3, 310),
+         Flow("updater", "TCP", "203.0.113.60", 4444, 240, 1.9e3), Flow("chrome", "UDP", "203.0.113.52", 443, 1.1e6, 38e3)]
+NORD = Flow("nordvpnd", "TCP", "203.0.113.80", 443, 7, 12, 4321, "/usr/sbin/nordvpnd", "root", "/system.slice/nordvpnd.service")
+BESIDE = [Flow("", "UDP", "198.51.100.77", 51820, 5.9e6, 260e3, beside="tunnel"),
+          Flow("kdeconnectd", "TCP", "192.168.178.31", 1716, 90, 120, beside="lan", user="1000")]
+AI = {
+    "en": ("The line and the VPN are fine. One program behaves like malware: it reports to a blacklisted address every minute. "
+           "Look at that first.", "\"updater\" calls a blacklisted address every minute",
+           "The program contacts 203.0.113.60 in Panama once a minute on port 4444 and sends a little data each time. Such a steady "
+           "rhythm is called beaconing and is typical of software that waits for commands. It is stored in your cache folder and belongs to "
+           "no installed package, while real updates come from the package manager on port 443. Harmless explanation: a tool you "
+           "built or downloaded yourself.",
+           ["If you do not know it, block 203.0.113.60 in SysNet and disconnect from the network.",
+            "Keep a copy of the file for analysis, then remove its autostart entry.",
+            "Change important passwords from another device."],
+           ["ls -l ~/.cache/updater && sha256sum ~/.cache/updater", "Look up the checksum on virustotal.com."],
+           ["Regular contact, unknown owner, bad reputation", "Usual websites", "Code hosting, matches the program", "System updates"]),
+    "tr": ("Hattın ve VPN'in iyi durumda. Bir program zararlı yazılım gibi davranıyor: her dakika kara listedeki bir adrese bağlanıyor. "
+           "Önce ona bak.", "\"updater\" her dakika kara listedeki bir adresi arıyor",
+           "Program dakikada bir Panama'daki 203.0.113.60 adresine 4444 portundan bağlanıp az miktarda veri gönderiyor. Bu düzenli "
+           "tekrara beaconing denir ve komut bekleyen yazılımlarda görülür. Dosya önbellek klasöründe duruyor ve kurulu hiçbir pakete ait "
+           "değil; gerçek güncellemeler paket yöneticisinden, 443 portundan gelir. Zararsız açıklama: kendi yazdığın veya indirdiğin "
+           "bir araç olabilir.",
+           ["Tanımıyorsan 203.0.113.60 adresini SysNet'ten blokla ve ağdan çık.",
+            "İncelemek için dosyanın bir kopyasını sakla, sonra otomatik başlatma kaydını kaldır.",
+            "Önemli şifrelerini başka bir cihazdan değiştir."],
+           ["ls -l ~/.cache/updater && sha256sum ~/.cache/updater", "Çıkan özeti virustotal.com'da ara."],
+           ["Düzenli bağlantı, sahibi belirsiz, itibarı kötü", "Olağan siteler", "Kod deposu, programla uyumlu", "Sistem güncellemesi"]),
+    "de": ("Leitung und VPN sind in Ordnung. Ein Programm verhält sich wie Schadsoftware: Es meldet sich jede Minute bei einer gesperrten "
+           "Adresse. Sieh dir das zuerst an.", "„updater“ ruft jede Minute eine gesperrte Adresse",
+           "Das Programm verbindet sich einmal pro Minute über Port 4444 mit 203.0.113.60 in Panama und sendet jedes Mal wenige Daten. "
+           "Dieser gleichmäßige Takt heißt Beaconing und ist typisch für Software, die auf Befehle wartet. Die Datei liegt im Cache-Ordner "
+           "und gehört zu keinem Paket; echte Updates kommen vom Paketmanager über Port 443. Harmlose Erklärung: ein selbst "
+           "gebautes oder heruntergeladenes Werkzeug.",
+           ["Kennst du es nicht, blockiere 203.0.113.60 in SysNet und trenne das Netz.",
+            "Behalte eine Kopie der Datei zur Analyse und entferne dann den Autostart-Eintrag.",
+            "Ändere wichtige Passwörter von einem anderen Gerät aus."],
+           ["ls -l ~/.cache/updater && sha256sum ~/.cache/updater", "Such die Prüfsumme auf virustotal.com."],
+           ["Regelmäßiger Kontakt, Betreiber unbekannt, schlechter Ruf", "Übliche Websites", "Code-Hosting, passt zum Programm",
+            "Systemupdates"]),
+    "ru": ("С линией и VPN всё в порядке. Одна программа ведёт себя как вредоносная: каждую минуту обращается к адресу из чёрных списков. "
+           "Начните с неё.", "«updater» каждую минуту обращается к адресу из чёрных списков",
+           "Программа раз в минуту соединяется с 203.0.113.60 в Панаме через порт 4444 и каждый раз отправляет немного данных. Такой ровный "
+           "ритм называется beaconing и характерен для программ, которые ждут команд. Файл лежит в папке кэша и не относится ни к одному "
+           "пакету, а настоящие обновления приходят от менеджера пакетов через порт 443. Безобидное объяснение: инструмент, который вы "
+           "сами написали или скачали.",
+           ["Если вы её не знаете, заблокируйте 203.0.113.60 в SysNet и отключитесь от сети.",
+            "Сохраните копию файла для анализа, затем удалите запись автозапуска.",
+            "Смените важные пароли с другого устройства."],
+           ["ls -l ~/.cache/updater && sha256sum ~/.cache/updater", "Найдите контрольную сумму на virustotal.com."],
+           ["Регулярные обращения, владелец неизвестен, плохая репутация", "Обычные сайты", "Хостинг кода, подходит программе",
+            "Обновления системы"])}
+PAST = {
+    "en": ("In the last 7 days most data came from Netflix (4.2 GB) and Fedora updates (740 MB). \"updater\" sent 9.6 MB to Panama "
+           "and received almost nothing, for the first time three days ago. The speed drops by half in the evening.",
+           "The address is on 5 blacklists and \"updater\" sends data there every minute without a visible reason. After the block the "
+           "program cannot reach it any more; if it is a tool of yours, that tool stops working.",
+           "Power saving is on and the speed varies a lot. Turning it off keeps the Wi-Fi awake; the battery lasts slightly shorter."),
+    "tr": ("Son 7 günde en çok veri Netflix'ten (4,2 GB) ve Fedora güncellemelerinden (740 MB) geldi. \"updater\" Panama'ya 9,6 MB "
+           "gönderdi, neredeyse hiç veri almadı; ilk kez üç gün önce görüldü. Hız akşamları yarıya düşüyor.",
+           "Adres 5 kara listede ve \"updater\" görünür bir neden olmadan her dakika oraya veri gönderiyor. Bloktan sonra program ona "
+           "ulaşamaz; kendi aracınsa o araç çalışmaz.",
+           "Güç tasarrufu açık ve hız çok oynuyor. Kapatınca Wi-Fi uykuya geçmez; pil biraz daha kısa dayanır."),
+    "de": ("In den letzten 7 Tagen kamen die meisten Daten von Netflix (4,2 GB) und Fedora-Updates (740 MB). „updater“ hat 9,6 MB nach "
+           "Panama gesendet und fast nichts empfangen, zum ersten Mal vor drei Tagen. Abends halbiert sich das Tempo.",
+           "Die Adresse steht auf 5 Sperrlisten, und „updater“ sendet jede Minute ohne erkennbaren Grund Daten dorthin. Nach der Sperre "
+           "erreicht das Programm sie nicht mehr; ist es dein eigenes Werkzeug, funktioniert es dann nicht.",
+           "Energiesparen ist an und das Tempo schwankt stark. Ohne bleibt das WLAN wach; der Akku hält etwas kürzer."),
+    "ru": ("За последние 7 дней больше всего данных пришло от Netflix (4,2 ГБ) и обновлений Fedora (740 МБ). «updater» отправил в Панаму "
+           "9,6 МБ и почти ничего не получил, впервые три дня назад. По вечерам скорость падает вдвое.",
+           "Адрес есть в 5 чёрных списках, и «updater» каждую минуту без видимой причины отправляет туда данные. После блокировки "
+           "программа не сможет к нему обратиться; если это ваш инструмент, он перестанет работать.",
+           "Энергосбережение включено, и скорость сильно колеблется. Без него Wi-Fi не засыпает; батареи хватит чуть меньше.")}
+Mem = namedtuple("Mem", "total available percent free")
+PROCS = [Process(4100 + i, n, u, c, int(m * 1e6), t, s, 1.0, mine=u == "anna") for i, (n, u, c, m, t, s) in enumerate(
+    [("firefox", "anna", 5.2, 912, 84, "sleeping")] + [("Web Content", "anna", 0.9, 180, 27, "sleeping")] * 11 +
+    [("gnome-shell", "anna", 2.8, 402, 31, "sleeping"), ("updater", "anna", 1.6, 38, 3, "running"), ("nordvpnd", "root", 0.4, 96, 22, "sleeping"),
+     ("git", "anna", 0.7, 24, 1, "running"), ("pipewire", "anna", 0.3, 19, 3, "sleeping"), ("NetworkManager", "root", 0.1, 21, 4, "sleeping"),
+     ("systemd", "root", 0.0, 17, 1, "sleeping")])]
+
+
+def machine(i: int, processes=None) -> Look:
+    cores = [max(2, min(98, 15 + 11 * math.sin(i / 4 + 1.7 * c) + 25 * (c == 3) * (math.sin(i / 9) > .3) + (i * 7 + c * 5) % 9)) for c in range(8)]
+    heat = [round(61 + 4 * math.sin(i / 11 + c % 4)) for c in range(8)]
+    return Look(sum(cores) / 8, cores, max(heat), heat, 3.4, (2.12, 2.31, 2.40), Mem(16.4e9, 8.9e9, 46.0, 1.2e9), Mem(8.2e9, 7.6e9, 7.0, 7.6e9),
+                [Disk("/", 510 * 10**9, 214 * 10**9, 291 * 10**9)], Battery(82, "discharging", 4.4, 9.3, 81.0, 41.3, 51.0, 312), processes)
+
 
 OUT = Path(__file__).resolve().parent
 NOW = datetime.now().replace(hour=14, minute=32, second=0)
@@ -69,7 +173,27 @@ for lang in LANGUAGES:
     w = panel(lang)
     shots = [grab(w)]
     w.toggle_details(True)
-    w.top_app = ("firefox", "rate", 5.9e6)
+    w.names.site = lambda ip: SITES.get(ip, ("", ""))[0]
+    w.names.sites.refresh = lambda *a: None
+    w.names.domains = lambda ip: ["chatgpt.com"] if ip == "203.0.113.35" else []
+    w.countries.load()
+    w.countries.code = lambda ip: {"203.0.113.10": "DE", "203.0.113.21": "US", "203.0.113.35": "US", "203.0.113.52": "IE",
+                                   "203.0.113.60": "PA", "203.0.113.80": "US", "203.0.113.77": "CZ", "198.51.100.77": "DE", "198.51.100.23": "NL"}.get(ip, "")
+    w.names.owner = lambda ip: "Cloudflare" if ip == "203.0.113.35" else SITES.get(ip, ("", ""))[0]
+    w.rate = lambda f: RISK.get(f.ip, (1, []))
+    own_site = w.names.site
+    w.names.site = lambda ip: "31173 Services AB" if ip == "198.51.100.77" else own_site(ip)
+    w.names.host = lambda ip: SITES.get(ip, ("", ""))[1]
+    w.cpu_name = "i7-10510U"
+    w.system = machine(60)
+    w.flows = Snapshot(FLOWS, "198.51.100.77:51820", True, full=True)
+    A.block.supported = lambda: True
+    A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}]}
+    w.health = [Check("disk", 15, "bad"), Check("ports", 10, "mid", "22/tcp sshd", "sudo ss -tulnp"), Check("zone", 5, "mid", "FedoraWorkstation",
+                "sudo firewall-cmd --set-default-zone=public"), Check("updates", 15, "good", "3"), Check("firewall", 15, "good", "firewalld"),
+                Check("danger", 15, "good"), Check("mac", 10, "good", "SELinux"), Check("kill", 10, "good"), Check("wifi", 10, "good", "WPA3"),
+                Check("lock", 10, "good"), Check("preload", 10, "good"), Check("leak", 5, "good"), Check("reboot", 5, "good"),
+                Check("login", 5, "good"), Check("loose", 5, "good"), Check("boot", 5, "unknown")]
     shots.append(grab(w))
     menu = w.build_menu(QMenu())
     menu.resize(menu.sizeHint())
@@ -97,8 +221,144 @@ for lang in LANGUAGES:
     qt.processEvents()
     grab(r).save(str(OUT / f"report{end}.png"))
     w.speeds.data.pop()
+    w.flows = Snapshot(FLOWS + [NORD], "198.51.100.77:51820", True, beside=BESIDE, full=True)
+    f = A.FlowsWindow(w)
+    f.resize(1100, 440)
+    f.ensurePolished()
+    qt.processEvents()
+    grab(f).save(str(OUT / f"connections{end}.png"))
+    facts = {"app": "nordvpnd", "exe": "/usr/sbin/nordvpnd", "service": "nordvpnd.service", "description": "NordVPN Daemon", "user": "root",
+             "package": "nordvpn", "version": "6.0.1", "maker": "NordVPN", "started": NOW.timestamp() - 9000, "parent": "systemd"}
+    m = SystemWindow(w)
+    for i in range(61):
+        m.view.show_look(machine(i))
+    m.show_look(machine(61, PROCS))
+    m.table.selectRow(2)
+    m.resize(980, 700)
+    m.ensurePolished()
+    qt.processEvents()
+    grab(m).save(str(OUT / f"system{end}.png"))
+    clock = [time.time() - 7 * 86400]
+    w.heat_log._clock = lambda: clock[0]
+    lucky = random.Random(4)
+    while clock[0] < time.time() - 60:
+        clock[0] += 30
+        hour = datetime.fromtimestamp(clock[0]).hour
+        if 8 <= hour < 24:                                  # the laptop sleeps at night
+            w.heat_log.add(58 + 6 * math.sin(clock[0] / 9000) + 19 * (hour in (15, 20, 21)) * abs(math.sin(clock[0] / 2100)) + lucky.uniform(-4, 5))
+    m.tabs.setCurrentIndex(1)
+    m.report.period.setCurrentIndex(1)
+    m.report.fill()
+    m.resize(980, 800)
+    qt.processEvents()
+    grab(m).save(str(OUT / f"heat{end}.png"))
+    w.identifier.ask = lambda flow: facts
+    d = DetailsWindow(w, NORD)
+    d.resize(640, 400)
+    d.ensurePolished()
+    qt.processEvents()
+    grab(d).save(str(OUT / f"details{end}.png"))
+    w.devices.add([Device("a8:00:00:00:00:01", "192.168.178.1", kind="router")], NOW.timestamp() - 9e6)
+    router = Device("a8:00:00:00:00:01", "192.168.178.1", "fritz", "AVM GmbH", "router")
+    w.devices_now = [router, Device("a8:00:00:00:00:24", "192.168.178.24", "fedora", "Intel Corporate", "self")]
+    s = SafetyWindow(w)
+    s._tick.stop()
+    s.resize(940, 700)
+    s.table.selectRow(2)
+    s.ensurePolished()
+    qt.processEvents()
+    grab(s).save(str(OUT / f"security{end}.png"))
     h = A.HistoryWindow(w.history, w.speeds)
-    h.resize(820, 310)
+    h.tabs.setCurrentIndex(1)
+    h.resize(840, 330)
     h.ensurePolished()
     qt.processEvents()
     grab(h).save(str(OUT / f"history{end}.png"))
+
+    A.block.read_blocks = lambda: [
+        {"kind": "site", "target": "example.com", "until": time.time() + 2 * 3600 + 1500},
+        {"kind": "ip", "target": "198.51.100.23", "until": time.time() + 6 * 86400},
+        {"kind": "ip", "target": "203.0.113.0/24", "until": None}]
+    w.reasons.data = {"203.0.113.0/24": PAST[lang][1]}
+    b = A.BlockWindow(w)
+    b.resize(860, 370)
+    b.table.selectRow(1)
+    b.period.setCurrentIndex(len(A.BLOCK_FOR) - 1)
+    b.ensurePolished()
+    qt.processEvents()
+    grab(b).save(str(OUT / f"block{end}.png"))
+    dice = random.Random(7)
+    w.speeds.data = []
+    for i in range(56, 0, -1):
+        at = NOW - timedelta(hours=3 * i)
+        busy, vpn = 0.55 if 18 <= at.hour < 24 else 1, i % 5 < 2
+        w.speeds.data.append({"time": at.isoformat(), "down": (92 - 14 * vpn) * busy + dice.uniform(-6, 3),
+                              "up": 38 - 4 * vpn + dice.uniform(-3, 1), "ping": 9 + 14 * vpn + dice.randint(0, 6),
+                              "loaded": 30 + 14 * vpn + dice.randint(0, 25), "isp": "M-net", "vpn": vpn, "auto": True})
+    h = A.HistoryWindow(w.history, w.speeds, 100)
+    h.resize(840, 620)
+    h.ensurePolished()
+    qt.processEvents()
+    grab(h).save(str(OUT / f"speeds{end}.png"))
+    summary, title, why, fix, verify, notes = AI[lang]
+    w.cfg.setValue("ai_key_claude", True)
+    w.cfg.setValue("ai_on", True)
+    apps = ("updater", "203.0.113.60 · PA", "suspicious"), ("firefox", "Netflix · DE, chatgpt.com · US", "normal"), \
+        ("git", "GitHub · US", "normal"), ("dnf", "Fedora · CZ", "normal")
+    w.reports.add({"summary": summary, "problems": [{
+        "id": "x", "title": title, "severity": 8, "confidence": "medium", "why": why, "fix": fix, "verify": verify,
+        "technique": "T1571 Non-Standard Port", "evidence": "updater → 203.0.113.60:4444, risk 9/10, 5 blacklists; "
+        "~/.cache/updater, no package; 38 × 60 s"}],
+        "reviewed": [{"app": x, "destination": d, "verdict": v, "note": n} for (x, d, v), n in zip(apps, notes)],
+        "history": PAST[lang][0], "actions": [
+            {"kind": "block", "target": "203.0.113.60", "hours": 0, "confidence": "high", "risk": 9, "done": "", "reason": PAST[lang][1]},
+            {"kind": "wifi_powersave_off", "target": "", "hours": 0, "confidence": "medium", "risk": 0, "done": "",
+             "reason": PAST[lang][2]}],
+        "tokens": [6840, 1712]}, "claude", "claude-haiku-5-5", NOW)
+    a = AiWindow(w)
+    a.resize(920, 1010)
+    a.ensurePolished()
+    qt.processEvents()
+    grab(a).save(str(OUT / f"ai{end}.png"))
+    log = w.traffic_log
+    for ip, app, d, u in (("203.0.113.10", "firefox", 4.2e9, 31e6), ("203.0.113.35", "firefox", 212e6, 48e6),
+                          ("203.0.113.21", "git", 86e6, 640e6), ("203.0.113.52", "chrome", 390e6, 22e6),
+                          ("203.0.113.77", "dnf", 740e6, 5e6), ("203.0.113.60", "updater", 0.4e6, 9.6e6),
+                          ("203.0.113.36", "firefox", 31e6, 3e6), ("udp", "chrome", 1.6e9, 41e6)):
+        log._book(ip, app, d, u)
+    for ip, (site, _) in SITES.items():
+        log.name(ip, site)
+    log.name("203.0.113.36", "chatgpt.com")
+    log.save()
+    t = A.TrafficWindow(w)
+    t.resize(1000, 480)
+    t.ensurePolished()
+    qt.processEvents()
+    grab(t).save(str(OUT / f"traffic{end}.png"))
+    ext = "abcdefghijklmnopabcdefghijklmnop"
+
+    def host(requests, down, up, ip, quic=False, plain=False, pages=(), extensions=()):
+        return {"requests": requests, "down": down, "up": up, "quic": quic, "plain": plain, "ips": [ip], "pages": list(pages),
+                "errors": {}, "extensions": list(extensions)}
+    at = int(NOW.timestamp() * 1000)
+    w.lists.score = lambda ip, *a: RISK.get(ip, (1, []))
+    w.set_browser_log({
+        "browser": "Brave 1.93", "start": at - 180_000, "end": at, "requests": 214, "secure_dns": "secure",
+        "secure_dns_in_use": True, "extensions": {ext: "Coupon Helper"}, "hosts": {
+            "www.youtube.com": host(48, 61.2e6, 1.4e6, "203.0.113.52", True),
+            "chatgpt.com": host(36, 2.1e6, 380e3, "203.0.113.35", True),
+            "github.com": host(22, 940e3, 51e3, "203.0.113.21"),
+            "collect.coupon.example": host(9, 12e3, 1.9e6, "203.0.113.60", pages=["github.com", "chatgpt.com"], extensions=[ext]),
+            "ads.example.net": host(31, 720e3, 44e3, "203.0.113.10", pages=["news.example.org", "www.youtube.com", "shop.example"]),
+            "old.example.org": host(3, 88e3, 2e3, "203.0.113.77", plain=True)}})
+    n = BrowserWindow(w)
+    n._tick.stop()
+    if not n.browser.count():
+        n.browser.addItem("Brave")
+    n.browser.setItemText(0, "Brave")
+    for widget in (n.browser, n.minutes, n.start):
+        widget.show()
+    n.resize(1160, 560)
+    n.ensurePolished()
+    qt.processEvents()
+    grab(n).save(str(OUT / f"browser{end}.png"))

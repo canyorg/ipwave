@@ -18,8 +18,59 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y xvfb libxcb-cursor0 libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-randr0 libxcb-sync1
       - run: pip install . pytest
       - run: pytest -q
-      - run: xvfb-run -a ipwave --smoke-test
-      - run: ipwave --speed-test
+      - run: xvfb-run -a sysnet --smoke-test
+      - name: Block and unblock for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          curl -sm 10 -o /dev/null https://1.1.1.1
+          b add 1.1.1.1 20
+          b add example.com 0
+          if curl -sm 10 -o /dev/null https://1.1.1.1; then exit 1; fi
+          getent hosts www.example.com | grep -E '^(::|0\.0\.0\.0) '
+          sleep 85                                # the systemd timer must end the first one
+          curl -sm 10 -o /dev/null https://1.1.1.1
+          getent hosts example.com | grep -E '^(::|0\.0\.0\.0) '
+          b clear
+          if grep SysNet /etc/hosts; then exit 1; fi
+          if sudo nft list table inet sysnet; then exit 1; fi
+          test ! -e /usr/local/libexec/sysnet-block
+      - name: Full view, program block and kill switch for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          cp "$(readlink -f "$(command -v curl)")" /tmp/mycurl
+          b view "$(id -u)"
+          sleep 3
+          systemctl is-active sysnet-view.service
+          python - <<'EOF'
+          import time
+          from sysnet import conns
+          view = conns.ask_full_view()
+          assert view and view["processes"], view
+          c = conns.Connections()
+          c.sample(); time.sleep(2); s = c.sample()
+          assert s.full
+          print([(f.app, f.exe, f.user, f.address) for f in s.flows + s.beside])
+          EOF
+          /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1
+          b add /tmp/mycurl 0
+          sleep 3
+          for i in 1 2 3; do if /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1; then exit 1; fi; done
+          curl -sm 10 -o /dev/null https://1.1.1.1
+          b remove /tmp/mycurl
+          sleep 4
+          /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1
+          b kill tun0                              # no such VPN here, so ordinary users must be cut off
+          cut=0; curl -sm 10 -o /dev/null https://1.1.1.1 || cut=1
+          sudo curl -sm 10 -o /dev/null https://1.1.1.1
+          b kill off
+          test $cut = 1
+          curl -sm 10 -o /dev/null https://1.1.1.1
+          b reset
+          sudo nft list tables | tee /tmp/tables
+          if grep sysnet /tmp/tables; then exit 1; fi
+          test ! -e /usr/local/libexec/sysnet-block
+          test ! -e /etc/systemd/system/sysnet-view.service
+      - run: sysnet --speed-test
         continue-on-error: true
 
   windows:
@@ -32,17 +83,17 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install . pytest pyinstaller
       - run: pytest -q
-      - run: python -c "from ipwave import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
-      - run: pyinstaller --onefile --windowed --name IPWave --icon assets/icon.ico --add-data "ipwave/flags.zip;ipwave" --add-data "ipwave/icon.png;ipwave" run.py
+      - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
+      - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |
-          $p = Start-Process dist/IPWave.exe -ArgumentList "--smoke-test" -PassThru
+          $p = Start-Process dist/SysNetMonitoring.exe -ArgumentList "--smoke-test" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); exit 1 }
           exit $p.ExitCode
       - uses: actions/upload-artifact@v4
-        with: {name: IPWave-windows, path: dist/IPWave.exe}
+        with: {name: SysNetMonitoring-windows, path: dist/SysNetMonitoring.exe}
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" dist/IPWave.exe --clobber || gh release create "$GITHUB_REF_NAME" dist/IPWave.exe --generate-notes
+        run: gh release upload "$GITHUB_REF_NAME" dist/SysNetMonitoring.exe --clobber || gh release create "$GITHUB_REF_NAME" dist/SysNetMonitoring.exe --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

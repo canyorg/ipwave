@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import psutil
 
-UA = {"User-Agent": "ipwave (+https://github.com/canyorg/ipwave)", "Accept": "*/*"}
+UA = {"User-Agent": "sysnet (+https://github.com/canyorg/sysnet-monitoring)", "Accept": "*/*"}
 TIMEOUT = 6
 
 # Plain "what is my IP" services, tried in order.

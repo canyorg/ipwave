@@ -1,4 +1,4 @@
-"""VPN state, ping, DNS leak check, busiest app, LAN details. No Qt in here."""
+"""VPN state, ping, DNS leak check, LAN details. No Qt in here."""
 from __future__ import annotations
 
 import ctypes
@@ -11,7 +11,7 @@ import struct
 import subprocess
 import sys
 import time
-from collections import Counter, deque
+from collections import deque
 
 import psutil
 
@@ -89,7 +89,7 @@ def _checksum(data: bytes) -> int:
 
 
 def _ping_socket(host: str, timeout: float) -> float | None:
-    seq, body = random.randrange(65536), b"ipwave--"
+    seq, body = random.randrange(65536), b"sysnet--"
     head = struct.pack("!BBHHH", 8, 0, 0, 0, seq)
     head = struct.pack("!BBHHH", 8, 0, _checksum(head + body), 0, seq)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP) as s:
@@ -121,7 +121,7 @@ def _ping_windows(host: str, timeout: float) -> float | None:
     api.IcmpSendEcho.restype = w.DWORD
     handle = api.IcmpCreateFile()
     try:
-        body, buf = b"ipwave--", ctypes.create_string_buffer(256)
+        body, buf = b"sysnet--", ctypes.create_string_buffer(256)
         addr = struct.unpack("<I", socket.inet_aton(host))[0]
         n = api.IcmpSendEcho(handle, addr, body, len(body), None, buf, 256, int(timeout * 1000))
         _, status, rtt = struct.unpack("<III", buf.raw[:12])
@@ -238,6 +238,47 @@ def real_resolver(servers: list[str]) -> str | None:
     return None
 
 
+def txt(name: str, servers: list[str]) -> list[str]:
+    """TXT records from the system's own DNS, each as one text"""
+    if LINUX:
+        servers = net.resolv_conf() or servers
+    for server in servers[:2]:
+        qid = random.randrange(65536)
+        try:
+            with socket.socket(socket.AF_INET6 if ":" in server else socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.settimeout(2)
+                s.connect((server, 53))
+                s.send(dns_query(name, qid))
+                if found := parse_txt(s.recv(2048), qid):
+                    return ["".join(r) for r in found]
+        except OSError:
+            continue
+    return []
+
+
+def owner_from_asn(text: str) -> str:
+    """'8075 | US | arin | 1997-03-31 | MICROSOFT-CORP-MSN-AS-BLOCK - Microsoft Corporation, US' -> 'Microsoft'"""
+    name = text.rsplit("|", 1)[-1].strip()
+    name = re.sub(r",\s*[A-Z]{2}$", "", name)
+    name = name.split(" - ", 1)[-1]
+    name = re.sub(r"[,.]?\s+(Inc|LLC|L\.L\.C|Ltd|Limited|GmbH|AG|S\.?A|B\.?V|AB|Corp|Corporation|PBC|Co)\b.*$", "", name)
+    return name.strip(" ,.\"")[:40]
+
+
+def network_owner(ip: str, servers: list[str] = ()) -> str:
+    """Who runs the network of an address. Team Cymru answers this over DNS."""
+    a = ipaddress.ip_address(ip)
+    if a.version == 4:
+        name = ".".join(reversed(ip.split("."))) + ".origin.asn.cymru.com"
+    else:
+        name = ".".join(reversed(a.exploded.replace(":", ""))) + ".origin6.asn.cymru.com"
+    for record in txt(name, list(servers)):
+        if m := re.match(r"(\d+)", record):
+            for answer in txt(f"AS{m[1]}.asn.cymru.com", list(servers)):
+                return owner_from_asn(answer)
+    return ""
+
+
 def leak_verdict(vpn: bool | None, resolver_isp: str, exit_isp: str, home_isp: str) -> str:
     """info: no VPN, nothing to leak. ok / leak / check: with a VPN."""
     if not vpn:
@@ -247,74 +288,6 @@ def leak_verdict(vpn: bool | None, resolver_isp: str, exit_isp: str, home_isp: s
     if resolver_isp and resolver_isp == home_isp:
         return "leak"
     return "check"
-
-
-# -------------------------------------------------------------- busiest app
-
-_SS = re.compile(r'^\S+\s+\d+\s+\d+\s+(\S+)\s+(\S+)(?:\s+users:\(\("([^"]+)")?')
-
-
-def parse_ss(text: str) -> dict[tuple, tuple[str, int, int]]:
-    """{(local, remote): (process, bytes in, bytes out)} without loopback."""
-    out = {}
-    for line in text.splitlines():
-        m = _SS.match(line)
-        if not m or re.match(r"^(127\.|\[::1\]|\[::ffff:127\.)", m.group(2)):
-            continue
-
-        def field(name):
-            f = re.search(rf"\b{name}:(\d+)", line)
-            return int(f.group(1)) if f else 0
-        out[m.group(1), m.group(2)] = (m.group(3) or "", field("bytes_received"), field("bytes_acked"))
-    return out
-
-
-class TopApp:
-    """Linux: bytes per process over TCP, from the kernel's own socket counters.
-    Windows: those counters need administrator rights, so count connections."""
-
-    def __init__(self, clock=time.monotonic):
-        self._clock, self._last = clock, None
-
-    def reset(self):
-        self._last = None
-
-    def sample(self) -> tuple[str, str, float] | None:
-        """(process, "rate" | "conn", value)"""
-        return self._linux(run("ss", "-tinpHO")) if LINUX else self._connections()
-
-    def _linux(self, text: str):
-        now, socks = self._clock(), parse_ss(text)
-        last, self._last = self._last, (now, socks)
-        if not last or now <= last[0]:
-            return None
-        total: Counter = Counter()
-        for key, (name, rx, tx) in list(socks.items()):
-            old, rx0, tx0 = last[1].get(key, ("", 0, 0))
-            if not name and old:      # closed by its app, but still sending the rest
-                name = old
-                socks[key] = (old, rx, tx)
-            total[name] += max(0, rx - rx0) + max(0, tx - tx0)
-        if not total:
-            return None
-        name, n = total.most_common(1)[0]
-        return (name, "rate", n / (now - last[0])) if n else None
-
-    @staticmethod
-    def _connections():
-        try:
-            conns = psutil.net_connections("inet")
-        except (psutil.Error, OSError):
-            return None
-        pids = Counter(c.pid for c in conns if c.pid and c.raddr and c.status == "ESTABLISHED"
-                       and not c.raddr.ip.startswith(("127.", "::1")))
-        names: Counter = Counter()
-        for pid, n in pids.items():
-            try:
-                names[psutil.Process(pid).name().removesuffix(".exe")] += n
-            except psutil.Error:
-                continue
-        return (*names.most_common(1)[0][:1], "conn", names.most_common(1)[0][1]) if names else None
 
 
 # ---------------------------------------------------------------------- LAN

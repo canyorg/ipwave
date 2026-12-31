@@ -1,8 +1,10 @@
-# IPWave
+# SysNet Monitoring
 
 [English](README.md) · **Türkçe** · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-Masaüstünde duran ve tek bakışta şu soruyu yanıtlayan küçük bir panel: **şu an internete nasıl bağlıyım, güvenli ve hızlı mı?** Linux ve Windows için.
+SysNet Monitoring tek bir bilgisayarın ağını, güvenliğini ve sistemini izler. Masaüstündeki küçük panel internete nasıl bağlandığını tek bakışta gösterir; bir tıkla da **hangi programın kiminle konuştuğunu, bunun tehlikeli olup olmadığını ve nasıl durduracağını** söyler. Linux ve Windows için.
+
+2.3 sürümüne kadar adı IPWave'di.
 
 ![Kapalı panel, açık panel ve menü](assets/screenshot.tr.png)
 
@@ -12,6 +14,14 @@ Masaüstünde duran ve tek bakışta şu soruyu yanıtlayan küçük bir panel: 
 - **DNS sızıntısını yakalar.** VPN açıkken bile internet sağlayıcın hangi sitelere girdiğini görüyor olabilir.
 - **İnternetini ölçer.** İndirme, yükleme ve ping, geçmişiyle birlikte. Hattın gerçek hızını sağlayıcına gösterebilirsin.
 - **Neyin yavaş olduğunu buldurur.** Ping, paket kaybı ve en çok trafik yapan uygulama; sorun hatta mı, bir indirmede mi, yoksa tek bir sitede mi, gösterir.
+- **İstemediğini bloklar.** Bir IP adresini veya siteyi 15 dakika, bir hafta ya da sen kaldırana kadar (Linux).
+- **Verinin nereye gittiğini gösterir.** Site, IP, uygulama ve ülkeye göre indirme ve yükleme; bugün, bu hafta veya bu ay (Linux).
+- **Tehlikeli adresleri gösterir.** Her bağlantı 1'den (yeşil) 10'a (kırmızı) risk puanı alır, tehlikeli olunca bildirim gelir.
+- **Bilgisayarına da bakar.** İşlemci, çekirdekler, sıcaklık, bellek, disk, batarya ve sağlığı, ayrıca prosesler. İşlemci fazla ısınınca uyarır.
+- **Güvenliğini puanlar.** 100 üzerinden puan, neyin eksik olduğu ve nasıl düzelteceğin.
+- **VPN düşünce interneti keser** (kill switch), istersen (Linux).
+- **Her programı adıyla gösterir**, ilk kez internete çıkan programı haber verir ve programı tamamen bloklayabilir (Linux).
+- **İstersen yapay zekâyı güvenlik analistin yapar.** Claude veya ChatGPT, senin API anahtarınla tüm bağlantıları inceler. Kapalı gelir.
 - **Nerede göründüğünü söyler.** Sitelerin gördüğü IP, ülke, şehir ve sağlayıcı.
 
 ## Kurulum
@@ -19,41 +29,89 @@ Masaüstünde duran ve tek bakışta şu soruyu yanıtlayan küçük bir panel: 
 **Fedora, Ubuntu, Debian**
 
 ```bash
-git clone https://github.com/canyorg/ipwave.git
-cd ipwave
+git clone https://github.com/canyorg/sysnet-monitoring.git
+cd sysnet
 bash install.sh
 ```
 
-Güncelleme: `git pull && bash install.sh`. Kaldırma: `bash install.sh --uninstall`.
+Güncelleme: `git pull && bash install.sh`. IPWave'den geçiyorsan ayarların, geçmişin ve blokların kendiliğinden taşınır. Kaldırma: `bash install.sh --uninstall`.
 
-**Windows**: [Releases](https://github.com/canyorg/ipwave/releases) sayfasından `IPWave.exe` dosyasını indir. İmzalı olmadığı için SmartScreen uyarı verebilir.
+**Windows**: [Releases](https://github.com/canyorg/sysnet-monitoring/releases) sayfasından `SysNetMonitoring.exe` dosyasını indir. İmzalı olmadığı için SmartScreen uyarı verebilir.
 
 ## Nasıl kullanılır
 
 1. **Taşı**: paneli istediğin yere sürükle. Yerini hatırlar.
 2. **Ayrıntıları aç**: küçük oka tıkla.
 3. **IP'yi kopyala**: üstüne tıkla.
-4. **Hızını ölç**: **Hız** satırına (▶) tıkla. Durdurmak için tekrar tıkla. Yaklaşık 17 saniye sürer.
-5. **Geçmişe bak**: sağ tık → **Geçmiş**. Bir sekmede hız testleri, diğerinde IP adresleri var.
-6. **Diğer her şey**: sağ tık. Ekranını paylaşmadan önce IP'yi gizle, günlük testi veya açılışta başlamayı aç/kapat, dili değiştir.
+4. **Yeni IP al**: IP'nin yanındaki yuvarlak oka (↻) bas. SysNet önce kabuğundaki `newip` alias'ını çalıştırır, yoksa `nordvpn connect` veya Mullvad'ın komutunu. Başka bir komut için: sağ tık → **Ayarlar** → **Yeni IP komutu**. Komut arka planda çalışır, yani şifre soramaz.
+5. **Hızını ölç**: **Hız** satırına (▶) tıkla. Durdurmak için tekrar tıkla. Yaklaşık 17 saniye sürer.
+6. **Geriye bak**: sağ tık → **Hız raporu** grafik ve ortalamaları, **Geçmiş** tek tek tüm testleri ve IP adreslerini gösterir.
+7. **Diğer her şey**: **Menü** düğmesi ya da sağ tık. Ekranını paylaşmadan önce IP'yi gizle, otomatik hız testinin sıklığını seç, açılışta başlamayı aç/kapat, dili değiştir.
 
-**İlk açılış:** Bir kez VPN **kapalıyken** aç. IPWave böylece kendi sağlayıcını öğrenir ve sızıntıyı sonra tanıyabilir.
+**İlk açılış:** Bir kez VPN **kapalıyken** aç. SysNet böylece kendi sağlayıcını öğrenir ve sızıntıyı sonra tanıyabilir.
 
 ### Satırlar ne anlama gelir
 
 | Satır | Anlamı |
 |---|---|
+| Konum | IP adresinin ülkesi ve şehri |
 | ISP | Sitelerin gördüğü sağlayıcı. VPN açıkken VPN'in ağıdır. |
 | DNS | Sisteminde ayarlı DNS sunucusu |
 | OS | İşletim sistemin ve sürümü |
 | Test | DNS sorgularını gerçekte kimin yanıtladığı |
 | Hız | Son veya o anda süren hız testi |
-| App | En çok trafik yapan uygulama (Windows'ta en çok bağlantısı olan) |
+| App | En çok trafik yapan uygulama. Tıklayınca proseslerini gösterir. (Windows'ta en çok bağlantısı olan) |
+| ↓ ve ↑ | En çok indirdiğin ve en çok yüklediğin sunucu: site, IP adresi ve port |
 | Veri | Bugün ve bu ay kullanılan veri |
 | LAN | Ev ağındaki adresin ve Wi-Fi adı |
+| Sistem | İşlemci, sıcaklık, bellek ve batarya. Tıklayınca Sistem penceresi açılır. Bataryada `+` şarj oluyor, `=` prizde demektir. |
 | ↓ ms ↑ | Anlık trafik; ortada ping ve paket kaybı |
 
 Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
+
+### Bilgisayarın kiminle konuşuyor
+
+![Bağlantılar penceresi](assets/connections.tr.png)
+
+↓ veya ↑ satırına tıkla ya da sağ tık → **Bağlantılar**. Liste canlıdır ve her bağlantı için uygulamayı, siteyi, IP'yi, portu, gelen ve giden hızı gösterir. VPN açıkken tünelin **içindeki** bağlantıları listeler, VPN sunucusunu ayrıca yazar.
+
+- **Siteler adreslerinden tanınır.** Pek çok site Cloudflare, Fastly veya Amazon arkasındadır. SysNet, yaklaşık 400 popüler adresten oluşan sabit bir listeyi DNS'te arayıp karşılaştırır; böylece `chatgpt.com (Cloudflare)` görürsün. Listede olmayan site "site bilinmiyor (Cloudflare)" diye çıkar, aynı adresi başka bir site de kullanabilir.
+- **Ülke ve bayrak**, adresin kayıtlı olduğu yeri gösterir. Tablo uygulamanın içindedir, internette sorgu yapılmaz. Cloudflare, Google gibi firmalar aynı adresi bütün dünyada kullanır, yani yanıt veren sunucu çok daha yakında olabilir.
+- **"VPN/proxy"** (198.18.x.x) bilgisayarının içindeki sanal bir adrestir, genelde VPN veya proxy'den gelir.
+- **Port 443** normal şifreli web trafiğidir, 22 SSH, 53 DNS'tir. Tanımadığın bir uygulama veya bilmediğin bir adrese çok upload görürsen incelemeye değer.
+- **Bir satıra çift tıkla: "Bu ne?"** Programın dosyasını, hangi paketle kurulduğunu, hangi servis olduğunu, kimin çalıştırdığını ve kendin kontrol etmek için komutu gösterir. Tanımadığın bir isim gördüğünde önce buraya bak.
+- **"(sistem)"** sistem servisidir, örneğin `nordvpnd (sistem)` NordVPN'in kendisidir. **"Çekirdek ya da yeni kapandı"** yazan satırın programı artık yoktur.
+- **Altta soluk yazılanlar** VPN'in yanından gider: tünelin kendisi ve ev ağın. Sarı **"VPN DIŞINDAN"** yazan bir satır VPN'i kullanmıyor demektir, ona bak.
+- **"IP'yi gizle"** ↓ ve ↑ satırlarını da gizler, çünkü hangi siteleri kullandığını gösterirler.
+
+### Tam görünüm (root yetkisi)
+
+![Bu ne? penceresi](assets/details.tr.png)
+
+Linux, başkasının programlarını yalnızca root'a tam olarak gösterir. SysNet ilk açılışta izin ister; şifreni **bir kez** girersen her bağlantının programı, dosyası ve kullanıcısı görünür, YouTube gibi QUIC siteleri de adres adres sayılır. Sonra değiştirmek için: sağ tık → **Tam görünüm**.
+
+SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir programda tek bir hata bütün bilgisayarı ele verirdi. Onun yerine küçük bir servis (`sysnet-view`) root olarak çalışır ve bilgisayarla başlar. Yalnızca senin kullanıcına cevap verir, komut kabul etmez, program parametrelerini göstermez. Değişiklikler her zaman şifreni ister. İzin vermezsen SysNet sistem servislerinin adını yine gösterir.
+
+### Risk puanı
+
+| Puan | Anlamı |
+|---|---|
+| 1–3, yeşil | Aleyhine bilinen bir şey yok. Bilinmeyen sahip, şifresiz port ve alışılmadık port birer puan ekler. |
+| 4–6, sarı | Bir veya iki kara listede. Çoğu zaman yanlış alarmdır. |
+| 7–10, kırmızı | Üç ve daha fazla kara listede ya da suçluların yönettiği bir ağda (Spamhaus DROP). Satır kırmızı olur ve en üste çıkar. |
+
+Nedeni görmek için fareyi puanın üstüne getir. SysNet [IPsum](https://github.com/stamparm/ipsum) ve [Spamhaus DROP](https://www.spamhaus.org/drop/) listelerini günde bir indirir ve karşılaştırmayı **senin bilgisayarında** yapar; hangi adresleri kullandığını kimse öğrenmez. Pencere kapalıyken de 10 saniyede bir bakar ve her kırmızı adres için en çok günde bir bildirim gönderir. Aradaki çok kısa bağlantılar gözden kaçabilir. 1 puan adresin güvenli olduğunu, kırmızı da virüs olduğunu kanıtlamaz: önce uygulamaya bak. Kapatmak için sağ tık → **Ayarlar** → **Riskli adreslerde uyar**.
+
+### IP veya site bloklama
+
+![Blokla penceresi](assets/block.tr.png)
+
+Yalnızca Linux'ta. Bağlantılar listesinde bir satıra sağ tıklayıp IP'sini blokla ya da panele sağ tık → **Blokla** de ve bir IP, bir aralık (`203.0.113.0/24`) veya site yaz. Süre olarak 15 dakika, 1, 3 veya 8 saat, 1 veya 7 gün ya da süresiz seçebilirsin. Süreyi sonradan değiştirmek, örneğin sınırsız yapmak için satırı seç, yeni süreyi seç ve **Süreyi değiştir**'e bas ya da satıra sağ tıkla. Linux her değişiklikte şifreni sorar.
+
+- **IP adresleri** güvenlik duvarında iki yönde bloklanır, VPN açıkken de. Açık bağlantılar hemen kopar. Tek bir adres birçok siteye hizmet edebilir; adres Cloudflare, Google gibi bir firmanınsa veya senin DNS ya da VPN sunucunsa SysNet önce uyarır.
+- **Siteler** adlarıyla `/etc/hosts` üzerinden, `www.` ve `m.` ile birlikte bloklanır. Diğer alt alan adlarının ve sitenin video yüklediği sunucuların adı başkadır. Bir siteyi bloklamak için IP'sini değil adını yaz.
+- **Süre zamanında biter** (en çok bir dakika gecikmeyle), SysNet kapalı olsa bile; yeniden başlatınca da blok sürer. Bunu küçük bir systemd zamanlayıcısı yapar. Son blok bitince SysNet güvenlik duvarı tablosunu, `/etc/hosts` satırlarını ve zamanlayıcıyı siler.
+- **Yardımcıdır, kilit değildir.** Yönetici şifresini bilen kaldırabilir; kendi proxy'si veya VPN eklentisi olan bir tarayıcı da site blokunu aşabilir.
 
 ### DNS testi sonuçları
 
@@ -64,25 +122,107 @@ Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
 | Kontrol et | Başka biri yanıtlıyor, örneğin Google veya Cloudflare. Sen seçtiysen sorun yok. |
 | **SIZINTI** | VPN açık ama sorguları kendi internet sağlayıcın yanıtlıyor. |
 
-### Hız testi geçmişi
+### Hız raporu ve geçmiş
+
+![Hız raporu](assets/speeds.tr.png)
+
+Rapor son günün, haftanın, ayın veya tüm zamanların hızlarını gösterir: grafik, VPN'li ve VPN'siz ortalamalar, günün saatlerine göre ortalamalar ve kaç testin yavaş olduğu. Tek bir testi görmek için fareyi grafiğin üstüne getir. Raporu kopyalayabilir veya örneğin sağlayıcına göndermek için CSV olarak kaydedebilirsin.
 
 ![Geçmiş penceresi](assets/history.tr.png)
 
 **Yük altında**, hat doluyken ölçülen pingdir. Normal pingden çok yüksekse evde biri bir şey indirdiğinde görüşmeler ve oyunlar takılır. Buna bufferbloat denir.
 
-## Günlük kontrol ve rapor
+## Sistem ve prosesler
 
-IPWave **günde bir kez kendisi hız testi yapar**. Aynı ağda beş dakika geçmesini ve hattı kimsenin kullanmamasını bekler, kotalı olarak işaretlenmiş bağlantılarda test yapmaz. İyi sonuçlar sessizce geçmişe yazılır.
+![Sistem penceresi](assets/system.tr.png)
 
-Sonuç düşükse üç dakika sonra tekrar ölçer. Ancak yine düşükse bildirim gelir. **Önerileri göster** raporu açar; rapora sağ tık → **Bağlantı raporu** ile de ulaşırsın.
+Paneldeki **App** düğmesine ya da **Sistem** satırına tıkla veya sağ tık → **Sistem ve prosesler**.
+
+- **İşlemci**: toplam kullanım, her çekirdeğin kullanımı ve sıcaklığı, hızı ve yük ortalaması. İki iş parçacığı bir çekirdeği paylaşır, bu yüzden sıcaklıkları aynıdır. Yük ortalaması, son 1, 5 ve 15 dakikada kaç işin aynı anda çalışmak istediğidir; çekirdek sayısının altındaysa sorun yoktur.
+- **Bellek ve disk**: ne kadar dolu, ne kadar boş. "Boş" bellek, programların hemen alabileceği miktardır.
+- **Batarya**: şu anki kullanıma göre kalan süre, çektiği güç, döngü sayısı ve **sağlık**, yani yeniyken aldığı şarjın yüzde kaçını hâlâ alabildiği. %80 ve üstü iyi, %60 altı yıpranmıştır. Windows yalnızca yüzdeyi ve kalan süreyi verir. Pil çok döngüye rağmen yeni gibi olduğunu söylüyorsa SysNet buna inanmaz ve **Sağlık belirsiz** yazar. Pili bir kez doluyken %20'nin altına kadar kullan (SysNet açıkken, en az 50 puan): verdiği enerjiyi ölçüp gerçek sağlığı gösterir.
+- **Prosesler**: ara, sütuna tıklayıp sırala, programa göre grupla. Çift tıklama ne olduğunu gösterir, sağ tık programı internetten bloklar. **Prosesi kapat** nazikçe ister, **Zorla kapat** beklemez. Sistemin prosesleri için şifren gerekir; bilgisayarın çalışması için gerekenleri SysNet kapatmaz.
+- **Sıcaklık alarmı**: işlemci 15 saniye boyunca 90 °C veya üstünde kalırsa bildirim gelir ve en çok yoran programı söyler. Sınırı sağ tık → **Ayarlar** → **Sıcaklık alarmı**'ndan değiştir veya kapat. İşlemci hiç o sınıra çıkmasa da 10 dakika boyunca ortalama 80 °C'nin (sınırın 10 altının) üstünde kalırsa ayrıca uyarır. Windows'ta sıcaklık okunamaz.
+- **Sıcaklık raporu** sekmesi: son 24 saat, hafta, ay ve yıl için ortalama, en yüksek ve en düşük sıcaklık, 80 °C üstünde geçen süre, grafik ve bilgisayarın hangi sıcaklıkta ne kadar çalıştığı. Yalnızca SysNet açıkken ölçer, kapalı ve uykudaki süre sayılmaz. 80 °C'ye kadar laptop işlemcileri için rahattır.
+
+![Sıcaklık raporu](assets/heat.tr.png)
+
+## Güvenlik: puan, kill switch, yeni programlar, ev ağı
+
+![Güvenlik penceresi](assets/security.tr.png)
+
+Sağ tık → **Güvenlik**.
+
+- **Puan.** Güncellemeler, disk şifreleme, güvenlik duvarı, ağa açık servisler, SELinux/AppArmor, ekran kilidi, Wi-Fi şifrelemesi, DNS sızıntısı, kill switch ve daha fazlası. Bir satırı seçince neden önemli olduğu ve ne yapacağın yazar; bazılarını SysNet **Şimdi düzelt** ile kendisi yapar. Yalnızca okuyabildiklerini sayar, yüksek puan garanti değildir. Windows'ta daha az şey kontrol edilir.
+- **Kill switch** (Linux). Menüden, VPN'e bağlıyken aç. VPN düşerse programlar internete çıkamaz, VPN gelince devam ederler. Yeniden başlatınca da geçerlidir. VPN noktasının çevresindeki halka açık olduğunu gösterir. Ev ağın çalışır; VPN'in yeniden bağlanabilmesi için sistem servisleri de çıkabilir. Sanal makineler ve konteynerler kapsam dışıdır. **Otel veya kafe Wi-Fi'ında giriş yapmadan önce kapat.**
+- **Yeni programlar.** SysNet bir gün boyunca programlarını öğrenir, sonra ilk kez internete çıkan her programı haber verir. **Programlar** sekmesinde hepsi, kurulduğu paket ve verisiyle durur. "Paket yok" kendi indirdiğin bir şey olabilir; tanımıyorsan incele.
+- **Bir programı bloklama** (Linux). Programa ya da bağlantısına sağ tık → **programını blokla**. Hangi adresi denerse denesin çıkamaz, açık bağlantıları hemen kopar, başlattığı programlar da bloklanır. Dosyasını kopyalayıp başka adla çalıştıran bir program bunu aşabilir.
+- **Ev ağı.** **Cihazları ara**, ağındaki cihazları üreticisi ve adıyla gösterir; 15 dakikada bir bakıp yeni cihazı bildirir. Bu özellik açık gelir, ama SysNet yeni bir ağda önce "bu senin ağın mı?" diye bir kez sorar; hayır dediğin ağı hiç taramaz. **Yalnızca kendi ağında kullan**, yurtta veya iş yerinde değil. NordVPN ev ağını engelliyorsa: `nordvpn set lan-discovery on`.
+
+## Trafik raporu: kime ne kadar gitti
+
+![Trafik raporu](assets/traffic.tr.png)
+
+Yalnızca Linux'ta. Sağ tık → **Trafik raporu**, her siteden ne kadar indirdiğini ve oraya ne kadar yüklediğini gösterir. Bugün, 7 gün, 30 gün veya tümünü seç; siteye, IP adresine, uygulamaya veya ülkeye göre grupla. Sıralamak için sütuna tıkla: **↑ Upload** verinin en çok kime gittiğini gösterir. Arama yapabilir, "+2" yazan hücrenin üstüne gelip hepsini görebilir, satıra sağ tıklayıp bloklayabilir veya raporu CSV olarak kaydedebilirsin.
+
+- **TCP bağlantılarını çekirdek sayar**, bu yüzden miktarlar gerçeğe çok yakındır. Paket başlıkları ve iki bakış arasındaki 10 saniyede açılıp kapanan bağlantılar eksik kalır.
+- **UDP/QUIC.** YouTube, Google ve pek çok Cloudflare sitesi tarayıcıda bunu kullanır. **Tam görünüm** açıkken adres adres sayılır; kapalıyken hangi siteye gittiği görülemez ve kendi satırında durur. Tam site adları için tarayıcı kaydını kullan.
+- SysNet yalnızca açıkken sayar. 90 günden eski günler silinir. **Bu listeyi sil** hepsini siler, "Geçmişi kaydet" kapalıyken hiçbir şey kaydedilmez.
+
+## Tarayıcı kaydı: her adresin arkasındaki gerçek site
+
+![Tarayıcı kaydı](assets/browser.tr.png)
+
+SysNet dışarıdan bakınca siteyi yalnızca adresinden tahmin edebilir. Tarayıcı ise, QUIC dahil, kesin bilir. Sağ tık → **Tarayıcı kaydı**; Brave, Chrome, Chromium, Edge ve Vivaldi'nin yazabildiği ağ kaydını okur.
+
+- **Kayıtla başlat** (Linux): tarayıcıyı ve 1–15 dakikalık süreyi seç. Tarayıcı açıksa SysNet önce sorar, onu düzgünce kapatır ve sekmelerinle yeniden açar. Kayıt kendiliğinden biter ve okunduktan sonra silinir. Yeniden başlatırken gizli pencereler ve göndermediğin yazılar kaybolur. Eski tarayıcılarda (137 öncesi) kaydı bitirmek için tarayıcıyı kapat.
+- **Elle**: `brave://net-export` (`chrome://net-export`) sayfasını aç, "Strip private information" seçili kalsın, kaydı başlat ve durdur. Pencere açıkken SysNet dosyayı İndirilenler'de bulur. Dosyada gezdiğin sayfalar yazar, işin bitince sil.
+
+Her sunucuyu istek sayısı, miktar, adres, ülke, risk ve **onu hangi sayfanın çağırdığı** ile görürsün. Önemli olanlar en üstte yazar: riskli adresler, sertifika hataları, şifresiz istekler, **hangi eklentinin nereye bağlandığı** ve tarayıcının VPN'inin DNS'ini atlayıp atlamadığı. SysNet yalnızca site adlarını ve miktarları saklar, sayfa adreslerini saklamaz. Bu adları bir hafta boyunca bağlantılar listesinde ve trafik raporunda da kullanır.
+
+## Otomatik kontrol ve rapor
+
+SysNet açıkken **üç saatte bir kendisi hız testi yapar**. Sağ tık → **Ayarlar** → **Otomatik hız testi** ile 1, 6, 12 veya 24 saat seçebilir ya da kapatabilirsin. Aynı ağda beş dakika geçmesini ve hattı kimsenin kullanmamasını bekler, kotalı olarak işaretlenmiş bağlantılarda test yapmaz. İyi sonuçlar sessizce geçmişe yazılır.
+
+Sonuç düşükse üç dakika sonra tekrar ölçer. Ancak yine düşükse bildirim gelir; aynı sorun için en çok 12 saatte bir. **Önerileri göster** raporu açar; rapora sağ tık → **Bağlantı raporu** ile de ulaşırsın.
 
 ![Bağlantı raporu](assets/report.tr.png)
 
 Öneriler durumuna göre yazılır: Wi-Fi bandı ve sinyali, Linux güç tasarrufu, kablo hızı, VPN ve yük altındaki ping.
 
-**Ne zaman "düşük" sayılır?** Genelde aldığın hızın yarısının altına inince. Yalnızca aynı koşuldaki (VPN açık veya kapalı) testlerle karşılaştırır. Bunun için üç eski test gerekir; o zamana kadar yalnızca çok yavaş hat bildirilir (indirme 5, yükleme 1 Mbps altı). Daha iyisi: sağ tık → **Sözleşmedeki hızım** ile hızını gir. Yüksek ping, paket kaybı ve bufferbloat da bildirilir.
+**Ne zaman "düşük" sayılır?** Genelde aldığın hızın yarısının altına inince. Yalnızca aynı koşuldaki (VPN açık veya kapalı) testlerle karşılaştırır. Bunun için üç eski test gerekir; o zamana kadar yalnızca çok yavaş hat bildirilir (indirme 5, yükleme 1 Mbps altı). Daha iyisi: sağ tık → **Ayarlar** → **Sözleşmedeki hızım** ile hızını gir. Yüksek ping, paket kaybı ve bufferbloat da bildirilir.
 
-IPWave **bilgisayar açılınca kendiliğinden başlar**. Bunu da "Günlük hız testi"ni de menüden kapatabilirsin.
+SysNet **bilgisayar açılınca kendiliğinden başlar**. Bunu menüden kapatabilirsin.
+
+## Yapay zekâyı güvenlik analistin olarak bağla
+
+![Yapay zekâ güvenlik analisti](assets/ai.tr.png)
+
+Claude veya ChatGPT bilgisayarını L3 seviyesinde bir güvenlik analisti gibi inceler. **Kapalı gelir.** IP'nin sağındaki robot simgesine tıkla ya da sağ tık → **Yapay zeka bağla**. Simge yerine kendi resmini de koyabilirsin: sağ tık → **Ayarlar** → **Yapay zeka simgesi**.
+
+1. Claude veya ChatGPT'yi seç, **Anahtar al**'a tıkla. API kullanımı Claude ve ChatGPT aboneliğinden ayrı ücretlendirilir.
+2. Anahtarı yapıştır, **Bağla**'ya bas. Masaüstünün anahtarlığı varsa (`secret-tool`) oraya, yoksa yalnızca senin okuyabildiğin bir dosyaya kaydedilir.
+3. Önce **Gönderileni göster** ile tam olarak ne gideceğini oku, sonra **Şimdi her şeyi incele**.
+4. **Otomatik incele ve beni uyar** kutusunu işaretlersen 6 saatte bir (1–24 seçilebilir) ve kırmızı bir adres çıkınca kendisi inceler.
+
+**Neye bakar**
+
+- SysNet'in son bir günde gördüğü **tüm bağlantılar**: program, site, sahip, ülke, port, risk, ne sıklıkla ve ne kadar veri. Tek seferde en çok 200 tane, riskliler önce.
+- **Arkalarındaki programlar**: dosya nerede, hangi paketle geldi, onu ne başlattı.
+- **Kendiliğinden başlayanlar**, açık portlar, hosts dosyası, `ld.so.preload`, SSH anahtarlarının sayısı, güvenlik duvarı, SELinux ve hatalı servisler.
+- **Son bir haftanın raporları**: kime ne kadar veri gitti, günün saatlerine göre hız, ağ ve VPN değişiklikleri, önceki incelemelerin bulguları.
+- Son bir günün **tarayıcı kaydı**, aldıysan. Bir tarayıcı bağlantısı şüpheli görünürse yapay zekâ senden kayıt isteyebilir.
+- VPN, DNS, hat kalitesi, sistem yükü, bellek ve disk.
+
+**Ne alırsın**: her sorun için önem derecesi, yapay zekânın ne kadar emin olduğu, ayrıntılı neden, neye dayandığı, MITRE ATT&CK tekniği, nasıl emin olacağın ve ne yapman gerektiği. Ayrıca kayıtlarda neler olduğunun özeti ve tüm bağlantılar için tek tek karar. Simgenin yanında son sonuç yazar: `✓` ya da örneğin `8/10`. Önem derecesi 5'ten itibaren bildirim gelir, aynı sorun için en çok günde bir.
+
+**Düzeltmesine izin vermek.** Raporun altında yapay zekâ düzeltmeler önerebilir ve her birinin nedenini yazar: bir adresi bloklamak veya blokunu kaldırmak, güvenlik duvarını açmak, Wi-Fi güç tasarrufunu kapatmak, SysNet uyarılarını açmak, tarayıcı kaydı almak, bir programı bloklamak ya da kill switch'i açmak. **Sen işaretleyip Seçilenleri uygula'ya basmadan hiçbir şey yapılmaz.** Linux ardından şifreni bir kez sorar. Her blokun nedeni Blokla penceresinde görünür; oradan değiştirebilir veya kaldırabilirsin. SysNet yalnızca bu tür düzeltmeleri, yalnızca verilerinde gerçekten geçen adresler için kabul eder; kullandığın VPN ve DNS sunucusunu asla bloklatmaz. Sen yokken bildirim, önerilerin beklediğini söyler.
+
+Geri almak için: blokları Blokla penceresinden kaldır, `/etc/NetworkManager/conf.d/wifi-powersave-off.conf` dosyasını sil ya da güvenlik duvarını `sudo systemctl disable --now firewalld` ile kapat (Ubuntu: `sudo ufw disable`). Güvenlik duvarı, başka cihazların bağlandığı programları engelleyebilir.
+
+- **Bilgisayarından ne çıkar**: tam olarak bu veriler, yani son bir haftada hangi site ve uygulamaları kullandığın da. Kendi IP'n, Wi-Fi adı, kullanıcı adı, dosyalar, sayfa içerikleri ve program parametreleri gitmez.
+- **Ücreti**: hazır seçili küçük modellerle genelde bir sent civarında veya altında. Büyük modeller daha ayrıntılı inceler ve çok daha pahalıdır. Harcanan token sayısı her raporun altında yazar.
+- **Ne yapamaz**: paketlerin içeriğini görmez, iki yönde de yanılabilir. SysNet onun yazdığı komutları asla çalıştırmaz. Bir komutu kullanmadan önce kontrol et.
 
 ## İdeal sistem nasıl olmalı
 
@@ -98,27 +238,27 @@ Bunlar resmi standart değil, pratik ölçülerdir.
 
 **İdeal kurulum**
 
-- **VPN açık, ışık yeşil, DNS testi "sızıntı yok".** VPN uygulamanda kill switch'i aç. IPWave düşüşü haber verir ama trafiği engelleyemez.
-- **VPN açılışta başlasın**, IPWave de.
+- **VPN açık, ışık yeşil, DNS testi "sızıntı yok", kill switch açık.** VPN uygulamanın kendi kill switch'i de olur; ikisi birlikte de çalışır.
+- **VPN açılışta başlasın**, SysNet de.
 - **VPN açıkken VPN'in kendi DNS'ini kullan.** VPN'siz kullanımda güvendiğin bir DNS sağlayıcısı seç.
 - **Önemli bilgisayarı kabloyla bağla** ya da router'a yakın, 5 GHz / 6 GHz Wi-Fi kullan.
 - **Router'ı güncel tut.** WPA3 veya WPA2 ve değiştirilmiş yönetici şifresi olsun. Yük altında ping çok artıyorsa router'da SQM veya QoS'u aç.
 
 **Nelere dikkat edilmeli**
 
-- **Tarayıcının "güvenli DNS"i.** Sistemin DNS'ini atlayabilir. IPWave bunu görmez, tarayıcı ayarlarından kontrol et.
+- **Tarayıcının "güvenli DNS"i.** Sistemin DNS'ini atlayabilir. DNS testi bunu görmez, ama tarayıcı kaydı gösterir.
 - **Halka açık Wi-Fi.** Her şeyden önce VPN'i aç. Beklemediğin bir ülke veya sağlayıcı görürsen dur.
 - **Adil bir hız testi.** İndirmeleri durdur, kablo kullan, günün farklı saatlerinde ölç, VPN açık ve kapalıyken karşılaştır. Tek sonuç az şey söyler.
-- **Veri kotası.** 100 Mbps hatta bir test yaklaşık 100 MB indirir, yükleme buna eklenir. Bir test 750 MB'ı pek geçmez. Mobil veride yapma.
+- **Veri kotası.** 100 Mbps hatta bir test yaklaşık 100 MB indirir, yükleme buna eklenir. Bir test 750 MB'ı pek geçmez. 100 Mbps hatta üç saatte bir yapılan otomatik test günde yaklaşık 1 GB'ı bulabilir; kotan varsa daha uzun aralık seç.
 - **Ekran görüntüleri.** "IP'yi gizle"yi kullan. Konum, sağlayıcı ve Wi-Fi adı görünmeye devam eder.
 
 ## Yenilenme sıklığı
 
-Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 1,5 sn · en çok trafik yapan uygulama 4 sn (ayrıntılar açıkken) · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi günde bir ve sen başlatınca.
+Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 1,5 sn · uygulamalar ve bağlantılar görünürken 3 sn, değilken risk kontrolü ve trafik raporu için 10 sn · kara listeler günde bir · DNS 15 sn · genel IP 60 sn · DNS testi IP değişince ve 10 dakikada bir · konum yalnızca yeni adreste · hız testi 3 saatte bir ve sen başlatınca.
 
 ## Gizlilik
 
-Hesap ve telemetri yok. Geçmiş ve toplamlar bilgisayarında kalır: `~/.local/share/ipwave-data` (Windows: `%LOCALAPPDATA%\ipwave-data`). Geçmiş penceresinden silebilir veya "Geçmişi kaydet"i kapatabilirsin.
+Hesap ve telemetri yok. Canlı bağlantı listesi bir gün bellekte durur. Trafik raporu için gün, uygulama ve adres başına miktarlar (90 gün, yalnızca sen okuyabilirsin), son bir günde uyarılan adresler ve kullanıyorsan yapay zekâ raporları kaydedilir. Geçmiş, toplamlar ve sıcaklıklar (13 ay) bilgisayarında kalır: `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Geçmiş ve trafik pencerelerinden silebilir veya "Geçmişi kaydet"i kapatabilirsin. Blok listesi `/var/lib/sysnet` içindedir ve bilgisayarın tüm kullanıcıları okuyabilir. İnternete çıkmış programların ve ev ağındaki cihazların listesi de yalnızca sende kalır. Yapay zekâya ev ağındaki cihazlar gitmez.
 
 Şu servisler, her web sitesi gibi, IP'ni görür:
 
@@ -128,20 +268,27 @@ Hesap ve telemetri yok. Geçmiş ve toplamlar bilgisayarında kalır: `~/.local/
 | `ipwho.is` (yedek `ipinfo.io`) | bu adresin ve DNS çözümleyicinin konumu ve sağlayıcısı |
 | `whoami.ds.akahelp.net` | çözümleyicinin adresini döndüren DNS sorgusu |
 | `1.1.1.1` | ping |
-| `speed.cloudflare.com` | hız testi, günde bir (kapatılabilir) ve sen başlatınca |
+| kendi DNS sunucun | bağlantı listesindeki ve trafik raporundaki adreslerin adları |
+| kendi DNS sunucun | ayrıca: herkes için aynı olan sabit bir popüler site listesi (3 saatte bir) ve adı olmayan adreslerin ağ sahibi (`asn.cymru.com`) |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | kara listeler, günde bir (kapatılabilir) |
+| `api.anthropic.com` veya `api.openai.com` | yapay zekâ incelemesi, yalnızca sen bağlarsan |
+| `speed.cloudflare.com` | hız testi, üç saatte bir (değiştirilebilir veya kapatılabilir) ve sen başlatınca |
 
 ## Sınırlar
 
 - Konum tahmindir, şehir yanlış çıkabilir.
 - VPN, ağ bağdaştırıcısından tanınır. Router'da çalışan VPN veya kendi bağdaştırıcısı olmayan IPsec görülmez.
-- Root olmadan QUIC ve diğer UDP trafiği bir uygulamaya bağlanamaz. Trafiğin çoğu buysa panel bunu yazar.
-- Veri toplamı yalnızca IPWave çalışırken sayılır.
+- Tam görünüm kapalıyken QUIC ve diğer UDP trafiği bir uygulamaya bağlanamaz. Trafiğin çoğu buysa panel bunu yazar.
+- Tam görünüm, kill switch ve program bloklama nftables ve systemd ister; program bloklama ayrıca cgroup v2 (Fedora, Ubuntu 22.04+, Debian 11+).
+- Windows bağlantı başına hızı yalnızca yöneticilere gösterir, bu yüzden orada listede hız yoktur.
+- Bloklama nftables ve systemd olan Linux'ta çalışır (Fedora, Ubuntu, Debian), Windows'ta yoktur.
+- Veri toplamı yalnızca SysNet çalışırken sayılır.
 - Windows 11, konum erişimi kapalıysa Wi-Fi adını gizleyebilir.
-- Hız testi en yakın Cloudflare sunucusuna giden yolu ölçer. Başka testler başka sunucu kullanır ve farklı sonuç verir. IPWave'in Cloudflare ile bağlantısı yoktur.
+- Hız testi en yakın Cloudflare sunucusuna giden yolu ölçer. Başka testler başka sunucu kullanır ve farklı sonuç verir. SysNet'in Cloudflare ile bağlantısı yoktur.
 - IPv6 yalnızca genel IPv4 yoksa gösterilir.
 
 ## Geliştiriciler için
 
-`pip install . pytest && pytest` · `ipwave --speed-test` testi terminalde yapar · metinler `ipwave/i18n.py` içinde · `assets/screenshot.py` görselleri yeniden çizer. Görsellerdeki veriler örnektir.
+`pip install . pytest && pytest` · `sysnet --speed-test` testi terminalde yapar · metinler `sysnet/i18n.py` içinde · `assets/screenshot.py` görselleri yeniden çizer · `assets/update_geo.py` ülke tablosunu yeniler. Görsellerdeki veriler örnektir.
 
-Claude ile vibe-coding yapılarak yazıldı. Bayraklar: [flag-icons](https://github.com/lipis/flag-icons) (MIT). IPWave MIT lisanslıdır.
+Claude ile vibe-coding yapılarak yazıldı. Bayraklar: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Ülkeler: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Haziran 2026 verisi. SysNet MIT lisanslıdır.
