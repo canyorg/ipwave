@@ -223,6 +223,7 @@ class FlowLog:
             self.live, self._busy, self._new = {}, {}, []
             self._owed, self._last = {}, None
             try:
+                self.path.with_suffix(".broken").unlink(missing_ok=True)
                 self.path.unlink(missing_ok=True)
             except OSError:                            # Windows, while somebody reads it
                 try:
