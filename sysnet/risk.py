@@ -36,6 +36,7 @@ USUAL = PLAIN | {22, 53, 123, 443, 465, 587, 853, 993, 995, 5222, 5223, 5228, 84
 def download(host: str, path: str) -> str:
     conn = http.client.HTTPSConnection(host, timeout=20, context=ssl.create_default_context())
     try:
+        net.connect(conn)
         conn.request("GET", path, headers=net.UA)
         res = conn.getresponse()
         body = res.read(MAX_SIZE + 1)

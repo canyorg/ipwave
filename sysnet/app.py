@@ -35,13 +35,13 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import advice, ai, block, conns, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
+from . import advice, ai, block, conns, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
 from .i18n import LANGUAGES, T
 
 HERE = Path(__file__).resolve().parent
 W, H, PAD = 312, 168, 12
 IP_WIDTH = 120
-APP_ROW = 6             # line of the busiest program
+APP_ROW, LAN_ROW = 6, 10      # lines of the busiest program and of the home network
 MORE = 128             # extra height when the details are open
 SAMPLE_MS = 500        # traffic reading
 FRAME_MS = 50          # wave animation
@@ -104,7 +104,9 @@ QCheckBox::indicator:checked, QTableWidget::indicator:checked { background: #38b
 QTextBrowser { background: #10141c; color: #c9d3e0; border: 1px solid #2b3446; padding: 6px; }
 QScrollBar:vertical { background: #10141c; width: 10px; }
 QScrollBar::handle:vertical { background: #33415f; border-radius: 4px; min-height: 24px; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
+QScrollBar:horizontal { background: #10141c; height: 10px; }
+QScrollBar::handle:horizontal { background: #33415f; border-radius: 4px; min-width: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QPushButton { background: #27324a; color: #eef2f7; border: none; border-radius: 5px; padding: 6px 14px; }
 QPushButton:hover { background: #33415f; }
 QPushButton:disabled { color: #5d6878; }
@@ -504,6 +506,7 @@ class Panel(QWidget):
         self.names = conns.Names()
         self.countries, self.journal = geo.Countries(), forensics.Journal()
         self.traffic_log, self._traffic_window = traffic.TrafficLog(folder), None
+        self.flow_log = flowlog.FlowLog(folder, own=net.is_own)
         self._flows_window, self._block_window = None, None
         self.block_busy = False
         self.block_done.connect(self.blocks_changed)
@@ -708,6 +711,7 @@ class Panel(QWidget):
         self.journal.add(flows)
         if self.keep:
             self.traffic_log.add(flows)
+            self.flow_log.add(flows)
         self.watch_programs(flows)
         if self._flows_window and self._flows_window.isVisible():
             self._flows_window.fill()
@@ -1058,6 +1062,23 @@ class Panel(QWidget):
         nic, ip = probe.lan_adapter(net.local_ip(), self.vpn)
         return (nic, ip) if nic and ip else None
 
+    def lan_area(self) -> str:
+        place = self.lan_place()
+        return str(lan.network(*place) or "") if place else ""
+
+    def show_lan(self):
+        """The LAN row: who is in the home network? Looks at once where the user has said that it is his."""
+        self.show_safety(2)
+        place = self.lan_place() if not self.lan_busy else None
+        if not place or (self.devices_now and time.monotonic() - self.lan_at < 60):
+            return
+        router = lan.neighbours(place[0]).get(lan.gateway(place[0]), "")
+        if router and self.devices.watched(router):
+            self.look_at_lan(place, router)
+            self._safety_window.fill_devices()
+        elif not self.devices.decided(router):
+            self.scan_lan(self._safety_window)
+
     def scan_lan(self, parent=None):
         """By hand: asks whether this is really the user's own network."""
         place = self.lan_place()
@@ -1167,15 +1188,22 @@ class Panel(QWidget):
 
     def name_traffic(self):
         """Finds out the sites while their addresses are fresh."""
-        if not self.keep or not conns.LINUX:
+        if not self.keep:
             return
-        nameless = self.traffic_log.nameless()
-        if nameless:
+        self.flow_log.save()
+        nameless = self.traffic_log.nameless()[:60]
+        past = self.flow_log.nameless()
+        if nameless or past:
             self.names.sites.refresh()
-        for ip in nameless[:60]:
+        names = {}
+        for ip in {*nameless, *past}:
             site = self.names.site(ip)
             if site and (site not in conns.HOSTS or self.names.sites.ready):
-                self.traffic_log.name(ip, self.names.domains(ip)[0] if self.names.domains(ip) else site)
+                names[ip] = self.names.domains(ip)[0] if self.names.domains(ip) else site
+        for ip in nameless:
+            if ip in names:
+                self.traffic_log.name(ip, names[ip])
+        self.flow_log.name({ip: names[ip] for ip in past if ip in names})
         self.traffic_log.save()
 
     def rate(self, flow) -> tuple[int | None, list[tuple]]:
@@ -1488,7 +1516,7 @@ class Panel(QWidget):
 
     def open_from_alert(self, what: str):
         {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1),
-         "lan": lambda: self.show_safety(2), "system": self.show_system}[what]()
+         "lan": self.show_lan, "system": self.show_system}[what]()
 
     def watch_flows(self):
         """Connections are only read while they can be seen."""
@@ -1878,7 +1906,7 @@ class Panel(QWidget):
                 p.drawPixmap(box, flag, QRectF(flag.rect()))
                 p.restore()
                 left, room = left + 24, room - 24
-            if self.open and i == APP_ROW:            # a button: shows this program
+            if self.open and i in (APP_ROW, LAN_ROW):  # buttons: this program, the home network
                 font_small = ui_font(10, True)
                 text = QFontMetrics(font_small).elidedText(text + "  ›", Qt.TextElideMode.ElideMiddle, room - 14)
                 self._pill(p, QRect(left - 1, y + 1, QFontMetrics(font_small).horizontalAdvance(text) + 14, 15), DOWN, text)
@@ -1984,6 +2012,9 @@ class Panel(QWidget):
     def system_rect(self) -> QRect:
         return QRect(PAD, 212, W - 2 * PAD, 16) if self.open else QRect()
 
+    def lan_rect(self) -> QRect:
+        return QRect(PAD, 196, W - 2 * PAD, 16) if self.open else QRect()
+
     def _wave(self, p, data, color, direction):
         """Incoming grows up from the middle line, outgoing grows down."""
         box = QRectF(self.wave_rect())
@@ -2020,7 +2051,7 @@ class Panel(QWidget):
 
     def mouseMoveEvent(self, e):
         pos = e.position().toPoint()
-        over = self.menu_rect().contains(pos) or self.app_rect().contains(pos) or self.system_rect().contains(pos) or self.new_rect().contains(pos) or self.ai_rect().contains(pos) or self.flows_rect().contains(pos) or self.speed_rect().contains(pos) or self.arrow_rect().contains(pos) or (self.ip_rect().contains(pos) and self.addr)
+        over = self.menu_rect().contains(pos) or self.lan_rect().contains(pos) or self.app_rect().contains(pos) or self.system_rect().contains(pos) or self.new_rect().contains(pos) or self.ai_rect().contains(pos) or self.flows_rect().contains(pos) or self.speed_rect().contains(pos) or self.arrow_rect().contains(pos) or (self.ip_rect().contains(pos) and self.addr)
         self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
         if self._press is not None and (pos - self._press).manhattanLength() > 4:
             start, self._press = self._press, None
@@ -2043,6 +2074,8 @@ class Panel(QWidget):
             self.open_menu(self.mapToGlobal(self.menu_rect().bottomLeft() + QPoint(0, 4)))
         elif self._press is not None and self.app_rect().contains(self._press):
             self.show_app()
+        elif self._press is not None and self.lan_rect().contains(self._press):
+            self.show_lan()
         elif self._press is not None and self.system_rect().contains(self._press):
             self.show_system()
         elif self._press is not None and self.flows_rect().contains(self._press):
@@ -2087,6 +2120,7 @@ class Panel(QWidget):
         points = health.score(self.health) if self.health else None
         add(T["safety"] + ("…" if points is None else f" ({points}/100)…"), lambda: self.show_safety())
         add(T["sys_menu"], lambda: self.show_system())
+        add(T["lan_open"], self.show_lan)
         m.addSeparator()
         add(T["copy"], lambda: self.copy(self.addr), enabled=bool(self.addr))
         add(T["ip_get"], self.get_new_ip, enabled=not self.newip_busy)
@@ -2364,7 +2398,7 @@ class FlowsWindow(QDialog):
         super().__init__()
         self.panel = panel
         self.setWindowTitle("SysNet Monitoring — " + T["flows"].rstrip("…"))
-        self.resize(1000, 460)
+        self.resize(1060, 560)
         self.head = QLabel()
         self.table = HistoryWindow._table(T["flow_cols"], stretch=1)
         self.note = QLabel(T["flow_note"] if conns.LINUX else T["flow_note_win"])
@@ -2392,11 +2426,26 @@ class FlowsWindow(QDialog):
             row.addWidget(blocks)
             self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.table.customContextMenuRequested.connect(self.open_menu)
-        row.addWidget(close)
-        box = QVBoxLayout(self)
+        page = QWidget()
+        box = QVBoxLayout(page)
         box.addWidget(self.head)
         box.addWidget(self.table)
         box.addLayout(row)
+        from .pastview import PastView
+        names = T["flow_tabs"].split("|")
+        self.tabs, self.past = QTabWidget(), PastView(panel, self)
+        self.tabs.addTab(page, names[0])
+        for name, part in zip(names[1:], self.past.pages):
+            self.tabs.addTab(part, name)
+        self.tabs.currentChanged.connect(lambda i: self.past.show_page(i - 1))
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.past.bar, 1)
+        bottom.addStretch()
+        bottom.addWidget(close)
+        outer = QVBoxLayout(self)
+        outer.addWidget(self.tabs)
+        outer.addLayout(bottom)
+        self.past.show_page(-1)
         self.name_view()
         self.fill()
 
@@ -2408,6 +2457,7 @@ class FlowsWindow(QDialog):
 
     def closeEvent(self, e):
         super().closeEvent(e)
+        self.past.stop()
         QTimer.singleShot(0, self.panel.watch_flows)      # after the window is hidden
 
     def open_menu(self, pos):
@@ -3253,6 +3303,7 @@ def main() -> int:
     app.aboutToQuit.connect(tester.stop)
     app.aboutToQuit.connect(panel.usage.save)
     app.aboutToQuit.connect(panel.traffic_log.save)
+    app.aboutToQuit.connect(lambda: panel.flow_log.save() if panel.keep else None)
     app.aboutToQuit.connect(panel.heat_log.save)
     app.aboutToQuit.connect(lambda: panel.battery_test.save_if(panel.keep))
     app.aboutToQuit.connect(lambda: panel.programs.save_if(panel.keep))
@@ -3268,7 +3319,8 @@ def main() -> int:
         def finish():
             panel.countries.load()
             country = panel.countries.code("8.8.8.8")
-            print(panel.details() + f"\nCountry table: {country or 'missing'}")
+            panel.flow_log.save()
+            print(panel.details() + f"\nCountry table: {country or 'missing'}\nHistory: {panel.flow_log.count()[0]} connections")
             app.exit(0 if country and not flag_picture(country).isNull() else 1)
         QTimer.singleShot(8000, finish)
     code = app.exec()

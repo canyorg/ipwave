@@ -35,7 +35,7 @@ def test_every_language_draws_and_is_remembered(tmp_path):
         w.set_language(code)
         w.grab()
         menu = w.build_menu(QMenu())
-        assert menu.actions()[0].text() == T["ai"] and menu.actions()[4].text() == T["copy"]
+        assert menu.actions()[0].text() == T["ai"] and menu.actions()[5].text() == T["copy"]
         w.show_history()
         w._history_window.grab()
         assert make(tmp_path).cfg.value("language") == code
@@ -826,13 +826,13 @@ def test_security_window_in_every_language(tmp_path, monkeypatch):
         s = w._safety_window
         s.grab()
         assert "50" in s.number.text() and s.table.rowCount() == 4 and not s.fix.isHidden()
-        assert s.lan_table.item(1, 5).text() == T["lan_new"] and s.watch.isChecked()
+        assert s.lan_table.item(1, 6).text() == T["lan_new"] and s.watch.isChecked()
         assert s.programs.item(0, 0).text() == "curl"
         menu = w.build_menu(QMenu())
         assert "(50/100)" in menu.actions()[1].text()
     s.lan_table.selectRow(1)
     s.do_trust()
-    assert s.lan_table.item(1, 5).text() == T["lan_known"]
+    assert s.lan_table.item(1, 6).text() == T["lan_known"]
     s.program_flow(0)
     T.set("en")
 
@@ -1084,3 +1084,95 @@ def test_takes_over_what_ipwave_left(tmp_path, monkeypatch):
     (tmp_path / "data/ipwave-data").mkdir()                       # never over something new
     A.adopt_old_data(tmp_path / "data/sysnet-data")
     assert (tmp_path / "data/sysnet-data/history.json").exists()
+
+
+def test_history_top_beacons_and_json(tmp_path, monkeypatch):
+    from sysnet.flowlog import Entry
+    w = make(tmp_path)
+    now = time.time()
+    log = w.flow_log
+    log._new = [Entry(now - 60 * i, now - 60 * i, True, "evil", "TCP", "203.0.114.9", 4444, exe="/tmp/evil", brief=True) for i in range(1, 40)]
+    log._new += [Entry(now - 700, now - 100, False, "brave", "TCP", "142.250.1.1", 443, exe="/usr/bin/brave", down=5000, up=70),
+                 Entry(now - 9e5, now - 9e5, True, "old", "TCP", "9.9.9.9", 443, down=1, up=1)]
+    log.save()
+    log.name({"142.250.1.1": "google.com"})
+    w.programs.data["seen"]["/tmp/evil"] = {"name": "evil", "exe": "/tmp/evil", "package": "", "first": now, "last": now}
+    for code in LANGUAGES:
+        T.set(code)
+        w.show_flows()
+        f = w._flows_window
+        assert f.tabs.count() == 4 and f.past.bar.isHidden()
+        f.tabs.setCurrentIndex(1)
+        assert not f.past.bar.isHidden() and f.past.table.rowCount() == 40
+        f.past.period.setCurrentIndex(4)
+        assert f.past.table.rowCount() == 41 and any(f.past.table.item(y, 0).text().startswith("< ") for y in range(41))
+        f.tabs.setCurrentIndex(2)
+        assert f.past.sites.item(0, 0).text() == "203.0.114.9" and f.past.sites.item(0, 1).text() == "39"
+        assert f.past.ips.item(1, 0).text() in ("142.250.1.1", "9.9.9.9")
+        f.tabs.setCurrentIndex(3)
+        assert f.past.beacons.rowCount() == 1 and T["b_bad"] in f.past.beacons.item(0, 0).text()
+        assert T["b_loose"] in f.past.why.text() and "60" in f.past.why.text()
+        f.grab()
+        f.past.show_history_of("google.com")
+        assert f.tabs.currentIndex() == 1 and f.past.table.rowCount() == 1
+        f.close()
+    T.set("en")
+    w.show_flows()
+    past = w._flows_window.past
+    w._flows_window.tabs.setCurrentIndex(1)
+    path = tmp_path / "out.json"
+    monkeypatch.setattr(A.QMessageBox, "exec", lambda self: None)
+    import sysnet.pastview as P
+    monkeypatch.setattr(P.QFileDialog, "getSaveFileName", lambda *a: (str(path), ""))
+    past.save()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert len(data["connections"]) == 40 and data["top_sites"][0]["site"] == "google.com" and data["top_ips"][0]["ip"] == "203.0.114.9"
+    assert data["regular_contacts"][0]["assessment"] == "suspicious" and data["regular_contacts"][0]["interval_seconds"] == 60
+    monkeypatch.setattr(P.QMessageBox, "question", lambda *a: P.QMessageBox.StandardButton.Yes)
+    past.clear()
+    assert past.table.rowCount() == 0 and past.head.text() == T["past_empty"]
+    w._flows_window.close()
+
+
+def test_history_is_only_kept_if_wanted(tmp_path):
+    w = make(tmp_path)
+    flow = A.conns.Flow("a", "TCP", "1.1.1.1", 443)
+    snap = A.conns.Snapshot(flows=[flow], links=[A.conns.Link("1.0.0.1:5 1.1.1.1:443", flow, 1, 1)], rated=True, seconds=2)
+    w.toggle_keep(False)
+    w.set_app(snap)
+    w.name_traffic()
+    assert not w.flow_log.path.exists()
+    w.toggle_keep(True)
+    w.set_app(snap)
+    w.name_traffic()
+    assert w.flow_log.count()[0] == 1
+
+
+def test_a_click_on_lan_shows_the_devices(tmp_path, monkeypatch):
+    from sysnet import lan
+    w = make(tmp_path)
+    looked, asked = [], []
+    monkeypatch.setattr(w, "lan_place", lambda: ("wlan0", "192.168.0.5"))
+    monkeypatch.setattr(w, "look_at_lan", lambda place, router="": looked.append(router))
+    monkeypatch.setattr(w, "scan_lan", lambda parent=None: asked.append(1))
+    monkeypatch.setattr(w, "check_health", lambda: None)
+    monkeypatch.setattr(A.lan, "gateway", lambda nic="": "192.168.0.1")
+    monkeypatch.setattr(A.lan, "neighbours", lambda nic: {"192.168.0.1": "aa:00:00:00:00:01"})
+    w.toggle_details(True)
+    w.set_nic("wlan0", False, "192.168.0.5")
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+        spot = QPointF(w.lan_rect().center())
+        qt.sendEvent(w, QMouseEvent(kind, spot, spot, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert asked == [1] and not looked                       # a network that nobody has claimed yet
+    w.devices.decide("aa:00:00:00:00:01", False)
+    w.show_lan()
+    assert asked == [1] and not looked                       # not his network: the button is there, but nothing starts by itself
+    w.devices.decide("aa:00:00:00:00:01", True)
+    w.show_lan()
+    assert looked == ["aa:00:00:00:00:01"]
+    w.set_devices([lan.Device("aa:00:00:00:00:01", "192.168.0.1", kind="router", system="FRITZ!OS", certain=True, signs=["TTL 64"]),
+                   lan.Device("d2:00:00:00:00:02", "192.168.0.7", private=True, system="os_phone")])
+    t = w._safety_window.lan_table
+    assert t.item(0, 2).text() == "FRITZ!OS" and "TTL 64" in t.item(0, 2).toolTip()
+    assert t.item(1, 1).text() == "192.168.0.7" and t.item(1, 2).text() == T["os_likely"].format(os=T["os_phone"])
+    w._safety_window.close()

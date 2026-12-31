@@ -63,7 +63,7 @@ Güncelleme: `git pull && bash install.sh`. IPWave'den geçiyorsan ayarların, g
 | App | En çok trafik yapan uygulama. Tıklayınca proseslerini gösterir. (Windows'ta en çok bağlantısı olan) |
 | ↓ ve ↑ | En çok indirdiğin ve en çok yüklediğin sunucu: site, IP adresi ve port |
 | Veri | Bugün ve bu ay kullanılan veri |
-| LAN | Ev ağındaki adresin ve Wi-Fi adı |
+| LAN | Ev ağındaki adresin ve Wi-Fi adı. Tıklayınca ağındaki cihazları gösterir. |
 | Sistem | İşlemci, sıcaklık, bellek ve batarya. Tıklayınca Sistem penceresi açılır. Bataryada `+` şarj oluyor, `=` prizde demektir. |
 | ↓ ms ↑ | Anlık trafik; ortada ping ve paket kaybı |
 
@@ -83,6 +83,21 @@ Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
 - **"(sistem)"** sistem servisidir, örneğin `nordvpnd (sistem)` NordVPN'in kendisidir. **"Çekirdek ya da yeni kapandı"** yazan satırın programı artık yoktur.
 - **Altta soluk yazılanlar** VPN'in yanından gider: tünelin kendisi ve ev ağın. Sarı **"VPN DIŞINDAN"** yazan bir satır VPN'i kullanmıyor demektir, ona bak.
 - **"IP'yi gizle"** ↓ ve ↑ satırlarını da gizler, çünkü hangi siteleri kullandığını gösterirler.
+
+### Geçmiş, en çok bağlanılan siteler ve beaconing
+
+![Bağlantı geçmişi](assets/past.tr.png)
+
+Bağlantılar penceresinde dört sekme var. **Şu an** canlı listedir. Diğerleri son 1 saate, 24 saate, 7 güne, 30 güne veya tümüne bakar; site, IP, uygulama veya port arayabilirsin.
+
+- **Geçmiş** her bağlantıyı gösterir: tarih ve saat, ne kadar sürdüğü, hangi program, nereye ve ne kadar veri. Çift tıklayınca program açılır, sağ tıklayınca bloklarsın.
+- **En çok bağlanılanlar** bağlantıları siteye ve IP adresine göre sayar. Satıra çift tıklayınca geçmişte hepsini görürsün.
+- **Düzenli (beaconing)** bir adresi sabit aralıklarla arayan programları bulur; zararlı yazılımlar sunucusuna böyle komut sorar. Her biri için aralığı, ne kadar düzenli olduğunu, son 60 bağlantının resmini ve lehine ya da aleyhine olanları gösterir: kara liste, paketsiz program, bilinmeyen site, alışılmadık port.
+- **JSON indir** seçtiğin dönemi bağlantılar, sıralamalar ve düzenli bağlantılarla kaydeder; örneğin bir SIEM veya kendi betiğin için.
+
+![Düzenli bağlantılar](assets/beacons.tr.png)
+
+**Ne kadar güvenmeli?** E-posta, sohbet, bildirim ve güncellemeler de düzenlidir, yani düzen tek başına bir şey kanıtlamaz; "büyük ihtimalle normal" de garanti değildir. En az 11 bağlantı gerekir ve 25 saniyeden kısa aralıklar sürekli trafikten ayırt edilemez. Simülasyonlarda, aralığı %20'ye kadar oynayanlar neredeyse her seferinde bulundu, rastgele trafik ise en fazla 100'de 2 kez düzenli sanıldı. Aralık yarı yarıya oynuyorsa 30 veya daha fazla bağlantı gerekir. İki bakış arasındaki 10 saniyeden kısa bağlantılar süresiz görünür; **tam görünüm** başka kimsenin göremediklerini de sayar, ama program adını her zaman bilemez.
 
 ### Tam görünüm (root yetkisi)
 
@@ -157,7 +172,11 @@ Sağ tık → **Güvenlik**.
 - **Kill switch** (Linux). Menüden, VPN'e bağlıyken aç. VPN düşerse programlar internete çıkamaz, VPN gelince devam ederler. Yeniden başlatınca da geçerlidir. VPN noktasının çevresindeki halka açık olduğunu gösterir. Ev ağın çalışır; VPN'in yeniden bağlanabilmesi için sistem servisleri de çıkabilir. Sanal makineler ve konteynerler kapsam dışıdır. **Otel veya kafe Wi-Fi'ında giriş yapmadan önce kapat.**
 - **Yeni programlar.** SysNet bir gün boyunca programlarını öğrenir, sonra ilk kez internete çıkan her programı haber verir. **Programlar** sekmesinde hepsi, kurulduğu paket ve verisiyle durur. "Paket yok" kendi indirdiğin bir şey olabilir; tanımıyorsan incele.
 - **Bir programı bloklama** (Linux). Programa ya da bağlantısına sağ tık → **programını blokla**. Hangi adresi denerse denesin çıkamaz, açık bağlantıları hemen kopar, başlattığı programlar da bloklanır. Dosyasını kopyalayıp başka adla çalıştıran bir program bunu aşabilir.
-- **Ev ağı.** **Cihazları ara**, ağındaki cihazları üreticisi ve adıyla gösterir; 15 dakikada bir bakıp yeni cihazı bildirir. Bu özellik açık gelir, ama SysNet yeni bir ağda önce "bu senin ağın mı?" diye bir kez sorar; hayır dediğin ağı hiç taramaz. **Yalnızca kendi ağında kullan**, yurtta veya iş yerinde değil. NordVPN ev ağını engelliyorsa: `nordvpn set lan-discovery on`.
+- **Ev ağım.** **Cihazları ara**, ağındaki cihazları yerel IP'si, işletim sistemi, üreticisi ve adıyla gösterir; paneldeki **LAN** satırına tıklamak da aynısını yapar. 15 dakikada bir bakıp yeni cihazı bildirir. Bu özellik açık gelir, ama SysNet yeni bir ağda önce "bu senin ağın mı?" diye bir kez sorar; hayır dediğin ağı hiç taramaz. **Yalnızca kendi ağında kullan**, yurtta veya iş yerinde değil. NordVPN ev ağını engelliyorsa: `nordvpn set lan-discovery on`.
+
+  İşletim sistemi dikkatli bir tahmindir: SysNet cihaza ping atar, Windows adını (NetBIOS), Bonjour ve UPnP bilgisini sorar. Port taramaz, hiçbir yere giriş yapmaz. Neye göre anlaşıldığını görmek için sistemin üstüne gel. Telefonlar çoğu zaman her şeyi gizler, bu yüzden tahminlerin yanında "(tahmin)" yazar.
+
+  ![Ev ağındaki cihazlar](assets/network.tr.png)
 
 ## Trafik raporu: kime ne kadar gitti
 
@@ -258,7 +277,7 @@ Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 1,5 sn · uygulamalar ve ba�
 
 ## Gizlilik
 
-Hesap ve telemetri yok. Canlı bağlantı listesi bir gün bellekte durur. Trafik raporu için gün, uygulama ve adres başına miktarlar (90 gün, yalnızca sen okuyabilirsin), son bir günde uyarılan adresler ve kullanıyorsan yapay zekâ raporları kaydedilir. Geçmiş, toplamlar ve sıcaklıklar (13 ay) bilgisayarında kalır: `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Geçmiş ve trafik pencerelerinden silebilir veya "Geçmişi kaydet"i kapatabilirsin. Blok listesi `/var/lib/sysnet` içindedir ve bilgisayarın tüm kullanıcıları okuyabilir. İnternete çıkmış programların ve ev ağındaki cihazların listesi de yalnızca sende kalır. Yapay zekâya ev ağındaki cihazlar gitmez.
+Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (90 gün, yalnızca sen okuyabilirsin), trafik raporu için gün, uygulama ve adres başına miktarlar (90 gün, yalnızca sen okuyabilirsin), son bir günde uyarılan adresler ve kullanıyorsan yapay zekâ raporları kaydedilir. Geçmiş, toplamlar ve sıcaklıklar (13 ay) bilgisayarında kalır: `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Geçmiş ve trafik pencerelerinden silebilir veya "Geçmişi kaydet"i kapatabilirsin. Blok listesi `/var/lib/sysnet` içindedir ve bilgisayarın tüm kullanıcıları okuyabilir. İnternete çıkmış programların ve ev ağındaki cihazların listesi de yalnızca sende kalır. Yapay zekâya ev ağındaki cihazlar gitmez.
 
 Şu servisler, her web sitesi gibi, IP'ni görür:
 

@@ -63,7 +63,7 @@ Aktualisieren: `git pull && bash install.sh`. Kommst du von IPWave, ziehen Einst
 | App | Die App mit dem meisten Datenverkehr (Windows: mit den meisten Verbindungen). Ein Klick zeigt ihre Prozesse. |
 | ↓ und ↑ | Der Server, von dem du am meisten lädst, und der, zu dem du am meisten sendest: Website, IP-Adresse und Port |
 | Daten | Verbrauch heute und in diesem Monat |
-| LAN | Deine Adresse im Heimnetz und der WLAN-Name |
+| LAN | Deine Adresse im Heimnetz und der WLAN-Name. Ein Klick zeigt die Geräte in deinem Netz. |
 | Sys | Prozessor, Temperatur, Speicher und Akku. Ein Klick öffnet das Systemfenster. `+` heißt lädt, `=` am Netz. |
 | ↓ ms ↑ | Aktueller Datenverkehr, in der Mitte Ping und Paketverlust |
 
@@ -83,6 +83,21 @@ Klick auf die Zeile ↓ oder ↑ oder Rechtsklick → **Verbindungen**. Die List
 - **„(System)“** steht für einen Systemdienst; `nordvpnd (System)` ist zum Beispiel NordVPN selbst. **„Kernel oder gerade beendet“** heißt, dass es das Programm hinter der Zeile nicht mehr gibt.
 - **Die blassen Zeilen unten** laufen nicht durch das VPN: der Tunnel selbst und dein Heimnetz. Ein gelbes **„NICHT über das VPN“** heißt, dass diese Verbindung am VPN vorbeigeht; sieh sie dir an.
 - **„IP verbergen“** verbirgt auch die Zeilen ↓ und ↑, denn sie zeigen, welche Websites du nutzt.
+
+### Verlauf, häufigste Websites und Beaconing
+
+![Verlauf der Verbindungen](assets/past.de.png)
+
+Das Verbindungsfenster hat vier Reiter. **Jetzt** ist die aktuelle Liste. Die anderen blicken eine Stunde, 24 Stunden, 7 Tage, 30 Tage oder ganz zurück, und du kannst nach Website, IP, App oder Port suchen.
+
+- **Verlauf** zeigt jede Verbindung: Datum und Uhrzeit, Dauer, Programm, Ziel und Datenmenge. Doppelklick zeigt das Programm, Rechtsklick blockiert es.
+- **Am häufigsten** zählt die Verbindungen je Website und je IP-Adresse. Doppelklick auf eine Zeile zeigt sie im Verlauf.
+- **Regelmäßig (Beaconing)** findet Programme, die sich in festen Abständen bei einer Adresse melden, so wie Schadsoftware ihren Server nach Befehlen fragt. Du siehst Abstand, Gleichmaß, ein Bild der letzten 60 Kontakte und was dafür oder dagegen spricht: Sperrlisten, kein Paket, unbekannte Website, ungewöhnlicher Port.
+- **Als JSON speichern** sichert den gewählten Zeitraum mit Verbindungen, Ranglisten und regelmäßigen Kontakten, etwa für ein SIEM oder ein eigenes Skript.
+
+![Regelmäßige Kontakte](assets/beacons.de.png)
+
+**Wie verlässlich ist das?** Mail, Chat, Push und Updates sind auch regelmäßig, ein Rhythmus allein beweist also nichts, und „wohl normal“ ist keine Garantie. Es braucht mindestens 11 Kontakte, und Abstände unter 25 Sekunden sind nicht von Dauerverkehr zu unterscheiden. In Simulationen wurden Abstände, die um bis zu 20 % schwanken, fast immer gefunden, und zufälliger Verkehr galt höchstens in 2 von 100 Fällen als Rhythmus. Schwankt der Abstand um die Hälfte, braucht es 30 oder mehr Kontakte. Verbindungen, die kürzer sind als die 10 Sekunden zwischen zwei Blicken, stehen ohne Dauer da; die **vollständige Ansicht** zählt auch die, die sonst niemand sieht, kennt aber nicht immer das Programm.
 
 ### Vollständige Ansicht (Root-Rechte)
 
@@ -157,7 +172,11 @@ Rechtsklick → **Sicherheit**.
 - **Kill-Switch** (Linux). Schalte ihn im Menü ein, während das VPN verbunden ist. Fällt es aus, haben Programme kein Internet, bis es zurück ist. Das gilt auch nach einem Neustart. Ein Ring um den VPN-Punkt zeigt, dass er an ist. Das Heimnetz funktioniert weiter, und Systemdienste dürfen hinaus, damit sich das VPN neu verbinden kann. Virtuelle Maschinen und Container sind nicht erfasst. **Schalte ihn aus, bevor du dich in einem Hotel- oder Café-WLAN anmeldest.**
 - **Neue Programme.** SysNet lernt einen Tag lang deine Programme kennen und meldet dann jedes, das zum ersten Mal online geht. Unter **Programme** stehen alle mit Paket und Datenmenge. „Kein Paket“ kann etwas selbst Heruntergeladenes sein; kennst du es nicht, sieh genauer hin.
 - **Ein Programm sperren** (Linux). Rechtsklick auf das Programm oder seine Verbindung → **Programm sperren**. Es kommt über keine Adresse mehr ins Netz, offene Verbindungen werden sofort getrennt, und von ihm gestartete Programme sind mit gesperrt. Ein Programm, das seine Datei kopiert und unter anderem Namen startet, kann das umgehen.
-- **Heimnetz.** **Geräte suchen** zeigt die Geräte in deinem Netz mit Hersteller und Name; es sucht alle 15 Minuten und meldet neue. Das ist von Anfang an ein, aber in einem neuen Netz fragt SysNet erst einmal, ob es deins ist, und durchsucht keins, bei dem du nein gesagt hast. **Nutze das nur im eigenen Netz**, nicht im Wohnheim oder bei der Arbeit. Sperrt NordVPN das Heimnetz: `nordvpn set lan-discovery on`.
+- **Heimnetz.** **Geräte suchen** zeigt die Geräte in deinem Netz mit lokaler IP, Betriebssystem, Hersteller und Name; ein Klick auf die Zeile **LAN** tut dasselbe. SysNet sucht alle 15 Minuten und meldet neue. Das ist von Anfang an ein, aber in einem neuen Netz fragt SysNet erst einmal, ob es deins ist, und durchsucht keins, bei dem du nein gesagt hast. **Nutze das nur im eigenen Netz**, nicht im Wohnheim oder bei der Arbeit. Sperrt NordVPN das Heimnetz: `nordvpn set lan-discovery on`.
+
+  Das Betriebssystem ist eine vorsichtige Schätzung: SysNet pingt das Gerät an und fragt nach Windows-Namen (NetBIOS), Bonjour und UPnP. Es scannt keine Ports und meldet sich nirgends an. Zeig auf das System, um zu sehen, woran es erkannt wurde. Handys verbergen oft alles, deshalb steht bei Schätzungen „vermutlich“.
+
+  ![Geräte im Heimnetz](assets/network.de.png)
 
 ## Verkehrsbericht: Wer hat wie viel bekommen
 
@@ -258,7 +277,7 @@ Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 1,5 s · 
 
 ## Datenschutz
 
-Kein Konto, keine Telemetrie. Die aktuelle Verbindungsliste bleibt einen Tag im Arbeitsspeicher. Gespeichert werden die Mengen je Tag, App und Adresse für den Verkehrsbericht (90 Tage, nur für dich lesbar), die am letzten Tag gemeldeten Adressen und die KI-Berichte, falls du sie nutzt. Verlauf, Summen und Temperaturen (13 Monate) bleiben auf deinem Rechner in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Du kannst sie im Verlaufs- und im Verkehrsfenster löschen oder „Verlauf speichern“ ausschalten. Die Liste der Sperren liegt in `/var/lib/sysnet` und ist für alle Benutzer des Rechners lesbar. Auch die Listen der Programme, die online waren, und der Geräte im Heimnetz bleiben bei dir. Die KI erfährt nichts über Geräte im Heimnetz.
+Kein Konto, keine Telemetrie. Gespeichert werden der Verbindungsverlauf mit Zeit, Programm, Adresse und Menge (90 Tage, nur für dich lesbar), die Mengen je Tag, App und Adresse für den Verkehrsbericht (90 Tage, nur für dich lesbar), die am letzten Tag gemeldeten Adressen und die KI-Berichte, falls du sie nutzt. Verlauf, Summen und Temperaturen (13 Monate) bleiben auf deinem Rechner in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Du kannst sie im Verlaufs- und im Verkehrsfenster löschen oder „Verlauf speichern“ ausschalten. Die Liste der Sperren liegt in `/var/lib/sysnet` und ist für alle Benutzer des Rechners lesbar. Auch die Listen der Programme, die online waren, und der Geräte im Heimnetz bleiben bei dir. Die KI erfährt nichts über Geräte im Heimnetz.
 
 Diese Dienste sehen deine IP, wie jede Website:
 

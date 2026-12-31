@@ -26,6 +26,7 @@ from sysnet.health import Check
 from sysnet.lan import Device
 from sysnet.sysinfo import Battery, Disk, Look, Process
 from sysnet.syswindow import SystemWindow
+from sysnet.flowlog import Entry
 from sysnet.safetywindow import DetailsWindow, SafetyWindow
 
 SITES = {"203.0.113.10": ("Netflix", "ipv4-c012-fra.nflxvideo.net"), "203.0.113.21": ("GitHub", "lb-fra.github.com"),
@@ -227,6 +228,34 @@ for lang in LANGUAGES:
     f.ensurePolished()
     qt.processEvents()
     grab(f).save(str(OUT / f"connections{end}.png"))
+    luck, begin, past = random.Random(9), time.time(), []
+    for i in range(1, 240):
+        past.append(Entry(begin - 60 * i - luck.uniform(0, 3), 0, True, "updater", "TCP", "203.0.113.60", 4444, exe="/home/anna/.cache/updater", down=240, up=1900, brief=i % 4 == 0))
+    past.append(Entry(begin - 9 * 3600, begin, False, "nordvpnd", "TCP", "203.0.113.80", 443, exe="/usr/sbin/nordvpnd", unit=NORD.unit, down=96e3, up=81e3,
+                      beats=[round(300 * i + luck.uniform(-4, 4)) for i in range(1, 107)]))
+    for ip, app, port, n, size in (("203.0.113.10", "firefox", 443, 46, 9e7), ("203.0.113.35", "firefox", 443, 71, 3e6), ("203.0.113.36", "firefox", 443, 28, 1e6),
+                                   ("203.0.113.52", "chrome", 443, 19, 2e7), ("203.0.113.21", "git", 22, 12, 7e6), ("203.0.113.77", "dnf", 80, 9, 8e7)):
+        for _ in range(n):
+            at = begin - luck.uniform(20, 86000)
+            past.append(Entry(at, at + luck.expovariate(1 / 200), True, app, "UDP" if app == "chrome" else "TCP", ip, port, exe=f"/usr/bin/{app}",
+                              down=luck.expovariate(1 / size), up=luck.expovariate(20 / size)))
+    for e in past:
+        e.start = max(e.start, begin - 86000)
+        e.stop = max(e.stop, e.start + (0 if e.brief else 2))
+    w.flow_log._new = sorted(past, key=lambda e: e.start)
+    w.flow_log.save()
+    w.flow_log.name({ip: site for ip, (site, _) in SITES.items() if site})
+    w.programs.data["seen"] = {n: {"name": n, "exe": x, "package": k, "first": 1, "last": 1} for n, x, k in (
+        ("updater", "/home/anna/.cache/updater", ""), ("nordvpnd", "/usr/sbin/nordvpnd", "nordvpn"))}
+    f.resize(1100, 540)
+    for page, name in ((1, "past"), (2, "top"), (3, "beacons")):
+        f.tabs.setCurrentIndex(page)
+        f.ensurePolished()
+        qt.processEvents()
+        f.past.fill()
+        qt.processEvents()
+        grab(f).save(str(OUT / f"{name}{end}.png"))
+    f.past.stop()
     facts = {"app": "nordvpnd", "exe": "/usr/sbin/nordvpnd", "service": "nordvpnd.service", "description": "NordVPN Daemon", "user": "root",
              "package": "nordvpn", "version": "6.0.1", "maker": "NordVPN", "started": NOW.timestamp() - 9000, "parent": "systemd"}
     m = SystemWindow(w)
@@ -259,8 +288,17 @@ for lang in LANGUAGES:
     qt.processEvents()
     grab(d).save(str(OUT / f"details{end}.png"))
     w.devices.add([Device("a8:00:00:00:00:01", "192.168.178.1", kind="router")], NOW.timestamp() - 9e6)
-    router = Device("a8:00:00:00:00:01", "192.168.178.1", "fritz", "AVM GmbH", "router")
-    w.devices_now = [router, Device("a8:00:00:00:00:24", "192.168.178.24", "fedora", "Intel Corporate", "self")]
+    w.devices_now = [Device("a8:00:00:00:00:01", "192.168.178.1", "fritz", "AVM GmbH", "router", False, "FRITZ!OS", True),
+                     Device("a8:00:00:00:00:20", "192.168.178.20", "DESKTOP-4KQ81RD", "ASUSTek Computer Inc.", "", False, "Windows", True),
+                     Device("d2:00:00:00:00:21", "192.168.178.21", "Annas-iPhone", "", "", True, "iOS", False),
+                     Device("a8:00:00:00:00:24", "192.168.178.24", "fedora", "Intel Corporate", "self", False, w.os_text, True),
+                     Device("a8:00:00:00:00:30", "192.168.178.30", "", "Hewlett Packard", "", False, "os_printer", True),
+                     Device("a8:00:00:00:00:33", "192.168.178.33", "LGwebOSTV", "LG Electronics", "", False, "webOS", True)]
+    w.lan_area = lambda: "192.168.178.0/24"
+    w.devices.add(w.devices_now[:5], NOW.timestamp() - 8e6)
+    w.devices.add(w.devices_now, NOW.timestamp())
+    for d in w.devices_now[1:5]:
+        w.devices.trust("a8:00:00:00:00:01", d.mac)
     s = SafetyWindow(w)
     s._tick.stop()
     s.resize(940, 700)
@@ -268,6 +306,12 @@ for lang in LANGUAGES:
     s.ensurePolished()
     qt.processEvents()
     grab(s).save(str(OUT / f"security{end}.png"))
+    s.tabs.setCurrentIndex(2)
+    s.resize(1100, 440)
+    qt.processEvents()
+    s.fill_devices()
+    qt.processEvents()
+    grab(s).save(str(OUT / f"network{end}.png"))
     h = A.HistoryWindow(w.history, w.speeds)
     h.tabs.setCurrentIndex(1)
     h.resize(840, 330)

@@ -47,6 +47,24 @@ class RateLimited(Exception):
 
 # ---------------------------------------------------------------- public IP
 
+_own_ports: dict[int, float] = {}
+
+
+def connect(conn: http.client.HTTPConnection):
+    """Opens a connection and remembers for a while that it is one of this program."""
+    conn.connect()
+    now = time.monotonic()
+    for port, at in list(_own_ports.items()):
+        if now - at > 300:
+            _own_ports.pop(port, None)
+    _own_ports[conn.sock.getsockname()[1]] = now
+
+
+def is_own(port: int) -> bool:
+    """Did this program use the local port in the last minutes? A closed connection no longer says whose it was."""
+    return time.monotonic() - _own_ports.get(port, -1e9) < 300
+
+
 def https_get(host: str, path: str, ipv4: bool = True) -> str:
     # Binding to 0.0.0.0 makes IPv6 targets fail, so Python moves on to IPv4.
     conn = http.client.HTTPSConnection(
@@ -54,6 +72,7 @@ def https_get(host: str, path: str, ipv4: bool = True) -> str:
         source_address=("0.0.0.0", 0) if ipv4 else None,
     )
     try:
+        connect(conn)
         conn.request("GET", path, headers=UA)
         res = conn.getresponse()
         body = res.read(65536).decode("utf-8", "replace")

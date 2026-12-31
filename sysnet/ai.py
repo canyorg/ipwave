@@ -423,6 +423,7 @@ def allowed_actions(actions: list[dict], facts: dict) -> list[dict]:
 def post(host: str, path: str, headers: dict, body: dict) -> tuple[int, str]:
     conn = http.client.HTTPSConnection(host, timeout=TIMEOUT, context=ssl.create_default_context())
     try:
+        net.connect(conn)
         conn.request("POST", path, json.dumps(body).encode(), headers)
         res = conn.getresponse()
         return res.status, res.read(2_000_000).decode("utf-8", "replace")

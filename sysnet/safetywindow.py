@@ -35,6 +35,13 @@ def score_color(n: int | None) -> QColor:
     return A.DIM if n is None else A.GOOD if n >= 80 else A.MAYBE if n >= 55 else A.WARN
 
 
+def system_text(d: lan.Device) -> str:
+    if not d.system:
+        return "—"
+    name = T[d.system] if d.system.startswith("os_") else d.system
+    return name if d.certain or d.system == "os_unixlike" else T["os_likely"].format(os=name)
+
+
 class SafetyWindow(QDialog):
     def __init__(self, panel: A.Panel, tab: int = 0):
         super().__init__()
@@ -241,16 +248,18 @@ class SafetyWindow(QDialog):
         self.devices, known = devices, p.devices.known(key)
         self.look.setEnabled(not p.lan_busy)
         self.lan_head.setText(T["lan_busy"] if p.lan_busy else T[p.lan_note] if p.lan_note else
-                              T["lan_found"].format(n=len(devices)) if devices else T["lan_idle"])
+                              " · ".join(x for x in (T["lan_found"].format(n=len(devices)), p.wifi, p.lan_area()) if x) if devices else T["lan_idle"])
         rows = []
         for d in devices:
             e = known.get(d.mac, {})
             state = T["lan_" + d.kind] if d.kind else T["lan_known"] if e.get("ok", True) else T["lan_new"]
-            rows.append([d.name or "—", d.ip, d.vendor or (T["lan_private"] if d.private else "—"), d.mac, day(e.get("first")), state])
+            rows.append([d.name or "—", d.ip, system_text(d), d.vendor or (T["lan_private"] if d.private else "—"), d.mac, day(e.get("first")), state])
         A.HistoryWindow._rows(self.lan_table, rows)
         for y, d in enumerate(devices):
+            if d.signs:
+                self.lan_table.item(y, 2).setToolTip(T["os_signs"] + ":\n" + "\n".join(d.signs))
             if not known.get(d.mac, {}).get("ok", True):
-                for x in range(6):
+                for x in range(7):
                     self.lan_table.item(y, x).setForeground(A.WARN)
         self.watch.blockSignals(True)
         self.watch.setChecked(p.devices.watched(key))

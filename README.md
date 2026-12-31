@@ -63,7 +63,7 @@ Update: `git pull && bash install.sh`. Coming from IPWave, your settings, histor
 | App | The app with the most traffic (Windows: with the most connections). Click it to see its processes. |
 | ↓ and ↑ | The server you download most from and upload most to: site, IP address and port |
 | Data | Data used today and this month |
-| LAN | Your address in the home network and the Wi-Fi name |
+| LAN | Your address in the home network and the Wi-Fi name. Click it to see the devices in your network. |
 | Sys | Processor, temperature, memory and battery. Click it for the system window. `+` means charging, `=` on power. |
 | ↓ ms ↑ | Traffic now, with ping and packet loss in the middle |
 
@@ -83,6 +83,21 @@ Click the ↓ or ↑ row, or right-click → **Connections**. The list is live a
 - **"(system)"** marks a system service; `nordvpnd (system)`, for example, is NordVPN itself. **"Kernel, or just closed"** means the program behind the row is gone.
 - **The faint rows at the bottom** do not go through the VPN: the tunnel itself and your home network. A yellow **"NOT through the VPN"** means that connection bypasses the VPN, so look into it.
 - **"Hide IP"** also hides the ↓ and ↑ rows, because they show which sites you use.
+
+### History, most contacted sites and beaconing
+
+![History of connections](assets/past.png)
+
+The connections window has four tabs. **Now** is the live list. The others look back over the last hour, 24 hours, 7 days, 30 days or everything, and you can search them for a site, IP, app or port.
+
+- **History** lists every connection: date and time, how long, which program, where to, and how much. A double-click shows the program, a right-click blocks it.
+- **Most contacted** counts connections per website and per IP address. Double-click a row to see them in the history.
+- **Regular (beaconing)** finds programs that call an address at fixed intervals, the way malware asks its server for orders. For each one it shows the interval, how steady it is, a picture of the last 60 contacts and what speaks for or against it: blacklists, no package, unknown site, unusual port.
+- **Download as JSON** saves the chosen period with connections, rankings and regular contacts, for example for a SIEM or your own script.
+
+![Regular contacts](assets/beacons.png)
+
+**How far to trust it.** Mail, chat, push messages and updates are regular too, so a rhythm alone proves nothing, and "probably normal" is no guarantee either. At least 11 contacts are needed, and intervals below 25 seconds cannot be told from steady traffic. In simulations, intervals that vary by up to 20 % were found almost every time and random traffic was mistaken for a rhythm in at most 2 of 100 cases. With intervals that vary by half it takes 30 or more contacts. Connections shorter than the 10 seconds between two looks appear without a duration; the **full view** counts even those that nobody else sees, but not always with the name of the program.
 
 ### Full view with root rights
 
@@ -157,7 +172,11 @@ Right-click → **Security**.
 - **Kill switch** (Linux). Turn it on in the menu while the VPN is connected. When the VPN drops, programs lose the internet and continue once it is back. It also holds after a restart. A ring around the VPN dot shows that it is on. The home network keeps working, and system services may still go online so that the VPN can reconnect. Virtual machines and containers are not covered. **Switch it off before you sign in to a hotel or café Wi-Fi.**
 - **New programs.** SysNet learns your programs for one day, then tells you about each one that goes online for the first time. The **Programs** tab lists them all with package and data. "No package" may be something you downloaded yourself; if you do not know it, look closer.
 - **Block a program** (Linux). Right-click the program or its connection → **Block program**. It cannot go online through any address, its open connections are cut at once, and programs it starts are blocked too. A program that copies its file and runs it under another name can get around this.
-- **Home network.** **Look for devices** lists the devices in your network with maker and name; it looks every 15 minutes and reports new ones. This is on by default, but in a new network SysNet first asks once whether it is yours, and never scans one you said no to. **Only use it in your own network**, not in a dormitory or at work. If NordVPN blocks the home network: `nordvpn set lan-discovery on`.
+- **Home network.** **Look for devices** shows the devices in your network with local IP, operating system, maker and name; so does a click on the **LAN** row. It looks every 15 minutes and reports new ones. This is on by default, but in a new network SysNet first asks once whether it is yours, and never scans one you said no to. **Only use it in your own network**, not in a dormitory or at work. If NordVPN blocks the home network: `nordvpn set lan-discovery on`.
+
+  The operating system is a careful guess: SysNet pings the device and asks for its Windows name (NetBIOS), Bonjour and UPnP. It scans no ports and logs in nowhere. Point at the system to see what it was recognised by. Phones often hide everything, so "probably" stands next to a guess.
+
+  ![Devices in the home network](assets/network.png)
 
 ## Traffic report: who got how much
 
@@ -258,7 +277,7 @@ Traffic every 0.5 s · ping every 2 s · network and VPN changes every 1.5 s · 
 
 ## Privacy
 
-No account, no telemetry. The live list of connections stays in memory for a day. Saved are the amounts per day, app and address for the traffic report (90 days, readable only by you), the addresses you were warned about in the last day and the AI reports, if you use them. History, totals and temperatures (13 months) stay on your computer in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). You can clear them in the history and traffic windows or turn "Keep history" off. The list of blocks is in `/var/lib/sysnet` and can be read by every user of the computer. The lists of programs that were online and of devices at home stay with you as well. The AI is not told about devices at home.
+No account, no telemetry. Saved are the history of connections with time, program, address and amount (90 days, readable only by you), the amounts per day, app and address for the traffic report (90 days, readable only by you), the addresses you were warned about in the last day and the AI reports, if you use them. History, totals and temperatures (13 months) stay on your computer in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). You can clear them in the history and traffic windows or turn "Keep history" off. The list of blocks is in `/var/lib/sysnet` and can be read by every user of the computer. The lists of programs that were online and of devices at home stay with you as well. The AI is not told about devices at home.
 
 These services see your IP, as any website does:
 

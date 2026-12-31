@@ -94,6 +94,16 @@ class Flow:
 
 
 @dataclass
+class Link:
+    """One single connection inside a flow, for the history"""
+    key: str
+    flow: Flow
+    down: float | None = None   # TCP: bytes since it began. UDP: since the last look
+    up: float | None = None
+    waiting: bool = False       # nobody has answered yet
+
+
+@dataclass
 class Snapshot:
     flows: list[Flow] = field(default_factory=list)     # busiest first
     tunnel: str = ""                                    # address of the VPN server
@@ -102,6 +112,9 @@ class Snapshot:
     unseen: dict = field(default_factory=dict)          # {"down": , "up": } in no flow
     beside: list[Flow] = field(default_factory=list)    # the tunnel itself, the home network, anything past the VPN
     full: bool = False                                  # does root tell us every program?
+    links: list[Link] = field(default_factory=list)     # every connection by itself
+    closed: list[tuple] = field(default_factory=list)   # (key, address, port, way, seconds ago): just ended
+    started: dict = field(default_factory=dict)         # {(address, port): connections begun since the last look}
 
     def busiest(self, side: str) -> Flow | None:
         best = max(self.flows, key=lambda f: getattr(f, side) or 0, default=None)
@@ -165,6 +178,7 @@ class Socket:
     pid: int = 0
     unit: str = ""
     uid: str = ""
+    waiting: bool = False
 
     @property
     def system(self) -> bool:
@@ -188,7 +202,20 @@ def parse_ss(text: str) -> dict[tuple, Socket]:
         group = re.search(r"\bcgroup:(/\S*)", line)
         unit = group[1] if group else ""
         out[m[1], m[2]] = Socket(m[3] or unit_name(unit), number("bytes_received"), number("bytes_acked"),
-                                 number("pid"), unit, str(number("uid")) if "ino:" in line else "")
+                                 number("pid"), unit, str(number("uid")) if "ino:" in line else "",
+                                 line.startswith("SYN-SENT"))
+    return out
+
+
+def parse_closed(text: str) -> dict[tuple, float]:
+    """{(local, remote): seconds since the end}. The system remembers a closed connection for a minute."""
+    out = {}
+    for line in text.splitlines():
+        m, t = _LINE.match(line), re.search(r"timer:\(timewait,(?:(\d+)min)?(?:([\d.]+)sec)?", line)
+        if m and t:
+            ip, port = split_address(m[2])
+            if port and not ipaddress.ip_address(ip).is_loopback:
+                out[m[1], m[2]] = max(0.0, 60 - 60 * int(t[1] or 0) - float(t[2] or 0))
     return out
 
 
@@ -231,13 +258,15 @@ class Connections:
             view = ask_full_view()
             texts = (view["tcp"], view["udp"]) if view else (run("ss", "-tinpeHO"), run("ss", "-unpeHO"))
             c = psutil.net_io_counters(pernic=True).get(nic) if nic else None
-            return self._linux(*texts, outside, (nic, c.bytes_recv, c.bytes_sent) if c else None, view)
+            return self._linux(*texts, outside, (nic, c.bytes_recv, c.bytes_sent) if c else None, view,
+                               run("ss", "-tnoH", "state", "time-wait"))
         return self._psutil(outside)
 
-    def _linux(self, tcp: str, udp: str, outside: str | None, wire=None, view: dict | None = None) -> Snapshot | None:
+    def _linux(self, tcp: str, udp: str, outside: str | None, wire=None, view: dict | None = None,
+               closed: str = "") -> Snapshot | None:
         now, socks = self._clock(), parse_ss(tcp)
         counts = {k: v for k, v in (view or {}).get("counts", {}).items()}
-        last, self._last = self._last, (now, socks, wire, counts if view else None)
+        last, self._last = self._last, (now, socks, wire, counts if view else None, (view or {}).get("syns"))
         if last:
             for key, s in socks.items():
                 old = last[1].get(key)
@@ -263,6 +292,7 @@ class Connections:
             f = flow(beside if outside and split_address(key[0])[0] == outside else flows, s, "TCP", ip, port, 0.0)
             f.down += max(0, s.rx - old.rx) / dt
             f.up += max(0, s.tx - old.tx) / dt
+            snap.links.append(Link(" ".join(key), f, s.rx, s.tx, s.waiting))
         for key, s in parse_ss(udp).items():
             ip, port = split_address(key[1])
             flow(beside if outside and split_address(key[0])[0] == outside else flows, s, "UDP", ip, port,
@@ -274,6 +304,17 @@ class Connections:
                 seen = sum(getattr(f, side) or 0 for f in flows.values())
                 snap.unseen[side] = max(0.0, (wire[i] - last[2][i]) / dt - seen)
         self._sort_beside(snap, list(beside.values()))
+        for f in (*flows.values(), *beside.values()):
+            if f.proto == "UDP":
+                snap.links.append(Link(f"udp {f.app} {f.ip} {f.port}", f, *(None if v is None else v * dt for v in (f.down, f.up))))
+        snap.closed = [(" ".join(key), *split_address(key[1]), self._way(snap, *key, outside), ago)
+                       for key, ago in parse_closed(closed).items()]
+        if view and view.get("syns") is not None and last[4] is not None:
+            for key, n in view["syns"].items():
+                nic, ip, port = key.split(" ")
+                more = n - last[4].get(key, 0)
+                if more > 0 and (outside or not wire or nic == wire[0]):
+                    snap.started[ip, int(port)] = snap.started.get((ip, int(port)), 0) + more
         snap.flows = sorted(flows.values(), key=lambda f: (-f.total, f.app.lower(), f.ip, f.port))
         return snap
 
@@ -301,6 +342,14 @@ class Connections:
             mine[0].up += tx / dt
 
     @staticmethod
+    def _way(snap: Snapshot, local: str, remote: str, outside: str | None) -> str:
+        """Like Flow.beside, for a connection that is already gone"""
+        if not outside or split_address(local)[0] != outside:
+            return ""
+        ip, port = split_address(remote)
+        return "lan" if not outward(ip) else "tunnel" if snap.tunnel in (f"{ip}:{port}", f"[{ip}]:{port}") else "bypass"
+
+    @staticmethod
     def _sort_beside(snap: Snapshot, beside: list[Flow]):
         """Finds the tunnel: the busiest connection of the system to the internet, past the VPN."""
         own = [f for f in beside if f.system and outward(f.ip)]
@@ -326,10 +375,14 @@ class Connections:
         except (psutil.Error, OSError):
             return snap
         for c in conns:
-            if c.status != "ESTABLISHED" or not c.raddr or (outside and c.laddr.ip == outside):
+            if c.status not in ("ESTABLISHED", "TIME_WAIT") or not c.raddr or (outside and c.laddr.ip == outside):
                 continue
             ip, port = split_address(f"[{c.raddr.ip}]:{c.raddr.port}")
             if not port or ipaddress.ip_address(ip).is_loopback:
+                continue
+            link = f"[{c.laddr.ip}]:{c.laddr.port} [{ip}]:{port}"
+            if c.status == "TIME_WAIT":
+                snap.closed.append((link, ip, port, "", 0.0))
                 continue
             if c.pid not in names:
                 try:
@@ -337,7 +390,7 @@ class Connections:
                 except psutil.Error:
                     names[c.pid] = ""
             key = (names[c.pid], "TCP", ip, port)
-            flows.setdefault(key, Flow(*key, None, None))
+            snap.links.append(Link(link, flows.setdefault(key, Flow(*key, None, None))))
         snap.flows = sorted(flows.values(), key=lambda f: (f.app.lower(), f.ip, f.port))
         return snap
 

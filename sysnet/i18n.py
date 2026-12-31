@@ -68,7 +68,6 @@ TEXTS = {
     "off": ("Off", "Kapalı", "Aus", "Выключена"),
     "every_h": ("Every {n} h", "{n} saatte bir", "Alle {n} Std.", "Каждые {n} ч"),
     "speedreport": ("Speed report…", "Hız raporu…", "Tempobericht…", "Отчёт о скорости…"),
-    "last_day": ("Last 24 hours", "Son 24 saat", "Letzte 24 Stunden", "Последние 24 часа"),
     "last_week": ("Last 7 days", "Son 7 gün", "Letzte 7 Tage", "Последние 7 дней"),
     "last_month": ("Last 30 days", "Son 30 gün", "Letzte 30 Tage", "Последние 30 дней"),
     "all_time": ("Everything", "Tümü", "Alles", "Всё время"),
@@ -464,6 +463,86 @@ TEXTS = {
                    "Doppelklick auf eine Zeile zeigt, was das ist, Rechtsklick blockiert.",
                    "Двойной щелчок по строке покажет, что это, правый — заблокирует."),
     "tunnel": ("VPN server", "VPN sunucusu", "VPN-Server", "VPN-сервер"),
+    # -- history of connections
+    "flow_tabs": ("Now|History|Most contacted|Regular (beaconing)", "Şu an|Geçmiş|En çok bağlanılanlar|Düzenli (beaconing)",
+                  "Jetzt|Verlauf|Am häufigsten|Regelmäßig (Beaconing)", "Сейчас|История|Чаще всего|Регулярные (beaconing)"),
+    "past_cols": ("Start|Duration|App|Site or owner|IP|Country|Port|↓ Download|↑ Upload", "Başlangıç|Süre|Uygulama|Site veya sahibi|IP|Ülke|Port|↓ Download|↑ Upload",
+                  "Beginn|Dauer|App|Website oder Betreiber|IP|Land|Port|↓ Download|↑ Upload", "Начало|Длительность|Приложение|Сайт или владелец|IP|Страна|Порт|↓ Download|↑ Upload"),
+    "last_hour": ("Last hour", "Son 1 saat", "Letzte Stunde", "Последний час"),
+    "last_day": ("Last 24 hours", "Son 24 saat", "Letzte 24 Stunden", "Последние 24 часа"),
+    "past_search": ("Search a site, IP, app or port", "Site, IP, uygulama veya port ara", "Website, IP, App oder Port suchen", "Поиск: сайт, IP, приложение, порт"),
+    "past_head": ("{n} connections   ·   ↓ {down}   ↑ {up}   ·   since {day}", "{n} bağlantı   ·   ↓ {down}   ↑ {up}   ·   {day} tarihinden beri",
+                  "{n} Verbindungen   ·   ↓ {down}   ↑ {up}   ·   seit {day}", "Соединений: {n}   ·   ↓ {down}   ↑ {up}   ·   с {day}"),
+    "past_part": ("the latest {n} are shown, the JSON file has all of them", "en yeni {n} satır görünüyor, JSON dosyasında hepsi var",
+                  "gezeigt werden die neuesten {n}, die JSON-Datei enthält alle", "показаны последние {n}, в файле JSON есть все"),
+    "past_empty": ("Nothing here yet. SysNet records while it is running.", "Burada henüz bir şey yok. SysNet açık olduğu sürece kaydeder.",
+                   "Hier ist noch nichts. SysNet zeichnet auf, solange es läuft.", "Здесь пока ничего нет. SysNet ведёт запись, пока запущен."),
+    "past_note": ("Kept for 90 days, only on this computer. “<” means it was already open when SysNet started looking. “?” after a program: the connection was over "
+                  "too quickly to see whose it was, but this program used the same address.",
+                  "90 gün boyunca yalnızca bu bilgisayarda saklanır. “<”: SysNet bakmaya başladığında zaten açıktı. Programın yanında “?”: bağlantı sahibi "
+                  "görülemeyecek kadar kısa sürdü, ama aynı adrese bu program bağlanmıştı.",
+                  "Bleibt 90 Tage und nur auf diesem Rechner. „<“ heißt: war schon offen, als SysNet zu schauen begann. „?“ hinter einem Programm: Die Verbindung war zu "
+                  "kurz, um den Besitzer zu sehen, aber dieses Programm nutzte dieselbe Adresse.",
+                  "Хранится 90 дней и только на этом компьютере. «<» — соединение уже было открыто, когда SysNet начал наблюдать. «?» после программы: соединение "
+                  "было слишком коротким, чтобы увидеть владельца, но к этому адресу обращалась эта программа."),
+    "past_short": ("The full view (menu) also catches connections that last less than a moment.", "Tam görünüm (menü), bir andan kısa süren bağlantıları da yakalar.",
+                   "Die vollständige Ansicht (Menü) erfasst auch Verbindungen, die nur einen Moment dauern.", "Полный обзор (меню) замечает и мгновенные соединения."),
+    "past_brief": ("a moment", "bir an", "kurz", "миг"),
+    "past_clear": ("Delete the whole history of connections?", "Bağlantı geçmişinin tamamı silinsin mi?", "Den ganzen Verbindungsverlauf löschen?", "Удалить всю историю соединений?"),
+    "past_delete": ("Delete history", "Geçmişi sil", "Verlauf löschen", "Удалить историю"),
+    "save_json": ("Download as JSON…", "JSON indir…", "Als JSON speichern…", "Скачать JSON…"),
+    "json_done": ("{n} connections saved to {path}", "{n} bağlantı kaydedildi: {path}", "{n} Verbindungen gespeichert: {path}", "Сохранено соединений: {n}, файл {path}"),
+    "top_sites": ("Websites", "Siteler", "Websites", "Сайты"), "top_ips": ("IP addresses", "IP adresleri", "IP-Adressen", "IP-адреса"),
+    "top_site_cols": ("Site or owner|Connections|Data|Last", "Site veya sahibi|Bağlantı|Veri|Son", "Website oder Betreiber|Verbindungen|Daten|Zuletzt", "Сайт или владелец|Соединений|Данные|Последнее"),
+    "top_ip_cols": ("IP|Site or owner|Country|Connections|Data|Last", "IP|Site veya sahibi|Ülke|Bağlantı|Veri|Son", "IP|Website oder Betreiber|Land|Verbindungen|Daten|Zuletzt",
+                    "IP|Сайт или владелец|Страна|Соединений|Данные|Последнее"),
+    "top_note": ("Home network and VPN server are left out. Click a heading to sort, double-click a row to see its connections in the history.",
+                 "Ev ağı ve VPN sunucusu sayılmaz. Sıralamak için başlığa tıkla, bağlantıları geçmişte görmek için satıra çift tıkla.",
+                 "Heimnetz und VPN-Server zählen nicht mit. Klick auf eine Überschrift sortiert, Doppelklick auf eine Zeile zeigt ihre Verbindungen im Verlauf.",
+                 "Домашняя сеть и VPN-сервер не учитываются. Щёлкните заголовок для сортировки, дважды по строке — её соединения в истории."),
+    "beacon_cols": ("Assessment|App|Site or owner|IP|Port|Every|Steadiness|How often|Kind", "Değerlendirme|Uygulama|Site veya sahibi|IP|Port|Aralık|Düzen|Kaç kez|Tür",
+                    "Einschätzung|App|Website oder Betreiber|IP|Port|Alle|Gleichmaß|Wie oft|Art", "Оценка|Приложение|Сайт или владелец|IP|Порт|Каждые|Ровность|Сколько раз|Вид"),
+    "b_bad": ("suspicious", "şüpheli", "verdächtig", "подозрительно"), "b_odd": ("have a look", "bir bak", "ansehen", "проверьте"),
+    "b_fine": ("probably normal", "büyük ihtimalle normal", "wohl normal", "скорее всего, норма"),
+    "b_fresh": ("new connection", "yeni bağlantı", "neue Verbindung", "новое соединение"), "b_open": ("signal in an open one", "açık bağlantıda sinyal", "Signal in offener", "сигнал в открытом"),
+    "beacon_none": ("No program contacts an address at regular intervals. At least 11 contacts, 25 seconds or more apart, are needed to tell.",
+                    "Hiçbir program düzenli aralıklarla bir adrese bağlanmıyor. Bunu anlamak için en az 11 bağlantı ve 25 saniye veya daha uzun aralık gerekir.",
+                    "Kein Programm meldet sich in festen Abständen irgendwo. Zum Erkennen braucht es mindestens 11 Kontakte im Abstand von 25 Sekunden oder mehr.",
+                    "Ни одна программа не обращается к адресу через равные промежутки. Для вывода нужно не менее 11 обращений с интервалом от 25 секунд."),
+    "beacon_head": ("{n} regular contacts, {bad} of them suspicious", "{n} düzenli bağlantı var, {bad} tanesi şüpheli", "{n} regelmäßige Kontakte, davon {bad} verdächtig",
+                    "Регулярных обращений: {n}, подозрительных: {bad}"),
+    "beacon_note": ("Malware often asks its server for orders at fixed intervals (beaconing). Mail, chat, push and update programs do the same, so a rhythm alone proves nothing.",
+                    "Zararlı yazılımlar çoğu zaman sabit aralıklarla sunucusuna komut sorar (beaconing). E-posta, sohbet, bildirim ve güncelleme programları da aynısını yapar, "
+                    "yani düzenli olması tek başına bir şey kanıtlamaz.",
+                    "Schadsoftware fragt ihren Server oft in festen Abständen nach Befehlen (Beaconing). Mail, Chat, Push und Updates tun das auch, ein Rhythmus allein beweist also nichts.",
+                    "Вредоносные программы часто через равные промежутки спрашивают у сервера команды (beaconing). Почта, чаты, уведомления и обновления делают то же самое, "
+                    "поэтому сам ритм ничего не доказывает."),
+    "beacon_every": ("Every {interval}, usually within ±{spread}; {n} times between {first} and {last}.", "{interval} aralıkla, çoğunlukla ±{spread} oynamayla; {first} ile {last} arasında {n} kez.",
+                     "Alle {interval}, meist auf ±{spread} genau; {n}-mal zwischen {first} und {last}.", "Каждые {interval}, обычно с отклонением ±{spread}; {n} раз с {first} по {last}."),
+    "b_self": ("This is SysNet itself: it checks your IP address.", "Bu SysNet'in kendisi: IP adresini kontrol ediyor.", "Das ist SysNet selbst: Es prüft deine IP-Adresse.",
+               "Это сам SysNet: он проверяет ваш IP-адрес."),
+    "b_listed": ("The address is on blacklists.", "Adres kara listelerde.", "Die Adresse steht auf Sperrlisten.", "Адрес есть в чёрных списках."),
+    "b_lan": ("It stays in the home network.", "Ev ağından dışarı çıkmıyor.", "Es bleibt im Heimnetz.", "Не выходит за пределы домашней сети."),
+    "b_tunnel": ("It goes to your VPN server.", "VPN sunucuna gidiyor.", "Es geht zu deinem VPN-Server.", "Идёт к вашему VPN-серверу."),
+    "b_clock": ("Names (DNS) and the time (NTP) are always asked for regularly.", "DNS ve saat (NTP) sorguları her zaman düzenlidir.", "Namen (DNS) und Uhrzeit (NTP) werden immer regelmäßig abgefragt.",
+                "Имена (DNS) и время (NTP) всегда запрашиваются регулярно."),
+    "b_loose": ("The program belongs to no installed package.", "Program kurulu bir pakete ait değil.", "Das Programm gehört zu keinem installierten Paket.", "Программа не относится ни к одному пакету."),
+    "b_noapp": ("Which program it is could not be seen.", "Hangi program olduğu görülemedi.", "Welches Programm es ist, war nicht zu sehen.", "Какая это программа, увидеть не удалось."),
+    "b_nosite": ("No website is known for the address.", "Adresin hangi siteye ait olduğu bilinmiyor.", "Zu der Adresse ist keine Website bekannt.", "Сайт для этого адреса неизвестен."),
+    "b_port": ("The port is unusual.", "Port alışılmadık.", "Der Port ist ungewöhnlich.", "Порт необычный."),
+    "b_usual": ("Known site and usual port. That speaks for a mail, chat or update service.", "Bilinen site ve olağan port. E-posta, sohbet veya güncelleme servisi olması beklenir.",
+                "Bekannte Website und üblicher Port. Das spricht für Mail, Chat oder Updates.", "Известный сайт и обычный порт. Похоже на почту, чат или обновления."),
+    "b_todo": ("What to do: double-click to see the program. If you do not know it, right-click to block it.", "Ne yapmalı: programı görmek için çift tıkla. Tanımıyorsan sağ tıklayıp blokla.",
+               "Was tun: Doppelklick zeigt das Programm. Kennst du es nicht, blockiere es per Rechtsklick.", "Что делать: двойной щелчок покажет программу. Если она незнакома, заблокируйте её правым щелчком."),
+    "u_s": ("s", "sn", "s", "с"), "u_min": ("min", "dk", "min", "мин"), "u_h": ("h", "sa", "h", "ч"), "u_d": ("d", "gün", "T", "дн"),
+    # -- kinds of devices
+    "os_phone": ("phone or tablet", "telefon veya tablet", "Handy oder Tablet", "телефон или планшет"), "os_printer": ("printer", "yazıcı", "Drucker", "принтер"),
+    "os_network": ("network device", "ağ cihazı", "Netzwerkgerät", "сетевое устройство"), "os_small": ("smart home device", "akıllı ev cihazı", "Smart-Home-Gerät", "устройство умного дома"),
+    "os_virtual": ("virtual machine", "sanal makine", "virtuelle Maschine", "виртуальная машина"),
+    "os_unixlike": ("Linux, Android or Apple", "Linux, Android veya Apple", "Linux, Android oder Apple", "Linux, Android или Apple"),
+    "os_likely": ("{os}, probably", "{os} (tahmin)", "{os}, vermutlich", "{os}, вероятно"),
+    "os_signs": ("Recognised by", "Nereden anlaşıldı", "Erkannt an", "Определено по"),
+    "lan_open": ("Devices in my network…", "Ev ağım…", "Geräte in meinem Netz…", "Устройства моей сети…"),
     # history window
     "tab_speed": ("Speed tests", "Hız testleri", "Speedtests", "Скорость"),
     "tab_ip": ("IP addresses", "IP adresleri", "IP-Adressen", "IP-адреса"),
@@ -563,7 +642,7 @@ TEXTS = {
                      "Kill switch удерживает трафик, пока VPN не вернётся. Отключить можно в меню."),
     # -- security window
     "safety": ("Security", "Güvenlik", "Sicherheit", "Безопасность"),
-    "safety_tabs": ("Score|Programs|Home network", "Puan|Programlar|Ev ağı", "Bewertung|Programme|Heimnetz", "Оценка|Программы|Домашняя сеть"),
+    "safety_tabs": ("Score|Programs|Home network", "Puan|Programlar|Ev ağım", "Bewertung|Programme|Heimnetz", "Оценка|Программы|Домашняя сеть"),
     "score_of": ("{n} of 100", "100 üzerinden {n}", "{n} von 100", "{n} из 100"),
     "score_good": ("Well protected.", "İyi korunuyorsun.", "Gut geschützt.", "Защита хорошая."),
     "score_mid": ("Fairly safe, with something left to do.", "Fena değil, ama yapılacak şeyler var.", "Ganz ordentlich, aber es bleibt etwas zu tun.",
@@ -670,16 +749,16 @@ TEXTS = {
     "prog_none": ("no package", "paket yok", "kein Paket", "нет пакета"),
     "prog_alert": ("Tell me about new programs", "Yeni program çıkınca bildir", "Neue Programme melden", "Сообщать о новых программах"),
     "prog_title": ("New program online: {app}", "Yeni program internete çıktı: {app}", "Neues Programm online: {app}", "Новая программа в сети: {app}"),
-    "lan_cols": ("Device|Address|Maker|Hardware address|First seen|State", "Cihaz|Adres|Üretici|Donanım adresi|İlk görülme|Durum",
-                 "Gerät|Adresse|Hersteller|Hardware-Adresse|Zuerst gesehen|Status", "Устройство|Адрес|Производитель|Аппаратный адрес|Впервые|Состояние"),
+    "lan_cols": ("Device|Local IP|Operating system|Maker|Hardware address (MAC)|First seen|State", "Cihaz|Yerel IP|İşletim sistemi|Üretici|Donanım adresi (MAC)|İlk görülme|Durum",
+                 "Gerät|Lokale IP|Betriebssystem|Hersteller|Hardware-Adresse (MAC)|Zuerst gesehen|Status", "Устройство|Локальный IP|Система|Производитель|Аппаратный адрес (MAC)|Впервые|Состояние"),
     "lan_scan": ("Look for devices", "Cihazları ara", "Geräte suchen", "Найти устройства"),
-    "lan_ask": ("SysNet sends one empty packet to every address in {net} to see who answers. Do this only in your own network. In a dormitory, office or café the "
+    "lan_ask": ("SysNet sends one empty packet to every address in {net} to see who answers, and asks those devices for their name and system. Do this only in your own network. In a dormitory, office or café the "
                 "other devices belong to other people.",
-                "SysNet, kimin cevap verdiğini görmek için {net} ağındaki her adrese boş bir paket yollar. Bunu yalnızca kendi ağında yap. Yurtta, ofiste veya "
+                "SysNet, kimin cevap verdiğini görmek için {net} ağındaki her adrese boş bir paket yollar, cevap verenlere adını ve sistemini sorar. Bunu yalnızca kendi ağında yap. Yurtta, ofiste veya "
                 "kafede diğer cihazlar başkalarınındır.",
-                "SysNet schickt ein leeres Paket an jede Adresse in {net}, um zu sehen, wer antwortet. Mach das nur im eigenen Netz. Im Wohnheim, Büro oder Café "
+                "SysNet schickt ein leeres Paket an jede Adresse in {net}, um zu sehen, wer antwortet, und fragt diese Geräte nach Namen und System. Mach das nur im eigenen Netz. Im Wohnheim, Büro oder Café "
                 "gehören die anderen Geräte anderen Leuten.",
-                "SysNet отправит пустой пакет на каждый адрес сети {net}, чтобы увидеть, кто ответит. Делайте это только в своей сети. В общежитии, офисе или "
+                "SysNet отправит пустой пакет на каждый адрес сети {net}, чтобы увидеть, кто ответит, и спросит у этих устройств имя и систему. Делайте это только в своей сети. В общежитии, офисе или "
                 "кафе другие устройства принадлежат другим людям."),
     "lan_not_own": ("No, not mine", "Hayır, benim değil", "Nein, nicht meins", "Нет, не моя"),
     "lan_yours": ("Is “{name}” your own network?\n\nIf so, SysNet looks every 15 minutes who is in it and tells you about new devices. "
@@ -832,6 +911,10 @@ class Texts:
 
     def __getitem__(self, key: str) -> str:
         return TEXTS[key][self._i]
+
+    @staticmethod
+    def english(key: str) -> str:
+        return TEXTS[key][0]
 
     def percent(self, n: int) -> str:
         return {"tr": f"%{n}", "en": f"{n}%"}.get(self.lang, f"{n} %")

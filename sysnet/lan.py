@@ -1,7 +1,8 @@
 """Which devices are in the home network? Only on request, only the own network. No Qt, no root.
 
 One empty packet goes to every address, so that the kernel asks who has it. The answers
-(hardware addresses) are then in its neighbour table. No port is scanned.
+(hardware addresses) are then in its neighbour table. No port is scanned. Whoever answered
+is asked for its name and what it is, see devices.py.
 """
 from __future__ import annotations
 
@@ -13,11 +14,13 @@ import socket
 import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import psutil
 
+from . import devices
+from .net import os_label
 from .probe import LINUX, WIN, _skip_name, run
 from .store import _JsonFile
 
@@ -33,6 +36,9 @@ class Device:
     vendor: str = ""
     kind: str = ""          # "self" or "router"
     private: bool = False   # made-up hardware address, usual on phones
+    system: str = ""        # operating system, or a key of i18n ("os_…") for a kind of device
+    certain: bool = False   # did the device say so itself?
+    signs: list = field(default_factory=list)       # what the system was told by
 
 
 def network(nic: str, ip: str):
@@ -163,12 +169,17 @@ def scan(nic: str, own: str) -> list[Device] | None:
     found = {ip: mac for ip, mac in found.items() if ipaddress.ip_address(ip) in net}
     makers = vendors(set(found.values()))
     with ThreadPoolExecutor(16) as pool:
+        said = dict(zip(found, pool.map(devices.ask, found)))
         names = dict(zip(found, pool.map(
             lambda ip: (reverse_name(ip, router, 53) if router else "") or reverse_name(ip, ip, 5353), found)))
-    out = [Device(mac, ip, names[ip], makers[mac], "router" if ip == router else "", is_private(mac)) for ip, mac in found.items()]
+    out = []
+    for ip, mac in found.items():
+        name = names[ip] or said[ip].name
+        system = devices.judge(said[ip], name, makers[mac], is_private(mac), ip == router)
+        out.append(Device(mac, ip, name, makers[mac], "router" if ip == router else "", is_private(mac), *system))
     mine = next((a.address for a in psutil.net_if_addrs().get(nic, []) if a.family == psutil.AF_LINK), "")
     if found and mine:
-        out.append(Device(mine.lower().replace("-", ":"), own, socket.gethostname(), "", "self", is_private(mine)))
+        out.append(Device(mine.lower().replace("-", ":"), own, socket.gethostname(), "", "self", is_private(mine), os_label(), True))
     return sorted(out, key=lambda d: ipaddress.ip_address(d.ip))
 
 

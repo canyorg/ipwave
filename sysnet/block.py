@@ -596,7 +596,9 @@ def command(args: list[str]):
 
 COUNT_RULES = "table inet sysnet_count\ndelete table inet sysnet_count\ntable inet sysnet_count {\n" + "".join(
     f"  set {way}{v} {{ typeof {way[0]}ifname . {ip} {side} . udp {port}; flags dynamic; counter; size 20000; timeout 30m; }}\n"
-    for way, side, port in (("in", "saddr", "sport"), ("out", "daddr", "dport")) for v, ip in ((4, "ip"), (6, "ip6"))) + """\
+    for way, side, port in (("in", "saddr", "sport"), ("out", "daddr", "dport")) for v, ip in ((4, "ip"), (6, "ip6"))) + "".join(
+    f"  set syn{v} {{ typeof oifname . {ip} daddr . tcp dport; flags dynamic; counter; size 20000; timeout 30m; }}\n"
+    for v, ip in ((4, "ip"), (6, "ip6"))) + """\
   chain input {
     type filter hook input priority -300;
     iifname "lo" accept
@@ -608,6 +610,8 @@ COUNT_RULES = "table inet sysnet_count\ndelete table inet sysnet_count\ntable in
     oifname "lo" accept
     meta l4proto udp update @out4 { oifname . ip daddr . udp dport }
     meta l4proto udp update @out6 { oifname . ip6 daddr . udp dport }
+    tcp flags & (syn | ack) == syn update @syn4 { oifname . ip daddr . tcp dport }
+    tcp flags & (syn | ack) == syn update @syn6 { oifname . ip6 daddr . tcp dport }
   }
 }
 """
@@ -620,21 +624,25 @@ def output(*cmd: str) -> str:
         return ""
 
 
-def udp_counts() -> dict[str, list[int]]:
-    """{"adapter address port": [bytes in, bytes out]} since the start"""
-    out: dict[str, list[int]] = {}
+def wire_counts() -> tuple[dict[str, list[int]], dict[str, int]]:
+    """({"adapter address port": [UDP bytes in, bytes out]}, {the same: TCP connections begun}) since the start"""
+    udp: dict[str, list[int]] = {}
+    begun: dict[str, int] = {}
     try:
         items = json.loads(output("nft", "-j", "list", "table", "inet", "sysnet_count"))["nftables"]
         for item in items:
             s = item.get("set") or {}
-            side = 1 if str(s.get("name", "")).startswith("out") else 0
+            name = str(s.get("name", ""))
             for e in s.get("elem", []):
                 e = e["elem"]
                 nic, ip, port = e["val"]["concat"]
-                out.setdefault(f"{nic} {ip} {port}", [0, 0])[side] = e["counter"]["bytes"]
+                if name.startswith("syn"):
+                    begun[f"{nic} {ip} {port}"] = e["counter"]["packets"]
+                else:
+                    udp.setdefault(f"{nic} {ip} {port}", [0, 0])[name.startswith("out")] = e["counter"]["bytes"]
     except (ValueError, KeyError, TypeError):
         pass
-    return out
+    return udp, begun
 
 
 def process_cards(pids: set[int]) -> dict[str, dict]:
@@ -662,7 +670,8 @@ def answer() -> bytes:
     tcp, udp = output("ss", "-tinpeHO"), output("ss", "-unpeHO")
     listening = output("ss", "-tulnpeHO")
     pids = {int(p) for text in (tcp, udp, listening) for p in re.findall(r"pid=(\d+)", text)}
-    return json.dumps({"version": 1, "tcp": tcp, "udp": udp, "listening": listening, "counts": udp_counts(),
+    counts, syns = wire_counts()                # after the lists, so that no connection in them is missing here
+    return json.dumps({"version": 1, "tcp": tcp, "udp": udp, "listening": listening, "counts": counts, "syns": syns,
                        "processes": process_cards(pids)}).encode() + b"\n"
 
 

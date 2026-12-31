@@ -29,7 +29,7 @@ class Cancelled(Exception):
 
 def _connect() -> http.client.HTTPConnection:
     conn = http.client.HTTPSConnection(HOST, timeout=5, context=ssl.create_default_context())
-    conn.connect()
+    net.connect(conn)
     return conn
 
 
