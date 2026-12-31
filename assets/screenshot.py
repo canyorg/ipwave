@@ -17,6 +17,7 @@ from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu
 
 from sysnet import app as A
+from sysnet import traffic
 from sysnet.aiwindow import AiWindow
 from sysnet.browserwindow import BrowserWindow
 from sysnet.conns import Flow, Snapshot
@@ -136,6 +137,32 @@ def grab(widget) -> QPixmap:
     return img
 
 
+def numbered(w) -> QPixmap:
+    """The open panel with a number at everything that the guide explains"""
+    edge, shot = 22, grab(w)
+    out = QPixmap(2 * (w.width() + 2 * edge), 2 * (w.height() + edge + 8))
+    out.setDevicePixelRatio(2)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.drawPixmap(edge, edge, shot)
+    right = w.width() + edge + 11
+    line = lambda n: edge + 36 + 16 * n + 8
+    spots = [(edge + w.ip_rect().left() + 40, 11)] + [(edge + r.center().x() + 1, 11) for r in (w.new_rect(), w.ai_rect(), w.menu_rect())]
+    spots += [(right, line(1)), (right, line(3)), (11, line(5)), (11, line(6)), (11, line(7.5)), (11, line(10)), (11, line(11)),
+              (11, edge + w.wave_rect().center().y())]
+    p.setFont(A.ui_font(9.5, True))
+    for n, (x, y) in enumerate(spots, 1):
+        spot = A.QRectF(x - 7.5, y - 7.5, 15, 15)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(A.QColor("#2563eb"))
+        p.drawEllipse(spot)
+        p.setPen(Qt.GlobalColor.white)
+        p.drawText(spot, Qt.AlignmentFlag.AlignCenter, str(n))
+    p.end()
+    return out
+
+
 def panel(lang: str) -> A.Panel:
     tmp = Path(tempfile.mkdtemp())
     cfg = QSettings(str(tmp / "x.ini"), QSettings.Format.IniFormat)
@@ -169,6 +196,8 @@ def panel(lang: str) -> A.Panel:
     return w
 
 
+A.block.supported = lambda: True
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}]}
 for lang in LANGUAGES:
     end = "" if lang == "en" else f".{lang}"
     w = panel(lang)
@@ -188,14 +217,13 @@ for lang in LANGUAGES:
     w.cpu_name = "i7-10510U"
     w.system = machine(60)
     w.flows = Snapshot(FLOWS, "198.51.100.77:51820", True, full=True)
-    A.block.supported = lambda: True
-    A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}]}
     w.health = [Check("disk", 15, "bad"), Check("ports", 10, "mid", "22/tcp sshd", "sudo ss -tulnp"), Check("zone", 5, "mid", "FedoraWorkstation",
                 "sudo firewall-cmd --set-default-zone=public"), Check("updates", 15, "good", "3"), Check("firewall", 15, "good", "firewalld"),
                 Check("danger", 15, "good"), Check("mac", 10, "good", "SELinux"), Check("kill", 10, "good"), Check("wifi", 10, "good", "WPA3"),
                 Check("lock", 10, "good"), Check("preload", 10, "good"), Check("leak", 5, "good"), Check("reboot", 5, "good"),
                 Check("login", 5, "good"), Check("loose", 5, "good"), Check("boot", 5, "unknown")]
     shots.append(grab(w))
+    numbered(w).save(str(OUT / f"panel{end}.png"))
     menu = w.build_menu(QMenu())
     menu.resize(menu.sizeHint())
     shots.append(grab(menu))
@@ -306,6 +334,23 @@ for lang in LANGUAGES:
     s.ensurePolished()
     qt.processEvents()
     grab(s).save(str(OUT / f"security{end}.png"))
+    w.traffic_log.report = lambda days=1, by="site", *a: [(n, traffic.Row(v, 0)) for n, v in (
+        ("firefox", 4.4e9), ("dnf", 7.4e8), ("chrome", 4.1e8), ("git", 7.2e8), ("updater", 1e7), ("nordvpnd", 1.8e6))]
+    day = NOW.timestamp()
+    w.programs.data["seen"] = {n: {"name": n, "exe": x, "package": k, "first": day - f * 86400, "last": day - l * 60} for n, x, k, f, l in (
+        ("updater", "/home/anna/.cache/updater", "", 0.02, 1), ("chrome", "/opt/google/chrome/chrome", "google-chrome-stable", 9, 3),
+        ("git", "/usr/libexec/git-core/git-remote-https", "git-core", 41, 70), ("dnf", "/usr/bin/dnf5", "dnf5", 63, 190),
+        ("nordvpnd", "/usr/sbin/nordvpnd", "nordvpn", 63.1, 0), ("firefox", "/usr/lib64/firefox/firefox", "firefox", 63.2, 0))}
+    w.programs.data["since"] = 0
+    s.tabs.setCurrentIndex(1)
+    s.resize(1100, 400)
+    s.fill_programs()
+    qt.processEvents()
+    s.shown = []
+    s.fill_programs()
+    qt.processEvents()
+    grab(s).save(str(OUT / f"programs{end}.png"))
+    del w.traffic_log.report
     s.tabs.setCurrentIndex(2)
     s.resize(1100, 440)
     qt.processEvents()

@@ -8,6 +8,33 @@ SysNet Monitoring tek bir bilgisayarın ağını, güvenliğini ve sistemini izl
 
 ![Kapalı panel, açık panel ve menü](assets/screenshot.tr.png)
 
+**İçindekiler**
+
+- [Ne işe yarar](#ne-işe-yarar)
+- [Kurulum](#kurulum)
+- [Nasıl kullanılır](#nasıl-kullanılır)
+  - [Neyi nerede bulurum?](#neyi-nerede-bulurum)
+  - [Satırlar ne anlama gelir](#satırlar-ne-anlama-gelir)
+  - [Bilgisayarın kiminle konuşuyor](#bilgisayarın-kiminle-konuşuyor)
+  - [Geçmiş, en çok bağlanılan siteler ve beaconing](#geçmiş-en-çok-bağlanılan-siteler-ve-beaconing)
+  - [Tam görünüm (root yetkisi)](#tam-görünüm-root-yetkisi)
+  - [Risk puanı](#risk-puanı)
+  - [IP veya site bloklama](#ip-veya-site-bloklama)
+  - [DNS testi sonuçları](#dns-testi-sonuçları)
+  - [Hız raporu ve geçmiş](#hız-raporu-ve-geçmiş)
+- [Sistem ve prosesler](#sistem-ve-prosesler)
+- [Güvenlik: puan, kill switch, yeni programlar, ev ağı](#güvenlik-puan-kill-switch-yeni-programlar-ev-ağı)
+- [Trafik raporu: kime ne kadar gitti](#trafik-raporu-kime-ne-kadar-gitti)
+- [Tarayıcı kaydı: her adresin arkasındaki gerçek site](#tarayıcı-kaydı-her-adresin-arkasındaki-gerçek-site)
+- [Otomatik kontrol ve rapor](#otomatik-kontrol-ve-rapor)
+- [Yapay zekâyı güvenlik analistin olarak bağla](#yapay-zekâyı-güvenlik-analistin-olarak-bağla)
+- [Kelimeler ne demek?](#kelimeler-ne-demek)
+- [İdeal sistem nasıl olmalı](#i̇deal-sistem-nasıl-olmalı)
+- [Yenilenme sıklığı](#yenilenme-sıklığı)
+- [Gizlilik](#gizlilik)
+- [Sınırlar](#sınırlar)
+- [Geliştiriciler için](#geliştiriciler-için)
+
 ## Ne işe yarar
 
 - **VPN gerçekten açık mı, görürsün.** Trafik VPN'den gidiyorsa ışık yeşil, gitmiyorsa kırmızıdır. VPN 8 saniyeden uzun düşerse bildirim gelir, geri gelince bir tane daha.
@@ -30,7 +57,7 @@ SysNet Monitoring tek bir bilgisayarın ağını, güvenliğini ve sistemini izl
 
 ```bash
 git clone https://github.com/canyorg/sysnet-monitoring.git
-cd sysnet
+cd sysnet-monitoring
 bash install.sh
 ```
 
@@ -40,15 +67,55 @@ Güncelleme: `git pull && bash install.sh`. IPWave'den geçiyorsan ayarların, g
 
 ## Nasıl kullanılır
 
-1. **Taşı**: paneli istediğin yere sürükle. Yerini hatırlar.
-2. **Ayrıntıları aç**: küçük oka tıkla.
-3. **IP'yi kopyala**: üstüne tıkla.
-4. **Yeni IP al**: IP'nin yanındaki yuvarlak oka (↻) bas. SysNet önce kabuğundaki `newip` alias'ını çalıştırır, yoksa `nordvpn connect` veya Mullvad'ın komutunu. Başka bir komut için: sağ tık → **Ayarlar** → **Yeni IP komutu**. Komut arka planda çalışır, yani şifre soramaz.
-5. **Hızını ölç**: **Hız** satırına (▶) tıkla. Durdurmak için tekrar tıkla. Yaklaşık 17 saniye sürer.
-6. **Geriye bak**: sağ tık → **Hız raporu** grafik ve ortalamaları, **Geçmiş** tek tek tüm testleri ve IP adreslerini gösterir.
-7. **Diğer her şey**: **Menü** düğmesi ya da sağ tık. Ekranını paylaşmadan önce IP'yi gizle, otomatik hız testinin sıklığını seç, açılışta başlamayı aç/kapat, dili değiştir.
+![Numaralı açık panel](assets/panel.tr.png)
+
+| No. | Ne görürsün | Tıklayınca ne olur |
+|---|---|---|
+| 1 | Sitelerin gördüğü genel IP adresin | Kopyalanır |
+| 2 | ↻ Yeni IP | Kabuğundaki `newip` alias'ını çalıştırır, yoksa `nordvpn connect` veya Mullvad'ın komutunu. Başka komut: sağ tık → **Ayarlar** → **Yeni IP komutu**. Komut arka planda çalışır, yani şifre soramaz. |
+| 3 | Robot: yapay zekâ | Yapay zekâ penceresini açar |
+| 4 | **Menü** | Bütün özellikleri açar. Panelin herhangi bir yerine sağ tıklamak da aynısını yapar. |
+| 5 | VPN ışığı: yeşil açık, kırmızı kapalı; kill switch açıkken çevresinde halka olur | |
+| 6 | Küçük ok | Ayrıntıları açar veya kapatır |
+| 7 | Son hız testi | Testi başlatır (yaklaşık 17 saniye), ikinci tıklama durdurur |
+| 8 | En çok trafik yapan program | Onu sistem penceresinde gösterir |
+| 9 | En çok indirdiğin (↓) ve en çok yüklediğin (↑) sunucu | Geçmiş ve beaconing ile birlikte bağlantıları açar |
+| 10 | Yerel IP'n ve Wi-Fi adı | Ev ağındaki cihazları gösterir |
+| 11 | İşlemci, sıcaklık, bellek, pil | Sistem penceresini açar |
+| 12 | Son 30 saniyenin trafiği: mavi gelen, turuncu giden | |
+
+**Bilmende fayda var**
+
+- **Paneli taşımak için** sürükle. Yerini hatırlar.
+- **Ekranını mı paylaşacaksın?** Önce Menü → **IP'yi gizle**.
+- Menüdeki **Ayarlar**: hız testinin sıklığı, sıcaklık alarmı, uyarılar, açılışta başlatma. Dil de menüde.
 
 **İlk açılış:** Bir kez VPN **kapalıyken** aç. SysNet böylece kendi sağlayıcını öğrenir ve sızıntıyı sonra tanıyabilir.
+
+### Neyi nerede bulurum?
+
+| Şunu öğrenmek istiyorsan … | Buraya bak |
+|---|---|
+| VPN'im açık mı, DNS sızıntısı var mı? | Panel: VPN ışığı ve **Test** satırı |
+| Şu an hangi program kiminle konuşuyor? | Menü → **Bağlantılar** → **Şu an** |
+| Dün gece saat 3'te ne oldu? | **Bağlantılar** → **Geçmiş** |
+| En çok hangi sitelere ve IP'lere bağlanıyorum? | **Bağlantılar** → **En çok bağlanılanlar** |
+| Düzenli olarak dışarıya haber veren bir zararlı var mı? | **Bağlantılar** → **Düzenli (beaconing)** |
+| Ev ağımda kim var, hangi işletim sistemini kullanıyor? | **LAN** satırı veya Menü → **Ev ağım** |
+| İnternet paketimi ne bitirdi? | Menü → **Trafik raporu** |
+| İnternet neden yavaş? | Menü → **Bağlantı raporu** ve **Hız raporu** |
+| Bilgisayar neden sıcak veya yavaş? | Menü → **Sistem ve prosesler** |
+| Ne kadar korunuyorum? | Menü → **Güvenlik** |
+| Bir adresi, siteyi veya programı nasıl durdururum? | Bağlantı listesinde sağ tıkla veya Menü → **Blokla** |
+| Bütün bunlar benim için ne anlama geliyor? | Robot simgesi: **Yapay zeka bağla** |
+
+**Örnek: bilgisayarda bir tuhaflık var, ne yapmalı?**
+
+1. **Güvenlik** penceresini aç, kırmızı olanları düzelt.
+2. **Bağlantılar** → **Şu an**'ı aç. Kırmızı satırlar en üsttedir. Tanımadığın programa çift tıkla.
+3. **Düzenli (beaconing)** sekmesine bak. "Şüpheli" ve "kurulu bir pakete ait değil" birlikteyse en güçlü işaret budur.
+4. Sağ tık → **programını blokla**. Hiçbir şeyi silmeden onu hemen durdurur.
+5. Emin değil misin? Yapay zekâya incelet ya da geçmişi JSON olarak kaydedip bilen birine göster.
 
 ### Satırlar ne anlama gelir
 
@@ -73,7 +140,11 @@ Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
 
 ![Bağlantılar penceresi](assets/connections.tr.png)
 
-↓ veya ↑ satırına tıkla ya da sağ tık → **Bağlantılar**. Liste canlıdır ve her bağlantı için uygulamayı, siteyi, IP'yi, portu, gelen ve giden hızı gösterir. VPN açıkken tünelin **içindeki** bağlantıları listeler, VPN sunucusunu ayrıca yazar.
+**Nedir?** Bilgisayarının şu an açık olan bütün bağlantılarının canlı listesi.
+
+**Ne işe yarar?** Verinin kime gittiğini görmek, tanımadığın bir programı bulmak ya da her şeyin gerçekten VPN'den geçtiğini kontrol etmek için.
+
+**Nasıl kullanılır?** ↓ veya ↑ satırına tıkla ya da sağ tık → **Bağlantılar**. Liste canlıdır ve her bağlantı için uygulamayı, siteyi, IP'yi, portu, gelen ve giden hızı gösterir. VPN açıkken tünelin **içindeki** bağlantıları listeler, VPN sunucusunu ayrıca yazar.
 
 - **Siteler adreslerinden tanınır.** Pek çok site Cloudflare, Fastly veya Amazon arkasındadır. SysNet, yaklaşık 400 popüler adresten oluşan sabit bir listeyi DNS'te arayıp karşılaştırır; böylece `chatgpt.com (Cloudflare)` görürsün. Listede olmayan site "site bilinmiyor (Cloudflare)" diye çıkar, aynı adresi başka bir site de kullanabilir.
 - **Ülke ve bayrak**, adresin kayıtlı olduğu yeri gösterir. Tablo uygulamanın içindedir, internette sorgu yapılmaz. Cloudflare, Google gibi firmalar aynı adresi bütün dünyada kullanır, yani yanıt veren sunucu çok daha yakında olabilir.
@@ -88,12 +159,18 @@ Mavi dalga gelen, turuncu dalga giden trafiktir (son 30 saniye).
 
 ![Bağlantı geçmişi](assets/past.tr.png)
 
-Bağlantılar penceresinde dört sekme var. **Şu an** canlı listedir. Diğerleri son 1 saate, 24 saate, 7 güne, 30 güne veya tümüne bakar; site, IP, uygulama veya port arayabilirsin.
+**Nedir?** Son 90 günün bütün bağlantılarının günlüğü; sıralamalar ve beaconing araması da içinde. Beaconing, bir programın aynı adrese hep aynı aralıkla tekrar tekrar haber vermesidir.
+
+**Ne işe yarar?** "Bilgisayarım dün gece ne yaptı?" sorusunu yanıtlamak, en çok hangi sitelere bağlandığını görmek ve düzenli ritmiyle kendini ele veren gizli zararlı yazılımı bulmak için.
+
+**Nasıl kullanılır?** Bağlantılar penceresinde dört sekme var. **Şu an** canlı listedir. Diğerleri son 1 saate, 24 saate, 7 güne, 30 güne veya tümüne bakar; site, IP, uygulama veya port arayabilirsin.
 
 - **Geçmiş** her bağlantıyı gösterir: tarih ve saat, ne kadar sürdüğü, hangi program, nereye ve ne kadar veri. Çift tıklayınca program açılır, sağ tıklayınca bloklarsın.
 - **En çok bağlanılanlar** bağlantıları siteye ve IP adresine göre sayar. Satıra çift tıklayınca geçmişte hepsini görürsün.
 - **Düzenli (beaconing)** bir adresi sabit aralıklarla arayan programları bulur; zararlı yazılımlar sunucusuna böyle komut sorar. Her biri için aralığı, ne kadar düzenli olduğunu, son 60 bağlantının resmini ve lehine ya da aleyhine olanları gösterir: kara liste, paketsiz program, bilinmeyen site, alışılmadık port.
 - **JSON indir** seçtiğin dönemi bağlantılar, sıralamalar ve düzenli bağlantılarla kaydeder; örneğin bir SIEM veya kendi betiğin için.
+
+![En çok bağlanılan siteler ve adresler](assets/top.tr.png)
 
 ![Düzenli bağlantılar](assets/beacons.tr.png)
 
@@ -103,11 +180,19 @@ Bağlantılar penceresinde dört sekme var. **Şu an** canlı listedir. Diğerle
 
 ![Bu ne? penceresi](assets/details.tr.png)
 
-Linux, başkasının programlarını yalnızca root'a tam olarak gösterir. SysNet ilk açılışta izin ister; şifreni **bir kez** girersen her bağlantının programı, dosyası ve kullanıcısı görünür, YouTube gibi QUIC siteleri de adres adres sayılır. Sonra değiştirmek için: sağ tık → **Tam görünüm**.
+**Nedir?** SysNet'e, Linux'ta yalnızca yöneticinin (root) görebildiklerini görme izni.
+
+**Ne işe yarar?** Her satırın bir adı olsun diye. Bu izin olmadan bazı sistem servisleri belirsiz kalır, insan da boşuna paniğe kapılır.
+
+**Nasıl kullanılır?** Linux, başkasının programlarını yalnızca root'a tam olarak gösterir. SysNet ilk açılışta izin ister; şifreni **bir kez** girersen her bağlantının programı, dosyası ve kullanıcısı görünür, YouTube gibi QUIC siteleri de adres adres sayılır. Sonra değiştirmek için: sağ tık → **Tam görünüm**.
 
 SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir programda tek bir hata bütün bilgisayarı ele verirdi. Onun yerine küçük bir servis (`sysnet-view`) root olarak çalışır ve bilgisayarla başlar. Yalnızca senin kullanıcına cevap verir, komut kabul etmez, program parametrelerini göstermez. Değişiklikler her zaman şifreni ister. İzin vermezsen SysNet sistem servislerinin adını yine gösterir.
 
 ### Risk puanı
+
+**Nedir?** Her adres için yeşilden kırmızıya, 1 ile 10 arasında bir puan.
+
+**Ne işe yarar?** IP adreslerinden hiç anlamasan bile hangi bağlantıya bakman gerektiğini tek bakışta görmek için.
 
 | Puan | Anlamı |
 |---|---|
@@ -115,13 +200,17 @@ SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir prog
 | 4–6, sarı | Bir veya iki kara listede. Çoğu zaman yanlış alarmdır. |
 | 7–10, kırmızı | Üç ve daha fazla kara listede ya da suçluların yönettiği bir ağda (Spamhaus DROP). Satır kırmızı olur ve en üste çıkar. |
 
-Nedeni görmek için fareyi puanın üstüne getir. SysNet [IPsum](https://github.com/stamparm/ipsum) ve [Spamhaus DROP](https://www.spamhaus.org/drop/) listelerini günde bir indirir ve karşılaştırmayı **senin bilgisayarında** yapar; hangi adresleri kullandığını kimse öğrenmez. Pencere kapalıyken de 10 saniyede bir bakar ve her kırmızı adres için en çok günde bir bildirim gönderir. Aradaki çok kısa bağlantılar gözden kaçabilir. 1 puan adresin güvenli olduğunu, kırmızı da virüs olduğunu kanıtlamaz: önce uygulamaya bak. Kapatmak için sağ tık → **Ayarlar** → **Riskli adreslerde uyar**.
+**Nasıl kullanılır?** Nedeni görmek için fareyi puanın üstüne getir. SysNet [IPsum](https://github.com/stamparm/ipsum) ve [Spamhaus DROP](https://www.spamhaus.org/drop/) listelerini günde bir indirir ve karşılaştırmayı **senin bilgisayarında** yapar; hangi adresleri kullandığını kimse öğrenmez. Pencere kapalıyken de 10 saniyede bir bakar ve her kırmızı adres için en çok günde bir bildirim gönderir. Aradaki çok kısa bağlantılar gözden kaçabilir. 1 puan adresin güvenli olduğunu, kırmızı da virüs olduğunu kanıtlamaz: önce uygulamaya bak. Kapatmak için sağ tık → **Ayarlar** → **Riskli adreslerde uyar**.
 
 ### IP veya site bloklama
 
 ![Blokla penceresi](assets/block.tr.png)
 
-Yalnızca Linux'ta. Bağlantılar listesinde bir satıra sağ tıklayıp IP'sini blokla ya da panele sağ tık → **Blokla** de ve bir IP, bir aralık (`203.0.113.0/24`) veya site yaz. Süre olarak 15 dakika, 1, 3 veya 8 saat, 1 veya 7 gün ya da süresiz seçebilirsin. Süreyi sonradan değiştirmek, örneğin sınırsız yapmak için satırı seç, yeni süreyi seç ve **Süreyi değiştir**'e bas ya da satıra sağ tıkla. Linux her değişiklikte şifreni sorar.
+**Nedir?** Bir adresi veya siteyi bir süreliğine ya da tamamen bilgisayarından kesen bir anahtar.
+
+**Ne işe yarar?** Şüpheli bir bağlantıyı hemen durdurmak veya ders çalışırken dikkatini dağıtan siteleri kapatmak için.
+
+**Nasıl kullanılır?** Yalnızca Linux'ta. Bağlantılar listesinde bir satıra sağ tıklayıp IP'sini blokla ya da panele sağ tık → **Blokla** de ve bir IP, bir aralık (`203.0.113.0/24`) veya site yaz. Süre olarak 15 dakika, 1, 3 veya 8 saat, 1 veya 7 gün ya da süresiz seçebilirsin. Süreyi sonradan değiştirmek, örneğin sınırsız yapmak için satırı seç, yeni süreyi seç ve **Süreyi değiştir**'e bas ya da satıra sağ tıkla. Linux her değişiklikte şifreni sorar.
 
 - **IP adresleri** güvenlik duvarında iki yönde bloklanır, VPN açıkken de. Açık bağlantılar hemen kopar. Tek bir adres birçok siteye hizmet edebilir; adres Cloudflare, Google gibi bir firmanınsa veya senin DNS ya da VPN sunucunsa SysNet önce uyarır.
 - **Siteler** adlarıyla `/etc/hosts` üzerinden, `www.` ve `m.` ile birlikte bloklanır. Diğer alt alan adlarının ve sitenin video yüklediği sunucuların adı başkadır. Bir siteyi bloklamak için IP'sini değil adını yaz.
@@ -129,6 +218,12 @@ Yalnızca Linux'ta. Bağlantılar listesinde bir satıra sağ tıklayıp IP'sini
 - **Yardımcıdır, kilit değildir.** Yönetici şifresini bilen kaldırabilir; kendi proxy'si veya VPN eklentisi olan bir tarayıcı da site blokunu aşabilir.
 
 ### DNS testi sonuçları
+
+**Nedir?** DNS, `example.com` gibi adları IP adresine çevirir. Test, bunu senin için kimin yaptığını bulur.
+
+**Ne işe yarar?** Sorguyu kim yanıtlıyorsa girdiğin her siteyi görür. VPN açıkken yanıt kendi sağlayıcından geliyorsa buna DNS sızıntısı denir.
+
+**Nasıl kullanılır?** Adres her değiştiğinde kendiliğinden çalışır. Hemen başlatmak için: sağ tık → **DNS testini çalıştır**. Sonuç **Test** satırında yazar.
 
 | Sonuç | Anlamı |
 |---|---|
@@ -141,7 +236,11 @@ Yalnızca Linux'ta. Bağlantılar listesinde bir satıra sağ tıklayıp IP'sini
 
 ![Hız raporu](assets/speeds.tr.png)
 
-Rapor son günün, haftanın, ayın veya tüm zamanların hızlarını gösterir: grafik, VPN'li ve VPN'siz ortalamalar, günün saatlerine göre ortalamalar ve kaç testin yavaş olduğu. Tek bir testi görmek için fareyi grafiğin üstüne getir. Raporu kopyalayabilir veya örneğin sağlayıcına göndermek için CSV olarak kaydedebilirsin.
+**Nedir?** Hız testlerinin grafik ve ortalamalarla kaydı.
+
+**Ne işe yarar?** Hattın yavaş olduğunu sağlayıcına kanıtlamak, suçun VPN'de mi yoksa akşam yoğunluğunda mı olduğunu görmek için.
+
+**Nasıl kullanılır?** Rapor son günün, haftanın, ayın veya tüm zamanların hızlarını gösterir: grafik, VPN'li ve VPN'siz ortalamalar, günün saatlerine göre ortalamalar ve kaç testin yavaş olduğu. Tek bir testi görmek için fareyi grafiğin üstüne getir. Raporu kopyalayabilir veya örneğin sağlayıcına göndermek için CSV olarak kaydedebilirsin.
 
 ![Geçmiş penceresi](assets/history.tr.png)
 
@@ -151,7 +250,11 @@ Rapor son günün, haftanın, ayın veya tüm zamanların hızlarını gösterir
 
 ![Sistem penceresi](assets/system.tr.png)
 
-Paneldeki **App** düğmesine ya da **Sistem** satırına tıkla veya sağ tık → **Sistem ve prosesler**.
+**Nedir?** btop tarzı bir görev yöneticisi: işlemci, bellek, disk, batarya ve çalışan bütün programlar.
+
+**Ne işe yarar?** Fanın neden bağırdığını, bilgisayarın neden yavaşladığını ve pilin ne kadar sağlıklı olduğunu görmek, takılan programı kapatmak için.
+
+**Nasıl kullanılır?** Paneldeki **App** düğmesine ya da **Sistem** satırına tıkla veya sağ tık → **Sistem ve prosesler**.
 
 - **İşlemci**: toplam kullanım, her çekirdeğin kullanımı ve sıcaklığı, hızı ve yük ortalaması. İki iş parçacığı bir çekirdeği paylaşır, bu yüzden sıcaklıkları aynıdır. Yük ortalaması, son 1, 5 ve 15 dakikada kaç işin aynı anda çalışmak istediğidir; çekirdek sayısının altındaysa sorun yoktur.
 - **Bellek ve disk**: ne kadar dolu, ne kadar boş. "Boş" bellek, programların hemen alabileceği miktardır.
@@ -166,11 +269,18 @@ Paneldeki **App** düğmesine ya da **Sistem** satırına tıkla veya sağ tık 
 
 ![Güvenlik penceresi](assets/security.tr.png)
 
-Sağ tık → **Güvenlik**.
+**Nedir?** Güvenliğinin genel kontrolü, internete çıkmış programların listesi ve ev ağındaki cihazların listesi.
+
+**Ne işe yarar?** Neyin eksik olduğunu görüp düzeltmek, yeni bir programı veya yabancı bir cihazı fark etmek ve VPN düştüğünde de korunmak için.
+
+**Nasıl kullanılır?** Sağ tık → **Güvenlik**.
 
 - **Puan.** Güncellemeler, disk şifreleme, güvenlik duvarı, ağa açık servisler, SELinux/AppArmor, ekran kilidi, Wi-Fi şifrelemesi, DNS sızıntısı, kill switch ve daha fazlası. Bir satırı seçince neden önemli olduğu ve ne yapacağın yazar; bazılarını SysNet **Şimdi düzelt** ile kendisi yapar. Yalnızca okuyabildiklerini sayar, yüksek puan garanti değildir. Windows'ta daha az şey kontrol edilir.
 - **Kill switch** (Linux). Menüden, VPN'e bağlıyken aç. VPN düşerse programlar internete çıkamaz, VPN gelince devam ederler. Yeniden başlatınca da geçerlidir. VPN noktasının çevresindeki halka açık olduğunu gösterir. Ev ağın çalışır; VPN'in yeniden bağlanabilmesi için sistem servisleri de çıkabilir. Sanal makineler ve konteynerler kapsam dışıdır. **Otel veya kafe Wi-Fi'ında giriş yapmadan önce kapat.**
 - **Yeni programlar.** SysNet bir gün boyunca programlarını öğrenir, sonra ilk kez internete çıkan her programı haber verir. **Programlar** sekmesinde hepsi, kurulduğu paket ve verisiyle durur. "Paket yok" kendi indirdiğin bir şey olabilir; tanımıyorsan incele.
+
+  ![İnternete çıkmış programlar](assets/programs.tr.png)
+
 - **Bir programı bloklama** (Linux). Programa ya da bağlantısına sağ tık → **programını blokla**. Hangi adresi denerse denesin çıkamaz, açık bağlantıları hemen kopar, başlattığı programlar da bloklanır. Dosyasını kopyalayıp başka adla çalıştıran bir program bunu aşabilir.
 - **Ev ağım.** **Cihazları ara**, ağındaki cihazları yerel IP'si, işletim sistemi, üreticisi ve adıyla gösterir; paneldeki **LAN** satırına tıklamak da aynısını yapar. 15 dakikada bir bakıp yeni cihazı bildirir. Bu özellik açık gelir, ama SysNet yeni bir ağda önce "bu senin ağın mı?" diye bir kez sorar; hayır dediğin ağı hiç taramaz. **Yalnızca kendi ağında kullan**, yurtta veya iş yerinde değil. NordVPN ev ağını engelliyorsa: `nordvpn set lan-discovery on`.
 
@@ -182,7 +292,11 @@ Sağ tık → **Güvenlik**.
 
 ![Trafik raporu](assets/traffic.tr.png)
 
-Yalnızca Linux'ta. Sağ tık → **Trafik raporu**, her siteden ne kadar indirdiğini ve oraya ne kadar yüklediğini gösterir. Bugün, 7 gün, 30 gün veya tümünü seç; siteye, IP adresine, uygulamaya veya ülkeye göre grupla. Sıralamak için sütuna tıkla: **↑ Upload** verinin en çok kime gittiğini gösterir. Arama yapabilir, "+2" yazan hücrenin üstüne gelip hepsini görebilir, satıra sağ tıklayıp bloklayabilir veya raporu CSV olarak kaydedebilirsin.
+**Nedir?** Verinin faturası: kimden ne kadar aldın, kime ne kadar gönderdin.
+
+**Ne işe yarar?** İnternet paketini neyin bitirdiğini ve bir programın gereğinden fazla veri yükleyip yüklemediğini görmek için.
+
+**Nasıl kullanılır?** Yalnızca Linux'ta. Sağ tık → **Trafik raporu**, her siteden ne kadar indirdiğini ve oraya ne kadar yüklediğini gösterir. Bugün, 7 gün, 30 gün veya tümünü seç; siteye, IP adresine, uygulamaya veya ülkeye göre grupla. Sıralamak için sütuna tıkla: **↑ Upload** verinin en çok kime gittiğini gösterir. Arama yapabilir, "+2" yazan hücrenin üstüne gelip hepsini görebilir, satıra sağ tıklayıp bloklayabilir veya raporu CSV olarak kaydedebilirsin.
 
 - **TCP bağlantılarını çekirdek sayar**, bu yüzden miktarlar gerçeğe çok yakındır. Paket başlıkları ve iki bakış arasındaki 10 saniyede açılıp kapanan bağlantılar eksik kalır.
 - **UDP/QUIC.** YouTube, Google ve pek çok Cloudflare sitesi tarayıcıda bunu kullanır. **Tam görünüm** açıkken adres adres sayılır; kapalıyken hangi siteye gittiği görülemez ve kendi satırında durur. Tam site adları için tarayıcı kaydını kullan.
@@ -192,7 +306,11 @@ Yalnızca Linux'ta. Sağ tık → **Trafik raporu**, her siteden ne kadar indird
 
 ![Tarayıcı kaydı](assets/browser.tr.png)
 
-SysNet dışarıdan bakınca siteyi yalnızca adresinden tahmin edebilir. Tarayıcı ise, QUIC dahil, kesin bilir. Sağ tık → **Tarayıcı kaydı**; Brave, Chrome, Chromium, Edge ve Vivaldi'nin yazabildiği ağ kaydını okur.
+**Nedir?** Tarayıcının birkaç dakika boyunca kendi bağlantılarını yazdığı kayıt.
+
+**Ne işe yarar?** Siteyi tahmin etmek yerine kesin bilmek ve verini bir yere gönderen eklentileri yakalamak için.
+
+**Nasıl kullanılır?** SysNet dışarıdan bakınca siteyi yalnızca adresinden tahmin edebilir. Tarayıcı ise, QUIC dahil, kesin bilir. Sağ tık → **Tarayıcı kaydı**; Brave, Chrome, Chromium, Edge ve Vivaldi'nin yazabildiği ağ kaydını okur.
 
 - **Kayıtla başlat** (Linux): tarayıcıyı ve 1–15 dakikalık süreyi seç. Tarayıcı açıksa SysNet önce sorar, onu düzgünce kapatır ve sekmelerinle yeniden açar. Kayıt kendiliğinden biter ve okunduktan sonra silinir. Yeniden başlatırken gizli pencereler ve göndermediğin yazılar kaybolur. Eski tarayıcılarda (137 öncesi) kaydı bitirmek için tarayıcıyı kapat.
 - **Elle**: `brave://net-export` (`chrome://net-export`) sayfasını aç, "Strip private information" seçili kalsın, kaydı başlat ve durdur. Pencere açıkken SysNet dosyayı İndirilenler'de bulur. Dosyada gezdiğin sayfalar yazar, işin bitince sil.
@@ -201,7 +319,11 @@ Her sunucuyu istek sayısı, miktar, adres, ülke, risk ve **onu hangi sayfanın
 
 ## Otomatik kontrol ve rapor
 
-SysNet açıkken **üç saatte bir kendisi hız testi yapar**. Sağ tık → **Ayarlar** → **Otomatik hız testi** ile 1, 6, 12 veya 24 saat seçebilir ya da kapatabilirsin. Aynı ağda beş dakika geçmesini ve hattı kimsenin kullanmamasını bekler, kotalı olarak işaretlenmiş bağlantılarda test yapmaz. İyi sonuçlar sessizce geçmişe yazılır.
+**Nedir?** Kendi kendine çalışan ve yalnızca bir sorun olunca haber veren hız testi.
+
+**Ne işe yarar?** Elle test etmeden hattın bozulduğunu fark etmek ve ne yapacağına dair öneri almak için.
+
+**Nasıl kullanılır?** SysNet açıkken **üç saatte bir kendisi hız testi yapar**. Sağ tık → **Ayarlar** → **Otomatik hız testi** ile 1, 6, 12 veya 24 saat seçebilir ya da kapatabilirsin. Aynı ağda beş dakika geçmesini ve hattı kimsenin kullanmamasını bekler, kotalı olarak işaretlenmiş bağlantılarda test yapmaz. İyi sonuçlar sessizce geçmişe yazılır.
 
 Sonuç düşükse üç dakika sonra tekrar ölçer. Ancak yine düşükse bildirim gelir; aynı sorun için en çok 12 saatte bir. **Önerileri göster** raporu açar; rapora sağ tık → **Bağlantı raporu** ile de ulaşırsın.
 
@@ -217,7 +339,11 @@ SysNet **bilgisayar açılınca kendiliğinden başlar**. Bunu menüden kapatabi
 
 ![Yapay zekâ güvenlik analisti](assets/ai.tr.png)
 
-Claude veya ChatGPT bilgisayarını L3 seviyesinde bir güvenlik analisti gibi inceler. **Kapalı gelir.** IP'nin sağındaki robot simgesine tıkla ya da sağ tık → **Yapay zeka bağla**. Simge yerine kendi resmini de koyabilirsin: sağ tık → **Ayarlar** → **Yapay zeka simgesi**.
+**Nedir?** Kendi API anahtarınla Claude veya ChatGPT bağlantısı.
+
+**Ne işe yarar?** Neyin neden şüpheli olduğunu ve ne yapman gerektiğini sana sade bir dille anlatsın, onay verirsen düzeltsin diye.
+
+**Nasıl kullanılır?** Claude veya ChatGPT bilgisayarını L3 seviyesinde bir güvenlik analisti gibi inceler. **Kapalı gelir.** IP'nin sağındaki robot simgesine tıkla ya da sağ tık → **Yapay zeka bağla**. Simge yerine kendi resmini de koyabilirsin: sağ tık → **Ayarlar** → **Yapay zeka simgesi**.
 
 1. Claude veya ChatGPT'yi seç, **Anahtar al**'a tıkla. API kullanımı Claude ve ChatGPT aboneliğinden ayrı ücretlendirilir.
 2. Anahtarı yapıştır, **Bağla**'ya bas. Masaüstünün anahtarlığı varsa (`secret-tool`) oraya, yoksa yalnızca senin okuyabildiğin bir dosyaya kaydedilir.
@@ -242,6 +368,25 @@ Geri almak için: blokları Blokla penceresinden kaldır, `/etc/NetworkManager/c
 - **Bilgisayarından ne çıkar**: tam olarak bu veriler, yani son bir haftada hangi site ve uygulamaları kullandığın da. Kendi IP'n, Wi-Fi adı, kullanıcı adı, dosyalar, sayfa içerikleri ve program parametreleri gitmez.
 - **Ücreti**: hazır seçili küçük modellerle genelde bir sent civarında veya altında. Büyük modeller daha ayrıntılı inceler ve çok daha pahalıdır. Harcanan token sayısı her raporun altında yazar.
 - **Ne yapamaz**: paketlerin içeriğini görmez, iki yönde de yanılabilir. SysNet onun yazdığı komutları asla çalıştırmaz. Bir komutu kullanmadan önce kontrol et.
+
+## Kelimeler ne demek?
+
+| Kelime | Kısaca |
+|---|---|
+| IP adresi | Bir ağdaki bilgisayarı tanıtan numara. **Genel** olanı siteler görür, **yerel** olanı yalnızca ev ağın. |
+| VPN | Başka bir bilgisayara giden şifreli tünel. Siteler senin yerine onun adresini görür. |
+| DNS | İnternetin telefon rehberi: bir adın IP adresini bulur. |
+| Ping | Küçük bir paketin sunucuya gidip dönme süresi. Görüşme ve oyun için düşük olması iyidir. |
+| Paket kaybı | Yerine hiç ulaşmayan paketlerin oranı. |
+| Port | Bilgisayardaki numaralı kapı. 443 şifreli web trafiği, 22 SSH'tır. |
+| TCP, UDP, QUIC | Veri gönderme yolları. QUIC, örneğin YouTube'un kullandığı, UDP üstünde çalışan hızlı web protokolüdür. |
+| Güvenlik duvarı | Hangi bağlantının girip çıkabileceğine karar verir. |
+| Kill switch | VPN düşünce programlarının internetini keser, böylece gerçek adresini ele vermezler. |
+| Beaconing | Bir programın sunucuya düzenli aralıklarla haber vermesi. Zararlı yazılımlar için tipiktir, ama e-posta ve sohbet de böyle yapar. |
+| Kara liste | Başkalarına saldırmış adreslerin herkese açık listesi. |
+| Proses | Çalışan program. Tek programın birçok prosesi olabilir. |
+| Root | Linux'un yönetici hesabı. |
+| MAC adresi | Ağ kartının sabit numarası. Başındaki kısım üreticiyi gösterir. |
 
 ## İdeal sistem nasıl olmalı
 
@@ -299,7 +444,7 @@ Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (9
 - VPN, ağ bağdaştırıcısından tanınır. Router'da çalışan VPN veya kendi bağdaştırıcısı olmayan IPsec görülmez.
 - Tam görünüm kapalıyken QUIC ve diğer UDP trafiği bir uygulamaya bağlanamaz. Trafiğin çoğu buysa panel bunu yazar.
 - Tam görünüm, kill switch ve program bloklama nftables ve systemd ister; program bloklama ayrıca cgroup v2 (Fedora, Ubuntu 22.04+, Debian 11+).
-- Windows bağlantı başına hızı yalnızca yöneticilere gösterir, bu yüzden orada listede hız yoktur.
+- Windows bağlantı başına hızı yalnızca yöneticilere gösterir, bu yüzden orada listede hız, geçmişte de veri miktarı yoktur.
 - Bloklama nftables ve systemd olan Linux'ta çalışır (Fedora, Ubuntu, Debian), Windows'ta yoktur.
 - Veri toplamı yalnızca SysNet çalışırken sayılır.
 - Windows 11, konum erişimi kapalıysa Wi-Fi adını gizleyebilir.
