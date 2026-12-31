@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-from .probe import NO_WINDOW, WIN
+from .probe import NO_WINDOW, WIN, tool_path
 
 TIMEOUT = 90
 CLIENTS = (("nordvpn", "nordvpn connect"), ("mullvad", "mullvad reconnect --wait"))
@@ -18,7 +18,7 @@ NOISE = re.compile(r"cannot set terminal process group|no job control in this sh
 def shell(command: str) -> list[str]:
     """Aliases and functions only exist in an interactive shell."""
     if WIN:
-        return ["cmd", "/c", command]
+        return [tool_path("cmd"), "/c", command]
     return [os.environ.get("SHELL") or "/bin/bash", "-i", "-c", command]
 
 

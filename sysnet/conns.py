@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import re
 import socket
 import threading
@@ -76,7 +75,7 @@ class Flow:
     @property
     def system(self) -> bool:
         """Runs for the computer and not for a person"""
-        return not self.app or "/system.slice/" in self.unit
+        return not self.app or self.unit.startswith("/system.slice/")
 
     @property
     def total(self) -> float:
@@ -147,7 +146,7 @@ def split_address(text: str) -> tuple[str, int]:
 
 
 # ss leaves the state out where only one is possible, as with UDP
-_LINE = re.compile(r'^(?:[A-Z][\w-]*\s+)?\d+\s+\d+\s+(\S+)\s+(\S+)(?:\s+users:\(\("([^"]+)")?')
+_LINE = re.compile(r'^(?:[A-Z][\w-]*\s+)?\d+\s+\d+\s+(\S+)\s+(\S+)(?:\s+users:\(\("([^"]*)",pid=(\d+),fd=\d+\)\S*)?(.*)')
 
 
 def outward(ip: str) -> bool:
@@ -182,27 +181,28 @@ class Socket:
 
     @property
     def system(self) -> bool:
-        return not self.app or "/system.slice/" in self.unit
+        return not self.app or self.unit.startswith("/system.slice/")
 
 
 def parse_ss(text: str) -> dict[tuple, Socket]:
     """{(local, remote): socket}, without this computer talking to itself"""
     out = {}
-    for line in text.splitlines():
+    for line in block.tidy_ss(text).splitlines():
         m = _LINE.match(line)
         if not m:
             continue
         ip, port = split_address(m[2])
         if not port or ipaddress.ip_address(ip).is_loopback:
             continue
+        # The control group is named by the user as well, so nothing after its beginning may stand for what comes before.
+        before, _, after = m[5].partition(" cgroup:")
 
-        def number(name):
-            f = re.search(rf"\b{name}[:=](\d+)", line)
-            return int(f[1]) if f else 0
-        group = re.search(r"\bcgroup:(/\S*)", line)
-        unit = group[1] if group else ""
-        out[m[1], m[2]] = Socket(m[3] or unit_name(unit), number("bytes_received"), number("bytes_acked"),
-                                 number("pid"), unit, str(number("uid")) if "ino:" in line else "",
+        def number(name, part):
+            f = re.findall(rf"(?<!\S){name}[:=](\d+)", part)
+            return int(f[-1]) if f else 0
+        unit = after.split(" ")[0] if after.startswith("/") else ""
+        out[m[1], m[2]] = Socket(m[3] or unit_name(unit), number("bytes_received", after or before), number("bytes_acked", after or before),
+                                 int(m[4] or 0), unit, str(number("uid", before)) if "ino:" in before else "",
                                  line.startswith("SYN-SENT"))
     return out
 
@@ -363,7 +363,7 @@ class Connections:
     @staticmethod
     def _exe(pid: int) -> str:
         try:
-            return os.readlink(f"/proc/{pid}/exe") if pid else ""
+            return block.exe_of(pid) if pid else ""
         except OSError:                            # another user's program
             return ""
 
@@ -395,6 +395,18 @@ class Connections:
         return snap
 
 
+HOSTNAME = re.compile(r"[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63}){1,20}")
+
+
+def has_address(name: str, ip: str) -> bool:
+    """Whoever owns an address writes its reverse name and can claim to be google.com.
+    Only the real owner of the name can point it back at the address."""
+    try:
+        return ip in {str(ipaddress.ip_address(a[4][0].split("%")[0])) for a in socket.getaddrinfo(name, 443, type=socket.SOCK_STREAM)}
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
 # In front of other people's websites, or rented out to them
 HOSTS = {"Cloudflare", "Fastly", "Akamai", "Amazon CloudFront", "Amazon AWS", "Google Cloud"}
 VIRTUAL = "VPN/proxy"                            # addresses that exist only inside this computer
@@ -406,8 +418,9 @@ class Names:
     the owner of the network, and the website behind a shared address."""
     KEEP = 1000
 
-    def __init__(self, resolve=lambda ip: socket.gethostbyaddr(ip)[0], owner=network_owner, sites=None):
-        self._resolve, self._owner, self._known = resolve, owner, OrderedDict()
+    def __init__(self, resolve=None, owner=network_owner, sites=None, confirm=None):
+        self._resolve, self._owner, self._known = resolve or (lambda ip: socket.gethostbyaddr(ip)[0]), owner, OrderedDict()
+        self._confirm = confirm or (has_address if resolve is None else lambda name, ip: True)
         self._owners: dict[str, str] = {}
         self.sites = sites or SiteMap()
         self.servers: list[str] = []             # DNS servers in use
@@ -435,6 +448,8 @@ class Names:
             ip = self._queue.get()
             try:
                 name = self._resolve(ip).rstrip(".").lower()
+                if name and not (HOSTNAME.fullmatch(name) and self._confirm(name, ip)):
+                    name = ""
             except (OSError, UnicodeError):
                 name = ""
             if not name:

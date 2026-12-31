@@ -33,6 +33,7 @@ SysNet Monitoring tek bir bilgisayarın ağını, güvenliğini ve sistemini izl
 - [Yenilenme sıklığı](#yenilenme-sıklığı)
 - [Gizlilik](#gizlilik)
 - [Sınırlar](#sınırlar)
+- [SysNet kendini nasıl korur](#sysnet-kendini-nasıl-korur)
 - [Geliştiriciler için](#geliştiriciler-için)
 
 ## Ne işe yarar
@@ -450,6 +451,17 @@ Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (9
 - Windows 11, konum erişimi kapalıysa Wi-Fi adını gizleyebilir.
 - Hız testi en yakın Cloudflare sunucusuna giden yolu ölçer. Başka testler başka sunucu kullanır ve farklı sonuç verir. SysNet'in Cloudflare ile bağlantısı yoktur.
 - IPv6 yalnızca genel IPv4 yoksa gösterilir.
+
+## SysNet kendini nasıl korur
+
+Güvenliğini izleyen bir araç, kendisi zayıf nokta olmamalı. Her değişiklik GitHub'da otomatik saldırı testlerinden geçer.
+
+- **Az yetki.** Pencere senin kullanıcınla çalışır. Yalnızca iki küçük parça, şifrenden sonra root olarak çalışır; hiçbir şey ağdan bağlantı beklemez.
+- **Her şeye şüpheyle bakar.** Bir program sahte bir adın veya başka bir dosyanın arkasına saklanamaz ("other file" yazar). Bir sunucu da, ad gerçekten ona ait değilse kendini Google diye tanıtamaz.
+- **Yalnızca bilinen dosyalar.** `install.sh` her kütüphaneyi bilinen özetiyle (checksum) karşılaştırır, güncelleme başarısız olursa eski sürümü korur.
+- **Hatalar** veri klasöründeki `errors.log` dosyasına yazılır. Birine göndermeden önce içine bak, program ve klasör adları içerebilir.
+
+Virüs tarayıcısı değildir; zaten ele geçirilmiş bir bilgisayar ona yalan söyleyebilir. Ayrıntılar ve sorun bildirme: [SECURITY.md](SECURITY.md).
 
 ## Geliştiriciler için
 

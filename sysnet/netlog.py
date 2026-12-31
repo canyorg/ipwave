@@ -41,6 +41,15 @@ def _host(url: str) -> str:
         return ""
 
 
+def _number(x) -> int:
+    """A time or an amount; 0 if it is something else"""
+    try:
+        n = int(x)
+        return n if 0 <= n < 1 << 53 else 0
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
 def _group_host(group: str) -> str:
     """'pm/https://pypi.org <https://pypi.org same_site>' -> 'pypi.org'"""
     m = re.search(r"\b(?:https?|wss?)://(\[[^\]]+\]|[^\s/:<]+)", group)
@@ -77,7 +86,7 @@ def _events(path: Path):
             line = line[:-2] if last else line.rstrip(",")
             if line.startswith('"polledData"'):
                 try:
-                    yield {"polled": json.loads(re.sub(r"\}\s*$", "", line.split(":", 1)[1].strip()) or "null")}
+                    yield {"polled": json.loads(re.sub(r"\}\s*$", "", line.partition(":")[2].strip()) or "null")}
                 except ValueError:
                     pass
             elif line.startswith("{"):
@@ -119,7 +128,7 @@ def parse(path: str | Path) -> dict:
     try:
         kinds = {v: k for k, v in constants["logEventTypes"].items()}
         errors = {v: k for k, v in constants["netError"].items()}
-        offset = int(constants.get("timeTickOffset", 0))
+        offset = _number(constants.get("timeTickOffset", 0))
     except (KeyError, TypeError, ValueError, AttributeError):
         raise NotALog("not a browser network log") from None
     hosts: dict[str, Host] = defaultdict(Host)
@@ -146,10 +155,10 @@ def parse(path: str | Path) -> dict:
         except (KeyError, TypeError):
             continue
         if kind in ("SOCKET_BYTES_RECEIVED", "SOCKET_BYTES_SENT"):
-            traffic[source][kind.endswith("SENT")] += p.get("byte_count", 0)
+            traffic[source][kind.endswith("SENT")] += _number(p.get("byte_count", 0))
             continue
         if kind in ("QUIC_SESSION_PACKET_RECEIVED", "QUIC_SESSION_PACKET_SENT"):
-            traffic[source][kind.endswith("SENT")] += p.get("size", 0)
+            traffic[source][kind.endswith("SENT")] += _number(p.get("size", 0))
             if p.get("peer_address") and source not in socket_ip:
                 socket_ip[source] = split_address(p["peer_address"])[0]
             continue
@@ -160,7 +169,7 @@ def parse(path: str | Path) -> dict:
                 if not _outside(host) or not url.startswith(("http:", "https:", "ws:", "wss:")):
                     continue
                 count += 1
-                at = offset + int(e.get("time", 0))
+                at = offset + _number(e.get("time", 0))
                 first, last = min(first or at, at), max(last or at, at)
                 requests[source] = host
                 h = hosts[host]

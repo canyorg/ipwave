@@ -8,11 +8,13 @@ import math
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import zipfile
 from collections import deque
 from datetime import datetime, timedelta
@@ -25,18 +27,19 @@ if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb;wayland")
 
 import psutil
-from PySide6.QtCore import (QDir, QLocale, QLockFile, QObject, QPoint, QPointF, QRect, QRectF,
+from PySide6.QtCore import (QLocale, QLockFile, QObject, QPoint, QPointF, QRect, QRectF,
                             QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtNetwork import QNetworkInformation
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
-                               QLabel, QLineEdit, QMenu, QMessageBox,
+                               QLabel, QLineEdit, QMenu,
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import advice, ai, block, conns, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
+from . import __version__, advice, ai, block, conns, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
 from .i18n import LANGUAGES, T
+from .qsafe import QMessageBox, plain, popup, retire
 
 HERE = Path(__file__).resolve().parent
 W, H, PAD = 312, 168, 12
@@ -44,7 +47,7 @@ IP_WIDTH = 120
 APP_ROW, LAN_ROW = 6, 10      # lines of the busiest program and of the home network
 MORE = 128             # extra height when the details are open
 SAMPLE_MS = 500        # traffic reading
-FRAME_MS = 50          # wave animation
+FRAME_MS = 66          # wave animation
 POINTS = 60            # 30 seconds of history
 IP_EVERY = 60          # seconds between public IP checks
 RETRY_EVERY = 10       # same, while offline
@@ -660,7 +663,7 @@ class Panel(QWidget):
         self.update()
 
     def _tooltip(self):
-        self.setToolTip("" if self.hidden else self.details())
+        self.setToolTip("" if self.hidden else plain(self.details()))
 
     def set_nic(self, nic, vpn, lan):
         if (nic, vpn) != (self.nic, self.vpn):      # the old address no longer applies
@@ -778,6 +781,7 @@ class Panel(QWidget):
     def show_system(self, search=""):
         from .syswindow import SystemWindow
         if not (self._system_window and self._system_window.isVisible()):
+            retire(self._system_window)
             self._system_window = SystemWindow(self)
             self._system_window.show()
             self.watch_system(True)
@@ -918,6 +922,9 @@ class Panel(QWidget):
 
     def show_details(self, flow):
         from .safetywindow import DetailsWindow
+        for w in self._detail_windows:
+            if not w.isVisible():
+                retire(w)
         self._detail_windows = [w for w in self._detail_windows if w.isVisible()]
         window = DetailsWindow(self, flow)
         self._detail_windows.append(window)
@@ -1040,6 +1047,7 @@ class Panel(QWidget):
     def show_safety(self, tab=0):
         from .safetywindow import SafetyWindow
         if not (self._safety_window and self._safety_window.isVisible()):
+            retire(self._safety_window)
             self._safety_window = SafetyWindow(self, tab)
             self._safety_window.show()
             self.check_health()
@@ -1089,7 +1097,9 @@ class Panel(QWidget):
             box = QMessageBox(QMessageBox.Icon.Question, "SysNet Monitoring", T["lan_ask"].format(net=area), QMessageBox.StandardButton.Cancel, parent)
             own = box.addButton(T["lan_own"], QMessageBox.ButtonRole.AcceptRole)
             box.exec()
-            if box.clickedButton() is own:
+            yes = box.clickedButton() is own
+            box.deleteLater()
+            if yes:
                 self.look_at_lan(place)
         if self._safety_window:
             self._safety_window.fill_devices()
@@ -1400,6 +1410,7 @@ class Panel(QWidget):
     def show_browser(self):
         from .browserwindow import BrowserWindow
         if not (self._browser_window and self._browser_window.isVisible()):
+            retire(self._browser_window)
             self._browser_window = BrowserWindow(self)
             self._browser_window.show()
         self._browser_window.raise_()
@@ -1510,6 +1521,7 @@ class Panel(QWidget):
     def show_ai(self):
         from .aiwindow import AiWindow
         if not (self._ai_window and self._ai_window.isVisible()):
+            retire(self._ai_window)
             self._ai_window = AiWindow(self)
             self._ai_window.show()
         self._ai_window.raise_()
@@ -1641,8 +1653,10 @@ class Panel(QWidget):
             self.open_from_alert(self.alert_report)
 
     def show_report(self):
+        if not self.speeds.last:                 # an old notification after the history was deleted
+            return
         if self._report_window:
-            self._report_window.close()
+            retire(self._report_window)
         self._report_window = ReportWindow(self)
         self._report_window.show()
         self._report_window.raise_()
@@ -1663,7 +1677,7 @@ class Panel(QWidget):
         self.peak += (target - self.peak) * 0.15
         if self.newip_busy:
             self.update(self.new_rect())
-        if any(self.down) or any(self.up):   # nothing to animate on a flat line
+        if (any(self.down) or any(self.up)) and self.isVisible() and not self.isMinimized():   # nothing to animate on a flat line
             self.update(self.wave_rect())
 
     # -- text
@@ -1780,7 +1794,7 @@ class Panel(QWidget):
     def ip_rect(self) -> QRect:
         return QRect(PAD, 9, IP_WIDTH, 22)
 
-    def paintEvent(self, _):
+    def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -1794,6 +1808,8 @@ class Panel(QWidget):
         p.restore()
         p.setPen(QPen(EDGE, 1))
         p.drawPath(shape)
+        if self.wave_rect().contains(e.rect()):      # one step of the animation: the words above stay as they are
+            return
         self._header(p)
         self._rows(p)
 
@@ -2096,7 +2112,7 @@ class Panel(QWidget):
         self.open_menu(e.globalPos())
 
     def open_menu(self, pos: QPoint):
-        self.build_menu(QMenu(self)).exec(pos)
+        popup(self.build_menu(QMenu(self)), pos)
 
     def build_menu(self, m: QMenu) -> QMenu:
         m.clear()
@@ -2255,6 +2271,7 @@ class Panel(QWidget):
 
     def show_flows(self):
         if not (self._flows_window and self._flows_window.isVisible()):
+            retire(self._flows_window)
             self._flows_window = FlowsWindow(self)
             self._flows_window.show()
             self.watch_flows()
@@ -2265,6 +2282,7 @@ class Panel(QWidget):
 
     def show_blocks(self, suggestion=""):
         if not (self._block_window and self._block_window.isVisible()):
+            retire(self._block_window)
             self._block_window = BlockWindow(self)
             self._block_window.show()
         if suggestion:
@@ -2366,11 +2384,13 @@ class Panel(QWidget):
     def show_traffic(self):
         if not (self._traffic_window and self._traffic_window.isVisible()):
             self.name_traffic()
+            retire(self._traffic_window)
             self._traffic_window = TrafficWindow(self)
             self._traffic_window.show()
         self._traffic_window.raise_()
 
     def show_history(self, tab=0):
+        retire(self._history_window)
         self._history_window = HistoryWindow(self.history, self.speeds, self.cfg.value("expected", 0, int))
         self._history_window.tabs.setCurrentIndex(tab)
         self._history_window.cleared.connect(self.on_cleared)
@@ -2464,7 +2484,7 @@ class FlowsWindow(QDialog):
         y = self.table.rowAt(pos.y())
         if y >= 0:
             self.paused = True
-            self.build_menu(self.table.item(y, 3).text(), self.rows[y]).exec(self.table.viewport().mapToGlobal(pos))
+            popup(self.build_menu(self.table.item(y, 3).text(), self.rows[y]), self.table.viewport().mapToGlobal(pos))
             self.paused = False
 
     def build_menu(self, ip: str, flow: conns.Flow | None = None) -> QMenu:
@@ -2529,7 +2549,7 @@ class FlowsWindow(QDialog):
             if not flag.isNull():
                 self.table.item(y, 4).setIcon(QIcon(flag))
             f = self.rows[y]
-            self.table.item(y, 0).setToolTip("\n".join(x for x in (f.exe, f.unit.rsplit("/", 1)[-1], f.user if not f.user.isdigit() else "") if x))
+            self.table.item(y, 0).setToolTip(plain("\n".join(x for x in (f.exe, f.unit.rsplit("/", 1)[-1], f.user if not f.user.isdigit() else "") if x)))
             if f.beside:
                 self.table.item(y, 1).setForeground(MAYBE if f.beside == "bypass" else DIM)
             value, note = notes[y]
@@ -2648,7 +2668,7 @@ class BlockWindow(QDialog):
 
     def open_menu(self, pos):
         if self.table.rowAt(pos.y()) >= 0 and self.selected() and not self.panel.block_busy:
-            self.build_menu().exec(self.table.viewport().mapToGlobal(pos))
+            popup(self.build_menu(), self.table.viewport().mapToGlobal(pos))
 
     def remove(self):
         if targets := self.selected():
@@ -2811,8 +2831,8 @@ class TrafficWindow(QDialog):
                 values = getattr(row, column_name)
                 if len(values) > 1:
                     top = sorted(values.items(), key=lambda v: -v[1])[:15]
-                    self.table.item(y, x).setToolTip("\n".join(
-                        f"{self.word(column_name, k)}: {net.human_size(v)}" for k, v in top))
+                    self.table.item(y, x).setToolTip(plain("\n".join(
+                        f"{self.word(column_name, k)}: {net.human_size(v)}" for k, v in top)))
             flag = flag_picture(traffic.largest(row.countries)[0])
             if not flag.isNull():
                 self.table.item(y, 3).setIcon(QIcon(flag))
@@ -2846,7 +2866,7 @@ class TrafficWindow(QDialog):
             self._tick.stop()
             m = self.build_menu(self.row_at(y))
             if m.actions():
-                m.exec(self.table.viewport().mapToGlobal(pos))
+                popup(m, self.table.viewport().mapToGlobal(pos))
             self._tick.start()
 
     def text(self) -> str:
@@ -2972,7 +2992,7 @@ class SpeedChart(QWidget):
         x = self.scale()[5]
         self.at = min(range(len(self.times)), key=lambda i: abs(x(self.times[i]) - e.position().x()))
         self.update()
-        QToolTip.showText(e.globalPosition().toPoint(), self.tip(self.entries[self.at]), self)
+        QToolTip.showText(e.globalPosition().toPoint(), plain(self.tip(self.entries[self.at])), self)
 
     def leaveEvent(self, _):
         self.at = None
@@ -3263,6 +3283,37 @@ def adopt_old_data(folder: Path):
         Autostart.set(True)
 
 
+def private(path: Path, mode=0o700):
+    """For this user only: the folder tells which sites and programs somebody uses."""
+    try:
+        if mode == 0o700:
+            path.mkdir(parents=True, exist_ok=True)
+        elif not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode)
+        os.chmod(path, mode)
+    except OSError as e:
+        print(f"SysNet: {path}: {e}", file=sys.stderr)
+
+
+def record_errors(path: Path, most=200_000):
+    """An error in one place must not end the program, but it should be possible to look it up."""
+    def write(kind, error, trace, *_):
+        text = "".join(traceback.format_exception(kind, error, trace))
+        if sys.stderr:
+            sys.stderr.write(text)
+        try:
+            old = path.read_text(encoding="utf-8", errors="replace")[-most:] if path.exists() else ""
+            if text in old:                       # the same one again and again says nothing new
+                return
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                f.write(f"{old}{datetime.now():%Y-%m-%d %H:%M:%S}  SysNet {__version__}\n{text}\n")
+        except OSError:
+            pass
+    sys.excepthook = write
+    threading.excepthook = lambda a: write(a.exc_type, a.exc_value, a.exc_traceback)
+
+
 def main() -> int:
     if "--speed-test" in sys.argv:
         return speed_test_in_terminal()
@@ -3272,15 +3323,18 @@ def main() -> int:
     app.setDesktopFileName("sysnet")
     app.setWindowIcon(QIcon(str(HERE / "icon.png")))
     app.setQuitOnLastWindowClosed(False)
-    lock = QLockFile(QDir.temp().filePath(f"sysnet-{os.environ.get('USER') or os.environ.get('USERNAME')}.lock"))
+    folder = Path(QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.GenericDataLocation)) / "sysnet-data"
+    adopt_old_data(folder)
+    private(folder)
+    record_errors(folder / "errors.log")
+    lock = QLockFile(str(folder / "running.lock"))        # not in the common /tmp, where anybody could put one in the way
     if not lock.tryLock(100):
         # An older copy may still run after an update; do not fail silently.
         print("SysNet is already running. Quit it first (right-click, Quit).", file=sys.stderr)
         return 0
-    folder = Path(QStandardPaths.writableLocation(
-        QStandardPaths.StandardLocation.GenericDataLocation)) / "sysnet-data"
-    adopt_old_data(folder)
     cfg = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "sysnet", "sysnet")
+    private(Path(cfg.fileName()), 0o600)
     watcher, meter, tester, systemwatch = Watcher(), Meter(), SpeedTest(), SystemWatch()
     panel = Panel(cfg, folder, watcher, meter, tester, systemwatch)
     panel.show()
@@ -3323,6 +3377,9 @@ def main() -> int:
             print(panel.details() + f"\nCountry table: {country or 'missing'}\nHistory: {panel.flow_log.count()[0]} connections")
             app.exit(0 if country and not flag_picture(country).isNull() else 1)
         QTimer.singleShot(8000, finish)
+    for name in ("SIGTERM", "SIGHUP", "SIGINT"):             # logging out: save first
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: app.quit())
     code = app.exec()
     cfg.sync()
     return code

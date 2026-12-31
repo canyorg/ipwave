@@ -33,6 +33,7 @@ Up to version 2.3 it was called IPWave.
 - [How often it refreshes](#how-often-it-refreshes)
 - [Privacy](#privacy)
 - [Limits](#limits)
+- [How SysNet protects itself](#how-sysnet-protects-itself)
 - [For developers](#for-developers)
 
 ## What it is for
@@ -450,6 +451,17 @@ These services see your IP, as any website does:
 - Windows 11 may hide the Wi-Fi name unless location access is on.
 - The speed test measures the way to the nearest Cloudflare server. Other tests use other servers and give other numbers. SysNet is not affiliated with Cloudflare.
 - IPv6 is shown only when there is no public IPv4.
+
+## How SysNet protects itself
+
+A tool that watches your security must not be a weak spot itself. Every change is attacked by automatic tests on GitHub.
+
+- **Little power.** The window runs as you. Only two small parts run as root, after your password; nothing listens on the network.
+- **Suspicious by nature.** A program cannot hide behind a forged name or the path of another file ("other file"), and a server cannot call itself Google unless the name really points to it.
+- **Known files only.** `install.sh` compares every library with a known checksum, and keeps the old version if an update fails.
+- **Errors** are written to `errors.log` in the data folder. Look into it before you send it to anybody: it can contain names of programs and folders.
+
+It is no virus scanner, and a computer that is already taken over can lie to it. Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
 ## For developers
 

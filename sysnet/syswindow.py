@@ -7,12 +7,13 @@ from datetime import datetime
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QTableWidget,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QTableWidget,
                                QTableWidgetItem, QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
 from . import app as A
 from . import block, conns, net, sysinfo
 from .i18n import T
+from .qsafe import QMessageBox, popup
 from .sysinfo import Look, Process
 
 COOL, WARM, HOT = QColor("#60a5fa"), QColor("#a78bfa"), QColor("#f87171")
@@ -590,7 +591,7 @@ class SystemWindow(QDialog):
     def open_menu(self, pos):
         if self.table.rowAt(pos.y()) >= 0 and self.chosen():
             self.paused = True               # the list stands still while its menu is open
-            self.build_menu().exec(self.table.viewport().mapToGlobal(pos))
+            popup(self.build_menu(), self.table.viewport().mapToGlobal(pos))
             self.paused = False
 
     def end(self, force: bool):

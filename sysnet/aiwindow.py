@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabe
 from . import ai, risk
 from .app import AI_HOURS, GOOD, HOUR_CHOICES, MAYBE, WARN, HistoryWindow
 from .i18n import T
+from .qsafe import plain
 
 
 def report_html(entry: dict) -> str:
@@ -186,7 +187,7 @@ class AiWindow(QDialog):
 
     def say(self, text: str, color: QColor):
         self.status.setStyleSheet(f"color: {color.name()}")
-        self.status.setText(text)
+        self.status.setText(plain(text))
 
     def fill(self):
         busy = self.panel.analyst.busy

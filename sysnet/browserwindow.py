@@ -10,12 +10,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtGui import QColor, QIcon
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QPushButton, QTableWidgetItem, QVBoxLayout)
 
 from . import block, conns, net, netlog, risk
 from .app import (BLOCK_FOR, DOWN, GOOD, MAYBE, UP, WARN, HistoryWindow, NumberItem, duration, flag_picture, timer)
 from .i18n import T
+from .qsafe import QMessageBox, plain, popup
 
 MINUTES = (1, 3, 5, 15)
 
@@ -138,7 +139,7 @@ class BrowserWindow(QDialog):
 
     def say(self, text: str, color: QColor = MAYBE):
         self.status.setStyleSheet(f"color: {color.name()}")
-        self.status.setText(text)
+        self.status.setText(plain(text))
 
     # -- getting a log
 
@@ -262,8 +263,8 @@ class BrowserWindow(QDialog):
             self.table.setRowCount(0)
             return
         minutes = max(1, round(((log["end"] or 0) - (log["start"] or 0)) / 60000))
-        self.head.setText(f"{log['browser']}   ·   {datetime.fromtimestamp((log['start'] or 0) / 1000):%d.%m. %H:%M}, "
-                          f"{T['min'].format(n=minutes)}   ·   {len(log['hosts'])} {T['log_sites']}")
+        self.head.setText(plain(f"{log['browser']}   ·   {datetime.fromtimestamp((log['start'] or 0) / 1000):%d.%m. %H:%M}, "
+                          f"{T['min'].format(n=minutes)}   ·   {len(log['hosts'])} {T['log_sites']}"))
         self.facts.setText("<br>".join(f'<span style="color:{c.name()}">●</span> {_escape(t)}'
                                        for c, t in findings(self.panel, log)))
         wanted = self.search.text().strip().lower()
@@ -288,8 +289,8 @@ class BrowserWindow(QDialog):
                 self.table.setItem(y, x, item)
             cells[3].setForeground(DOWN)
             cells[4].setForeground(UP)
-            cells[5].setToolTip("\n".join(d["ips"]))
-            cells[8].setToolTip("\n".join(d["pages"]))
+            cells[5].setToolTip(plain("\n".join(d["ips"])))
+            cells[8].setToolTip(plain("\n".join(d["pages"])))
             if value:
                 cells[1].setForeground(QColor(risk.color(value)))
             if d["plain"] or d["errors"]:
@@ -314,7 +315,7 @@ class BrowserWindow(QDialog):
         if y >= 0 and self.panel.browser_log:
             m = self.build_menu(self.table.item(y, 0).text())
             if m.actions():
-                m.exec(self.table.viewport().mapToGlobal(pos))
+                popup(m, self.table.viewport().mapToGlobal(pos))
 
     def ask_ai(self):
         self.panel.show_ai()

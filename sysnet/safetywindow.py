@@ -13,6 +13,7 @@ from . import app as A
 from . import block, conns, health, lan, net
 from .conns import Flow
 from .i18n import T
+from .qsafe import plain, popup
 
 COLORS = {health.GOOD: A.GOOD, health.MID: A.MAYBE, health.BAD: A.WARN, health.UNKNOWN: A.DIM}
 
@@ -196,7 +197,7 @@ class SafetyWindow(QDialog):
         for i, e in enumerate(entries):
             if e.get("package") == "" and "package" in e:
                 self.programs.item(i, 1).setForeground(A.MAYBE)
-            self.programs.item(i, 5).setToolTip(rows[i][5])
+            self.programs.item(i, 5).setToolTip(plain(rows[i][5]))
         if 0 <= y < len(rows):
             self.programs.selectRow(y)
 
@@ -213,7 +214,7 @@ class SafetyWindow(QDialog):
             m, f = QMenu(self), self.program_flow(y)
             m.addAction(T["what"]).triggered.connect(lambda: self.panel.show_details(f))
             self.panel.add_app_block(m, f, self)
-            m.exec(self.programs.viewport().mapToGlobal(pos))
+            popup(m, self.programs.viewport().mapToGlobal(pos))
 
     # -- home network
 
@@ -247,8 +248,8 @@ class SafetyWindow(QDialog):
         devices, key = p.devices_now or [], p.devices.network(p.devices_now or [])
         self.devices, known = devices, p.devices.known(key)
         self.look.setEnabled(not p.lan_busy)
-        self.lan_head.setText(T["lan_busy"] if p.lan_busy else T[p.lan_note] if p.lan_note else
-                              " · ".join(x for x in (T["lan_found"].format(n=len(devices)), p.wifi, p.lan_area()) if x) if devices else T["lan_idle"])
+        self.lan_head.setText(plain(T["lan_busy"] if p.lan_busy else T[p.lan_note] if p.lan_note else
+                              " · ".join(x for x in (T["lan_found"].format(n=len(devices)), p.wifi, p.lan_area()) if x) if devices else T["lan_idle"]))
         rows = []
         for d in devices:
             e = known.get(d.mac, {})
@@ -257,7 +258,7 @@ class SafetyWindow(QDialog):
         A.HistoryWindow._rows(self.lan_table, rows)
         for y, d in enumerate(devices):
             if d.signs:
-                self.lan_table.item(y, 2).setToolTip(T["os_signs"] + ":\n" + "\n".join(d.signs))
+                self.lan_table.item(y, 2).setToolTip(plain(T["os_signs"] + ":\n" + "\n".join(d.signs)))
             if not known.get(d.mac, {}).get("ok", True):
                 for x in range(7):
                     self.lan_table.item(y, x).setForeground(A.WARN)
@@ -356,6 +357,8 @@ class DetailsWindow(QDialog):
             add("d_command", f"sudo ss -tunpe dst {f.ip}")
         if not ready:
             verdict, color = T["looking"], A.DIM
+        elif facts.get("other"):
+            verdict, color = T["v_other"], A.WARN
         elif facts.get("deleted"):
             verdict, color = T["v_deleted"], A.MAYBE
         elif package:
@@ -371,4 +374,4 @@ class DetailsWindow(QDialog):
         flow = Flow(self.flow.app, self.flow.proto, self.flow.ip, self.flow.port, exe=self.path(self.facts), unit=self.flow.unit)
         for a in self.panel.app_block_actions(m, flow, self):
             m.addAction(a)
-        m.exec(self.stop.mapToGlobal(self.stop.rect().topLeft()))
+        popup(m, self.stop.mapToGlobal(self.stop.rect().topLeft()))

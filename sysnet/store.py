@@ -2,20 +2,46 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime
 from pathlib import Path
 
 
+def is_time(x) -> bool:
+    try:
+        return isinstance(x, str) and datetime.fromisoformat(x).tzinfo is None
+    except ValueError:
+        return False
+
+
+def is_number(x, least=0.0) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and least <= x < 1e18
+
+
+def texts(entry: dict, *names: str) -> bool:
+    """Are these fields texts, where they exist?"""
+    return all(isinstance(entry.get(n, ""), str) for n in names)
+
+
 class _JsonFile:
+    """A damaged file, or one that somebody has changed, must not stop the program: what does not fit is left out."""
+
     def __init__(self, path: Path, empty):
         self.path = Path(path)
         try:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             self.data = empty
         if type(self.data) is not type(empty):
             self.data = empty
+        if isinstance(self.data, list):
+            self.data = [e for e in self.data if isinstance(e, dict) and self.fits("", e)]
+        else:
+            self.data = {k: e for k, e in self.data.items() if self.fits(k, e)}
+
+    def fits(self, key: str, entry) -> bool:
+        return True
 
     def save(self):
         """Write to a side file first, so a crash cannot leave half a file."""
@@ -32,6 +58,9 @@ class _JsonFile:
 
 class History(_JsonFile):
     LIMIT = 1000
+
+    def fits(self, key, e) -> bool:
+        return is_time(e.get("time")) and isinstance(e.get("ip"), str) and texts(e, "country", "city", "isp")
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "history.json", [])
@@ -61,6 +90,9 @@ class History(_JsonFile):
 class Usage(_JsonFile):
     DAYS = 400
 
+    def fits(self, key, e) -> bool:
+        return isinstance(e, list) and len(e) == 2 and all(map(is_number, e))
+
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "usage.json", {})
 
@@ -83,6 +115,17 @@ class Usage(_JsonFile):
 class Reports(_JsonFile):
     """What the AI found, newest last"""
     LIMIT = 60
+
+    def fits(self, key, e) -> bool:
+        def rows(name, *names):
+            part = e.get(name, [])
+            return isinstance(part, list) and all(isinstance(p, dict) and texts(p, *names) and all(n in p for n in names) for p in part)
+        return (is_time(e.get("time")) and texts(e, "summary", "history", "model", "provider") and {"summary", "problems", "model"} <= set(e)
+                and rows("problems", "title") and all(is_number(p.get("severity")) and texts(p, "why", "evidence", "technique", "confidence")
+                                                      and all(isinstance(x, str) for n in ("fix", "verify") for x in (p.get(n) or [])) for p in e["problems"])
+                and rows("reviewed", "app", "destination", "verdict", "note") and rows("actions", "kind", "target", "reason", "confidence", "done")
+                and all(is_number(a.get("hours")) and is_number(a.get("risk")) for a in e.get("actions", []))
+                and all(map(is_number, e.get("tokens") or [])) and len(e.get("tokens") or [0, 0]) == 2)
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "reports.json", [])
@@ -107,6 +150,18 @@ class BrowserLog(_JsonFile):
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "browser.json", {})
+        if self.data and not self.whole():             # one summary: all of it or nothing
+            self.data = {}
+
+    def whole(self) -> bool:
+        d = self.data
+        try:
+            return (isinstance(d["browser"], str) and isinstance(d["extensions"], dict) and isinstance(d.get("secure_dns") or "", str)
+                    and all(d[k] is None or is_number(d[k]) for k in ("start", "end"))
+                    and all(all(is_number(h[k]) for k in ("requests", "down", "up")) and isinstance(h["errors"], dict)
+                            and all(isinstance(x, str) for k in ("ips", "pages", "extensions") for x in h[k]) for h in d["hosts"].values()))
+        except (KeyError, TypeError, AttributeError):
+            return False
 
     def set(self, log: dict | None, keep: bool = True):
         self.data = log or {}
@@ -138,6 +193,13 @@ class Reasons(_JsonFile):
 
 class SpeedLog(_JsonFile):
     LIMIT = 4000              # more than a year at one test every three hours
+
+    def fits(self, key, e) -> bool:
+        link = e.get("link") or {}
+        return (is_time(e.get("time")) and is_number(e.get("down")) and is_number(e.get("up")) and texts(e, "isp") and isinstance(link, dict)
+                and all(e.get(n) is None or is_number(e[n]) for n in ("ping", "loaded", "loss"))
+                and (not link or link.get("kind") in ("wifi", "cable") and texts(link, "signal")
+                     and all(link.get(n) is None or is_number(link[n]) for n in ("ghz", "mbps"))))
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "speed.json", [])

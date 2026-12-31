@@ -8,13 +8,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSplitter, QTableWidget, QVBoxLayout, QWidget)
 
 from . import app as A
 from . import beacon, block, conns, flowlog, net
 from .flowlog import Entry
 from .i18n import T
+from .qsafe import QMessageBox, plain, popup
 
 MOST = 1000                  # rows of the history on the screen
 PERIODS = (("last_hour", 3600), ("last_day", 86400), ("last_week", 7 * 86400), ("last_month", 30 * 86400), ("all_time", 0))
@@ -124,7 +125,7 @@ class PastView:
             flow = menu(table, y) if y >= 0 else None
             if flow:
                 self._tick.stop()
-                self.menu_for(flow).exec(table.viewport().mapToGlobal(pos))
+                popup(self.menu_for(flow), table.viewport().mapToGlobal(pos))
                 self._tick.start()
         table.customContextMenuRequested.connect(opened)
         return table
@@ -256,7 +257,7 @@ class PastView:
             self.table.item(y, 7).setForeground(A.DOWN)
             self.table.item(y, 8).setForeground(A.UP)
             if e.exe:
-                self.table.item(y, 2).setToolTip(e.exe)
+                self.table.item(y, 2).setToolTip(plain(e.exe))
             if e.way == "bypass":
                 self.table.item(y, 3).setForeground(A.MAYBE)
                 self.table.item(y, 3).setToolTip(T["way_bypass"])
@@ -279,7 +280,7 @@ class PastView:
                 for x, value in enumerate((r["count"], r["down"] + r["up"], r["last"]), first):
                     table.setItem(y, x, A.NumberItem(texts[y][x], value))
                 table.item(y, 0).setData(Qt.ItemDataRole.UserRole, (r["key"], r["ip"]))
-                table.item(y, 0).setToolTip("\n".join([", ".join(r["apps"]) or T["nameless"], f"↓ {net.human_size(r['down'])}   ↑ {net.human_size(r['up'])}"]))
+                table.item(y, 0).setToolTip(plain("\n".join([", ".join(r["apps"]) or T["nameless"], f"↓ {net.human_size(r['down'])}   ↑ {net.human_size(r['up'])}"])))
             if by == "ip":
                 self.flags(table, 2, [r["ip"] for r in rows])
             table.setSortingEnabled(True)
@@ -324,7 +325,7 @@ class PastView:
                  " ".join(T[w] for w in r.why)]
         if r.verdict != beacon.FINE:
             words.append(T["b_todo"])
-        self.why.setText("\n".join([f"{self.app_word(r.entry)} → " + (f"{self.site_word(r.entry.site)} ({r.entry.ip}:{r.port})" if r.entry.site else f"{r.entry.ip}:{r.port}"), *words]))
+        self.why.setText(plain("\n".join([f"{self.app_word(r.entry)} → " + (f"{self.site_word(r.entry.site)} ({r.entry.ip}:{r.port})" if r.entry.site else f"{r.entry.ip}:{r.port}"), *words])))
 
     # -- file
 

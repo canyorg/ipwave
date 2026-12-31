@@ -33,6 +33,7 @@ Bis Version 2.3 hieß es IPWave.
 - [Wie oft aktualisiert wird](#wie-oft-aktualisiert-wird)
 - [Datenschutz](#datenschutz)
 - [Grenzen](#grenzen)
+- [Wie SysNet sich selbst schützt](#wie-sysnet-sich-selbst-schützt)
 - [Für Entwickler](#für-entwickler)
 
 ## Wofür es gut ist
@@ -450,6 +451,17 @@ Diese Dienste sehen deine IP, wie jede Website:
 - Windows 11 kann den WLAN-Namen verbergen, wenn der Standortzugriff aus ist.
 - Der Speedtest misst den Weg zum nächsten Cloudflare-Server. Andere Tests nutzen andere Server und liefern andere Werte. SysNet gehört nicht zu Cloudflare.
 - IPv6 wird nur angezeigt, wenn es keine öffentliche IPv4 gibt.
+
+## Wie SysNet sich selbst schützt
+
+Ein Werkzeug, das deine Sicherheit überwacht, darf selbst keine Schwachstelle sein. Jede Änderung wird auf GitHub von automatischen Tests angegriffen.
+
+- **Wenig Macht.** Das Fenster läuft unter deinem Benutzer. Nur zwei kleine Teile laufen nach deinem Passwort als Root; nichts wartet im Netz auf Verbindungen.
+- **Misstrauisch.** Ein Programm kann sich nicht hinter einem gefälschten Namen oder dem Pfad einer anderen Datei verstecken („other file“), und ein Server kann sich nicht Google nennen, wenn der Name nicht wirklich zu ihm führt.
+- **Nur bekannte Dateien.** `install.sh` vergleicht jede Bibliothek mit einer bekannten Prüfsumme und behält die alte Version, wenn ein Update scheitert.
+- **Fehler** stehen in `errors.log` im Datenordner. Sieh hinein, bevor du die Datei verschickst: Sie kann Namen von Programmen und Ordnern enthalten.
+
+SysNet ist kein Virenscanner, und ein bereits übernommener Computer kann es belügen. Einzelheiten und wie du ein Problem meldest: [SECURITY.md](SECURITY.md).
 
 ## Für Entwickler
 

@@ -76,7 +76,22 @@ ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block serve
 Restart=on-failure
 RestartSec=5
 LogLevelMax=notice
+UMask=0022
+RuntimeDirectory=sysnet
+# Root, but only with the few rights it needs: firewall, looking at processes, holding a blocked program.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_PTRACE CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
+ProtectSystem=strict
 ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 
 [Install]
@@ -167,6 +182,48 @@ def migrate():
         set_options({"view": None, "kill": [], "apps": []}, options)
 
 
+OWNER = re.compile(r'\("(.{0,15})",pid=(\d+),fd=(\d+)\)', re.S)
+
+
+def tidy_ss(text: str) -> str:
+    """Output of ss in which program names cannot pretend to be anything else.
+
+    A program chooses its name freely, 15 characters, also with quotes and line breaks. So
+    'x",pid=1,fd=1' would pass as process 1, and a line break would hide the program. The longest
+    match is always the real one, because the next entry is more than 15 characters away.
+    """
+    def entry(m) -> str:
+        name = "".join(c if c.isprintable() and c != '"' else "?" for c in m[1])
+        return f'("{name}",pid={m[2]},fd={m[3]})'
+    return OWNER.sub(entry, text)
+
+
+def exe_of(pid: int) -> str:
+    """The program file of a process. A process in a container, or one that hides behind the name of
+    a known program, runs another file than the one at this place; then the path says so."""
+    link = f"/proc/{pid}/exe"
+    path = os.readlink(link)
+    if path.endswith(" (deleted)") or not path.startswith("/"):
+        return path
+    try:
+        mine, there = os.stat(link), os.stat(path)
+        same = (mine.st_dev, mine.st_ino) == (there.st_dev, there.st_ino)
+    except PermissionError:
+        return path
+    except OSError:
+        same = False
+    if same:
+        return path
+    try:
+        inside = os.path.exists(f"/proc/{pid}/root/.flatpak-info")
+    except OSError:
+        inside = False
+    return path + (FLATPAK if inside else OTHER)
+
+
+FLATPAK, OTHER = " (flatpak)", " (other file)"
+
+
 def is_program(target: str) -> bool:
     return target.startswith("/")
 
@@ -198,7 +255,8 @@ def supported() -> bool:
 
 def ask_root(*args: str) -> tuple[bool, str]:
     """Runs this file as root. (done, error text); no text when the user cancelled."""
-    tool = shutil.which("pkexec") or shutil.which("run0")
+    # not from the user's own folders, where something else could wait for the password
+    tool = next((t for name in ("pkexec", "run0") if (t := shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin:/run/wrappers/bin"))), None)
     if not tool:
         return False, "pkexec is missing (package: polkit)"
     mine = Path(__file__).resolve()
@@ -271,7 +329,10 @@ def put(path: Path, data: bytes, mode: int):
         pass
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     tmp = path.with_name(path.name + ".new")
-    tmp.write_bytes(data)
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())               # a power cut must not leave an empty file
     tmp.chmod(mode)
     os.replace(tmp, path)
 
@@ -287,8 +348,12 @@ def set_hosts(blocks: list[dict]):
     old = path.read_bytes().decode("utf-8", "surrogateescape") if path.exists() else ""
     new = hosts_text(old, [b["target"] for b in blocks if b["kind"] == "site"])
     if new != old:
-        # Written in place: keeps owner, rights and the SELinux label.
-        path.write_bytes(new.encode("utf-8", "surrogateescape"))
+        # Written in place: keeps owner, rights and the SELinux label. Shortened last, so it is never empty.
+        with open(path, "r+b" if path.exists() else "wb") as f:
+            f.write(new.encode("utf-8", "surrogateescape"))
+            f.truncate()
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def set_timer(on: bool):
@@ -447,18 +512,25 @@ def end_process(pid: int, ticks: str, force: bool):
     import signal
     base = Path("/proc") / str(pid)
     try:
-        now = (base / "stat").read_text().rsplit(")", 1)[1].split()[19]
-        exe = os.readlink(base / "exe")               # kernel threads have none
-    except (OSError, IndexError):
-        raise Failed("this process is gone or belongs to the kernel") from None
-    if now != ticks:
-        raise Failed("this process is gone")
-    if pid < 2 or NEEDED.search(exe):
-        raise Failed(f"the computer needs {exe}")
+        handle = os.pidfd_open(pid)                   # from here on the number cannot pass to another process
+    except (OSError, ValueError, OverflowError):
+        raise Failed("this process is gone") from None
     try:
-        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+        now = (base / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()[19]
+        exe = os.readlink(base / "exe").removesuffix(" (deleted)")               # kernel threads have none
+    except (OSError, IndexError):
+        os.close(handle)
+        raise Failed("this process is gone or belongs to the kernel") from None
+    try:
+        if now != ticks:
+            raise Failed("this process is gone")
+        if pid < 2 or NEEDED.search(exe):
+            raise Failed(f"the computer needs {exe}")
+        signal.pidfd_send_signal(handle, signal.SIGKILL if force else signal.SIGTERM)
     except ProcessLookupError:
         pass
+    finally:
+        os.close(handle)
 
 
 def wifi_powersave_off():
@@ -563,6 +635,8 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
         user = None if args[1] == "off" else int(args[1])
+        if user is not None and not 0 <= user < 2**32 - 1:
+            raise Failed("bad user")
         set_options(options, {**options, "view": user})
     elif len(args) >= 2 and args[0] == "kill":
         options = read_options()
@@ -652,9 +726,9 @@ def process_cards(pids: set[int]) -> dict[str, dict]:
     for pid in sorted(pids)[:400]:
         base = Path("/proc") / str(pid)
         try:
-            exe = os.readlink(base / "exe")
-            uid = (base / "status").read_text().split("Uid:")[1].split()[0]
-            group = (base / "cgroup").read_text().strip().splitlines()[-1].split(":", 2)[2]
+            exe = exe_of(pid)
+            uid = (base / "status").read_text(errors="replace").split("\nUid:")[1].split()[0]
+            group = (base / "cgroup").read_text(errors="replace").strip().splitlines()[-1].split(":", 2)[2]
             try:
                 user = pwd.getpwuid(int(uid)).pw_name
             except KeyError:
@@ -667,9 +741,8 @@ def process_cards(pids: set[int]) -> dict[str, dict]:
 
 def answer() -> bytes:
     """Everything the panel may ask for"""
-    tcp, udp = output("ss", "-tinpeHO"), output("ss", "-unpeHO")
-    listening = output("ss", "-tulnpeHO")
-    pids = {int(p) for text in (tcp, udp, listening) for p in re.findall(r"pid=(\d+)", text)}
+    tcp, udp, listening = (tidy_ss(output("ss", what)) for what in ("-tinpeHO", "-unpeHO", "-tulnpeHO"))
+    pids = {int(m[2]) for text in (tcp, udp, listening) for m in OWNER.finditer(text)}
     counts, syns = wire_counts()                # after the lists, so that no connection in them is missing here
     return json.dumps({"version": 1, "tcp": tcp, "udp": udp, "listening": listening, "counts": counts, "syns": syns,
                        "processes": process_cards(pids)}).encode() + b"\n"
@@ -724,7 +797,7 @@ class Warden:
             if self.exe(pid) in wanted:
                 return True
             try:
-                pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+                pid = int(Path(f"/proc/{pid}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[1])
             except (OSError, ValueError, IndexError):
                 return False
             if pid < 2:
@@ -748,7 +821,7 @@ class Warden:
     @staticmethod
     def group(pid: int) -> str:
         try:
-            return [x[3:] for x in Path(f"/proc/{pid}/cgroup").read_text().split("\n") if x.startswith("0::")][0]
+            return [x[3:] for x in Path(f"/proc/{pid}/cgroup").read_text(errors="replace").split("\n") if x.startswith("0::")][0]
         except (OSError, IndexError):
             return ""
 
@@ -766,7 +839,7 @@ class Warden:
     def cut(pid: int):
         """Ends the connections it already has; the firewall only knows new ones by their group."""
         for kind in ("-t", "-u"):
-            for line in output("ss", kind + "npHO").splitlines():
+            for line in tidy_ss(output("ss", kind + "npHO")).splitlines():
                 f = [x for x in line.split() if re.search(r":\d+$", x)]      # local and other address
                 if f"pid={pid}," in line and len(f) >= 2:
                     (here, a), (there, b) = f[0].rsplit(":", 1), f[1].rsplit(":", 1)
@@ -884,7 +957,7 @@ def serve() -> int:
     SOCKET.parent.mkdir(mode=0o755, exist_ok=True)
     SOCKET.unlink(missing_ok=True)
     user = read_options()["view"]
-    warden, selector, clients = Warden(), selectors.DefaultSelector(), {}
+    warden, selector, clients = Warden(), selectors.DefaultSelector(), set()
     door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         door.bind(str(SOCKET))
@@ -905,7 +978,7 @@ def serve() -> int:
         if events:
             events.setblocking(False)
             selector.register(events, selectors.EVENT_READ, "events")
-        due = 0.0
+        due, last, said = 0.0, -1.0, b""
         while True:
             if time.monotonic() >= due:
                 try:
@@ -929,22 +1002,22 @@ def serve() -> int:
                     if uid not in (0, user) or len(clients) >= 8:
                         c.close()
                         continue
-                    c.settimeout(5)
-                    clients[c] = 0.0
+                    c.settimeout(1)                        # one that does not listen must not hold up the rest
+                    clients.add(c)
                     selector.register(c, selectors.EVENT_READ, "client")
                 else:
                     c = key.fileobj
                     try:
                         asked = c.recv(64)
                         if asked:
-                            time.sleep(max(0, min(1, clients[c] + 0.5 - time.monotonic())))
-                            clients[c] = time.monotonic()
-                            c.sendall(answer())
+                            if time.monotonic() - last > 0.5:              # however often somebody asks
+                                last, said = time.monotonic(), answer()
+                            c.sendall(said)
                             continue
                     except OSError:
                         pass
                     selector.unregister(c)
-                    clients.pop(c, None)
+                    clients.discard(c)
                     c.close()
     finally:
         SOCKET.unlink(missing_ok=True)

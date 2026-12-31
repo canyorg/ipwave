@@ -13,10 +13,10 @@ from pathlib import Path
 
 import psutil
 
-from . import forensics
+from . import block, forensics
 from .conns import Flow, Snapshot, unit_name
 from .probe import LINUX, run
-from .store import _JsonFile
+from .store import _JsonFile, is_number, texts
 
 LEARN = 86400            # seconds at the beginning without notifications
 LIMIT = 1000
@@ -33,6 +33,9 @@ class Programs(_JsonFile):
         self._clock, self._dirty = clock, False
         if not isinstance(self.data.get("seen"), dict) or not isinstance(self.data.get("since"), (int, float)):
             self.data = {"since": clock(), "seen": {}}
+        self.data["seen"] = {k: e for k, e in self.data["seen"].items() if isinstance(e, dict) and isinstance(e.get("name"), str)
+                             and is_number(e.get("first")) and is_number(e.get("last", 0)) and is_number(e.get("port", 0))
+                             and texts(e, "ip", "exe", "unit", "package") and all(isinstance(v, (str, int, float)) for v in e.values())}
 
     @property
     def learning(self) -> bool:
@@ -98,11 +101,11 @@ def service_facts(unit: str) -> dict:
     if not name or not shutil.which("systemctl"):
         return {}
     cmd = ["systemctl"] + (["--user"] if "/user@" in unit else []) + \
-        ["show", name, "-p", "Description,MainPID,ExecStart,FragmentPath", "--no-pager"]
+        ["show", "-p", "Description,MainPID,ExecStart,FragmentPath", "--no-pager", "--", name]
     facts = dict(line.split("=", 1) for line in run(*cmd).splitlines() if "=" in line)
     path = re.search(r"path=(\S+)", facts.get("ExecStart", ""))
     return {"service": name, "description": facts.get("Description", "") if facts.get("Description") != name else "",
-            "exe": path[1] if path else "", "pid": int(facts.get("MainPID") or 0)}
+            "exe": path[1] if path else "", "pid": int(facts["MainPID"]) if facts.get("MainPID", "").isdigit() else 0}
 
 
 def package_facts(exe: str) -> dict:
@@ -137,7 +140,7 @@ def identify(app: str, exe: str = "", unit: str = "", pid: int = 0, user: str = 
         pass
     if LINUX and facts["exe"]:
         facts.update(package_facts(facts["exe"].removesuffix(" (deleted)")))
-        facts["deleted"] = facts["exe"].endswith(" (deleted)")
+        facts["deleted"], facts["other"] = facts["exe"].endswith(" (deleted)"), facts["exe"].endswith(block.OTHER)
     return facts
 
 

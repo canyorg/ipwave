@@ -22,11 +22,24 @@ LINUX = sys.platform.startswith("linux")
 NO_WINDOW = {"creationflags": 0x08000000} if WIN else {}
 
 
+def system_folder() -> str:
+    """C:\\Windows\\System32, asked from Windows itself"""
+    path = ctypes.create_unicode_buffer(260)
+    ctypes.windll.kernel32.GetSystemDirectoryW(path, 260)
+    return path.value
+
+
+def tool_path(name: str, folder: str | None = None) -> str:
+    """Windows looks for a program beside the caller first. There, in the downloads folder for example,
+    a stranger's arp.exe could lie, so only the one from the system counts."""
+    return os.path.join(folder or system_folder(), name + ".exe") if WIN or folder else name
+
+
 def run(*cmd: str, timeout=4) -> str:
     env = None if WIN else {**os.environ, "LC_ALL": "C",
                             "PATH": os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"}
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=timeout, env=env, text=True,
+        return subprocess.run([tool_path(cmd[0]), *cmd[1:]], capture_output=True, timeout=timeout, env=env, text=True,
                               encoding="utf-8", errors="replace", **NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return ""

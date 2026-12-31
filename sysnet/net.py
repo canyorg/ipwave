@@ -103,19 +103,27 @@ class Geo:
     isp: str = ""
 
 
+def _word(x) -> str:
+    """One short line of text, whatever the service sends"""
+    return "".join(c for c in x if c.isprintable())[:80].strip() if isinstance(x, str) else ""
+
+
+def _country(x) -> str:
+    return x.upper() if isinstance(x, str) and re.fullmatch(r"[A-Za-z]{2}", x) else ""
+
+
 def _parse_ipwhois(d: dict) -> Geo:
-    if not d.get("success"):
-        raise ValueError(d.get("message", "lookup failed"))
-    c = d.get("connection") or {}
-    return Geo(d.get("country_code") or "", d.get("city") or "",
-               c.get("isp") or c.get("org") or "")
+    if not isinstance(d, dict) or not d.get("success"):
+        raise ValueError("lookup failed")
+    c = d.get("connection")
+    c = c if isinstance(c, dict) else {}
+    return Geo(_country(d.get("country_code")), _word(d.get("city")), _word(c.get("isp")) or _word(c.get("org")))
 
 
 def _parse_ipinfo(d: dict) -> Geo:
-    if not d.get("country"):
+    if not isinstance(d, dict) or not _country(d.get("country")):
         raise ValueError("lookup failed")
-    return Geo(d["country"], d.get("city") or "",
-               re.sub(r"^AS\d+\s+", "", d.get("org") or ""))
+    return Geo(_country(d["country"]), _word(d.get("city")), re.sub(r"^AS\d+\s+", "", _word(d.get("org"))))
 
 
 def short_city(city: str) -> str:

@@ -206,7 +206,7 @@ class Keys:
 def listening(text: str) -> list[dict]:
     """Ports that other computers can reach, from ss -tulnpH"""
     out = {}
-    for line in text.splitlines():
+    for line in block.tidy_ss(text).splitlines():
         f = line.split()
         if len(f) < 6:
             continue

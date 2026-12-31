@@ -12,7 +12,7 @@ from pathlib import Path
 import psutil
 
 from .probe import LINUX, WIN
-from .store import _JsonFile
+from .store import _JsonFile, is_number
 
 CPU_SENSORS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "soc_thermal", "thinkpad", "acpitz")
 LIMITS = (0, 75, 80, 85, 90, 95)          # °C for the alarm, 0 = off
@@ -177,10 +177,10 @@ class BatteryTest(_JsonFile):
     def __init__(self, folder: Path, clock=time.time):
         super().__init__(Path(folder) / "battery.json", {})
         self._clock, self._last, self._dirty = clock, None, False
-        self.runs = [r for r in self.data.get("runs", []) if isinstance(r, dict) and r.get("wh") and r.get("points")] \
+        self.runs = [r for r in self.data.get("runs", []) if isinstance(r, dict) and is_number(r.get("wh"), 0.1) and is_number(r.get("points"), 1)] \
             if isinstance(self.data.get("runs"), list) else []
         run = self.data.get("run")
-        self.run = run if isinstance(run, dict) and set(run) == {"wh", "points", "low"} else self._new()
+        self.run = run if isinstance(run, dict) and set(run) == {"wh", "points", "low"} and all(map(is_number, run.values())) else self._new()
 
     @staticmethod
     def _new() -> dict:

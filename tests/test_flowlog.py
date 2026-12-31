@@ -220,7 +220,7 @@ def test_closed_connections_are_read():
 def test_links_ways_and_begun_connections():
     now = [0.0]
     c = conns.Connections(clock=lambda: now[0])
-    line = ('ESTAB 0 0 192.168.0.5:4000 9.9.9.9:443 cubic bytes_acked:{0} bytes_received:{0} cgroup:/system.slice/vpn.service\n'
+    line = ('ESTAB 0 0 192.168.0.5:4000 9.9.9.9:443 ino:1 cgroup:/system.slice/vpn.service <-> cubic bytes_acked:{0} bytes_received:{0}\n'
             'SYN-SENT 0 1 10.8.0.2:4001 5.6.7.8:443 users:(("bot",pid=9,fd=5))\n')
     closed = ("0 0 192.168.0.5:4003 192.168.0.1:80 timer:(timewait,50sec,0)\n0 0 192.168.0.5:4004 8.8.8.8:80 timer:(timewait,50sec,0)\n"
               "0 0 192.168.0.5:4005 9.9.9.9:443 timer:(timewait,50sec,0)\n0 0 10.8.0.2:4006 8.8.8.8:80 timer:(timewait,50sec,0)\n")

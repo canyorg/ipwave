@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psutil
 
+from . import block
 from .conns import Flow, Snapshot, split_address
 from .probe import LINUX, WIN, run
 
@@ -82,7 +83,7 @@ def owners_of(paths: set[str]) -> dict[str, str]:
 
 def source_of(exe: str, packages: dict[str, str]) -> str:
     """The package, "flatpak" or "snap"; "" if the program came some other way"""
-    return ("flatpak" if exe.startswith("/app/") or "/flatpak/" in exe else
+    return ("flatpak" if exe.endswith(block.FLATPAK) or exe.startswith("/var/lib/flatpak/") else
             "snap" if exe.startswith("/snap/") else packages.get(exe, ""))
 
 

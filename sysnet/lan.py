@@ -22,7 +22,7 @@ import psutil
 from . import devices
 from .net import os_label
 from .probe import LINUX, WIN, _skip_name, run
-from .store import _JsonFile
+from .store import _JsonFile, is_number, texts
 
 MOST = 1024                 # addresses that one look may ask
 VENDORS = ("/usr/share/hwdata/oui.txt", "/usr/share/misc/oui.txt", "/usr/share/ieee-data/oui.txt")
@@ -79,7 +79,7 @@ def neighbours(nic: str) -> dict[str, str]:
 
 
 def parse_arp(text: str) -> dict[str, str]:
-    found = re.findall(r"(\d+\.\d+\.\d+\.\d+)\s+((?:[0-9a-f]{2}-){5}[0-9a-f]{2})", text, re.I)
+    found = re.findall(r"\b((?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.|\b(?!\.))){4})[ \t]+((?:[0-9a-f]{2}-){5}[0-9a-f]{2})\b", text, re.I)
     return {ip: mac.lower().replace("-", ":") for ip, mac in found
             if mac.lower() != "ff-ff-ff-ff-ff-ff" and not ipaddress.ip_address(ip).is_multicast}
 
@@ -188,6 +188,11 @@ class Devices(_JsonFile):
 
     def __init__(self, folder: Path):
         super().__init__(Path(folder) / "devices.json", {})
+        for place in self.data.values():
+            place["known"] = {k: e for k, e in place["known"].items() if isinstance(e, dict) and is_number(e.get("first")) and texts(e, "ip", "name", "vendor")}
+
+    def fits(self, key, e) -> bool:
+        return isinstance(e, dict) and isinstance(e.setdefault("known", {}), dict)
 
     def network(self, devices: list[Device]) -> str:
         return next((d.mac for d in devices if d.kind == "router"), "")
