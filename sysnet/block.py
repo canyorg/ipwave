@@ -369,6 +369,24 @@ def app_rules(on: bool) -> str:
     return text
 
 
+def check_apps(groups=Path("/sys/fs/cgroup")):
+    """Can this kernel block programs? Better an error now than a block that does nothing."""
+    if not (groups / "cgroup.controllers").exists():
+        raise Failed("blocking programs needs cgroup v2")
+    made = not (groups / GROUP).exists()
+    try:
+        (groups / GROUP).mkdir(exist_ok=True)
+        tool("nft", "--check", "-f", "-", text=app_rules(True))
+    except Failed as e:
+        raise Failed(f"this kernel cannot block programs, the module nft_socket is missing ({e})") from None
+    finally:
+        if made:
+            try:
+                (groups / GROUP).rmdir()
+            except OSError:
+                pass
+
+
 def set_apps(new: list[dict], replace: set[str]):
     """Adds these blocked programs and drops the ones to replace."""
     options = read_options()
@@ -383,6 +401,8 @@ def set_options(old: dict, new: dict):
 
     def carry_out(o: dict):
         serve = o["view"] is not None or bool(o["apps"])
+        if o["apps"]:
+            check_apps()
         if o["kill"] or shutil.which("nft"):
             tool("nft", "-f", "-", text=kill_rules(o["kill"]))
         if any(v for v in (o["kill"], o["apps"])) or o["view"] is not None:

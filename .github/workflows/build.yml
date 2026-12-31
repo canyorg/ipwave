@@ -9,6 +9,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.12", "3.13", "3.14"]
     steps:
@@ -37,6 +38,10 @@ jobs:
       - name: Full view, program block and kill switch for real
         run: |
           b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          show() { sudo journalctl -u sysnet-view --no-pager | tail -20; sudo nft list ruleset | grep -A12 sysnet_apps; cat /sys/fs/cgroup/sysnet-blocked/cgroup.procs; uname -r; }
+          trap 'test $? = 0 || show' EXIT
+          # the runner's slim kernel comes without this module; Fedora and Ubuntu desktops have it
+          sudo modprobe nft_socket || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe nft_socket; }
           cp "$(readlink -f "$(command -v curl)")" /tmp/mycurl
           b view "$(id -u)"
           sleep 3

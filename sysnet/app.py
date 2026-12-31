@@ -1797,7 +1797,8 @@ class Panel(QWidget):
         p.drawPixmap(QRectF(r.x() + 4, r.y() + 2.5, 15, 15), self.ai_icon, QRectF(self.ai_icon.rect()))
         p.setFont(ui_font(10, True))
         p.setPen(color if self.ai_connected() else TEXT)
-        p.drawText(r.adjusted(23, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, word)
+        if r.width() > 23:
+            p.drawText(r.adjusted(23, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, word)
 
     @staticmethod
     def _round_arrow(p, center: QPointF, color: QColor, turn: float):
@@ -1957,9 +1958,11 @@ class Panel(QWidget):
 
     def ai_rect(self) -> QRect:
         """Icon and state of the AI, right of the round arrow"""
-        word = self.ai_badge()[0]
-        width = 23 + (QFontMetrics(ui_font(10, True)).horizontalAdvance(word) + 7 if word else 0)
-        return QRect(self.new_rect().right() + 7, 10, width, 20)
+        left = self.new_rect().right() + 7
+        width = 30 + QFontMetrics(ui_font(10, True)).horizontalAdvance(self.ai_badge()[0])
+        if left + width > self.menu_rect().left() - 5:      # wide letters: the icon alone has to do
+            width = 23
+        return QRect(left, 10, width, 20)
 
     def menu_rect(self) -> QRect:
         width = QFontMetrics(ui_font(10, True)).horizontalAdvance(T["menu"]) + 27
