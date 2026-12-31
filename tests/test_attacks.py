@@ -245,6 +245,7 @@ def test_errors_are_written_down_once(tmp_path, monkeypatch):
     assert text.count("RuntimeError: boom") == 1 and "SysNet " in text
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the root part only exists on Linux")
 def test_the_root_part_refuses_nonsense(tmp_path, monkeypatch):
     monkeypatch.setattr(block, "ROOT", tmp_path)
     monkeypatch.setattr(block, "tool", lambda *a, **k: pytest.fail(f"started {a}"))
