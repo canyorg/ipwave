@@ -40,8 +40,6 @@ jobs:
           b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
           show() { sudo journalctl -u sysnet-view --no-pager | tail -20; sudo nft list ruleset | grep -A12 sysnet_apps; cat /sys/fs/cgroup/sysnet-blocked/cgroup.procs; uname -r; }
           trap 'test $? = 0 || show' EXIT
-          # the runner's slim kernel comes without this module; Fedora and Ubuntu desktops have it
-          sudo modprobe nft_socket || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe nft_socket; }
           cp "$(readlink -f "$(command -v curl)")" /tmp/mycurl
           b view "$(id -u)"
           sleep 3
@@ -59,7 +57,7 @@ jobs:
           /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1
           b add /tmp/mycurl 0
           sleep 3
-          for i in 1 2 3; do if /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1; then exit 1; fi; done
+          for i in $(seq 40); do if /tmp/mycurl -sm 10 -o /dev/null https://1.1.1.1; then exit 1; fi; done
           curl -sm 10 -o /dev/null https://1.1.1.1
           b remove /tmp/mycurl
           sleep 4

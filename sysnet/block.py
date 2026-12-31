@@ -671,6 +671,7 @@ class Warden:
 
     def __init__(self, groups=Path("/sys/fs/cgroup")):
         self.groups, self.home, self.on = groups, {}, False       # home: process -> group it came from
+        self.odd: set[int] = set()
 
     def paths(self) -> set[str]:
         now = time.time()
@@ -693,8 +694,10 @@ class Warden:
             inside = [int(x) for x in (self.groups / GROUP / "cgroup.procs").read_text().split()]
         except OSError:
             return
+        odd = {pid for pid in inside if not self.belongs(pid, wanted)}
+        ready, self.odd = odd if not wanted else odd & self.odd, odd      # one that is just starting still has its old name
         for pid in inside:
-            if not self.belongs(pid, wanted):
+            if pid in ready:
                 home = self.home.pop(pid, None)
                 if not (home and self.move(pid, home)):
                     (self.groups / FREE).mkdir(exist_ok=True)
@@ -733,12 +736,18 @@ class Warden:
         except OSError:
             return False
 
+    @staticmethod
+    def group(pid: int) -> str:
+        try:
+            return [x[3:] for x in Path(f"/proc/{pid}/cgroup").read_text().split("\n") if x.startswith("0::")][0]
+        except (OSError, IndexError):
+            return ""
+
     def catch(self, pid: int, wanted: set[str]):
         if self.exe(pid) not in wanted:
             return
-        try:
-            group = [x.split(":", 2)[2] for x in Path(f"/proc/{pid}/cgroup").read_text().split("\n") if x.startswith("0::")][0]
-        except (OSError, IndexError):
+        group = self.group(pid)
+        if not group:
             return
         if group.strip("/") != GROUP and self.move(pid, GROUP):
             self.home[pid] = group
@@ -753,6 +762,93 @@ class Warden:
                 if f"pid={pid}," in line and len(f) >= 2:
                     (here, a), (there, b) = f[0].rsplit(":", 1), f[1].rsplit(":", 1)
                     output("ss", "-K", kind, "src", here, "sport", "=", f":{a}", "dst", there, "dport", "=", f":{b}")
+
+
+class Gate:
+    """Holds a blocked program at its very start until it is in the control group.
+
+    Moving a process takes the kernel up to some hundredths of a second, enough for a small
+    program to go online. With fanotify the kernel asks before it runs the file. This lives in
+    a process of its own that never starts anything: it could otherwise wait for itself.
+    """
+    ADD, PERM, CLASS, NONBLOCK, CLOEXEC, ALLOW = 1, 0x40000, 4, 2, 1, 1
+
+    def __init__(self, warden: Warden):
+        self.warden, self.pid, self.pipe = warden, 0, None
+
+    def start(self):
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        try:
+            fd = libc.fanotify_init(self.CLASS | self.NONBLOCK | self.CLOEXEC, os.O_RDONLY | os.O_CLOEXEC)
+        except AttributeError:
+            return
+        if fd < 0:                              # an old kernel: catching right after the start has to do
+            return
+        read, write = os.pipe()
+        self.pid = os.fork()
+        if self.pid:
+            os.close(fd)
+            os.close(write)
+            os.set_blocking(read, False)
+            self.pipe = read
+            return
+        try:
+            os.close(read)
+            libc.prctl(1, 9)                    # end together with the service
+            self._run(ctypes, libc, fd, write)
+        finally:
+            os._exit(0)
+
+    def _run(self, ctypes, libc, fd, write):
+        import select
+        import signal
+        import struct
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        marked, parent = {}, os.getppid()
+        while os.getppid() == parent:
+            wanted = self.warden.paths()
+            for path in wanted:                 # after an update the same path is another file
+                try:
+                    s = os.stat(path)
+                except OSError:
+                    continue
+                if marked.get(path) != (s.st_dev, s.st_ino) and libc.fanotify_mark(
+                        fd, self.ADD, ctypes.c_uint64(self.PERM), -100, os.fsencode(path)) == 0:
+                    marked[path] = (s.st_dev, s.st_ino)
+            if not select.select([fd], [], [], 1)[0]:
+                continue
+            try:
+                data = os.read(fd, 8192)
+            except OSError:
+                continue
+            i, wanted = 0, self.warden.paths()
+            while i + 24 <= len(data):
+                size, _, _, _, _, file, pid = struct.unpack_from("=IBBHQii", data, i)
+                i += size
+                if file < 0:
+                    continue
+                try:
+                    if os.readlink(f"/proc/self/fd/{file}").removesuffix(" (deleted)") in wanted:
+                        group = self.warden.group(pid)
+                        if group.strip("/") != GROUP and self.warden.move(pid, GROUP):
+                            os.write(write, f"{pid} {group}\n".encode())
+                except OSError:
+                    pass
+                finally:
+                    os.write(fd, struct.pack("=iI", file, self.ALLOW))
+                    os.close(file)
+
+    def collect(self):
+        """Learns from the gate where its processes came from."""
+        try:
+            text = os.read(self.pipe, 65536).decode() if self.pipe is not None else ""
+        except OSError:
+            return
+        for line in text.splitlines():
+            pid, _, group = line.partition(" ")
+            if pid.isdigit() and group:
+                self.warden.home.setdefault(int(pid), group)
 
 
 def new_programs():
@@ -790,6 +886,12 @@ def serve() -> int:
         door.setblocking(False)
         selector.register(door, selectors.EVENT_READ, "door")
         tool("nft", "-f", "-", text=COUNT_RULES)
+        try:
+            warden.round()                     # the control group must be there before the gate opens
+        except (Failed, OSError) as e:
+            print(e, file=sys.stderr)
+        gate = Gate(warden)
+        gate.start()
         events = new_programs()
         if events:
             events.setblocking(False)
@@ -798,6 +900,7 @@ def serve() -> int:
         while True:
             if time.monotonic() >= due:
                 try:
+                    gate.collect()
                     warden.round()
                 except (Failed, OSError) as e:
                     print(e, file=sys.stderr)
