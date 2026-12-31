@@ -188,10 +188,15 @@ class FlowLog:
                         db.execute("DELETE FROM conn WHERE stop < ?", [self._clock() - KEEP_DAYS * 86400])
                         db.execute("DELETE FROM conn WHERE id <= (SELECT max(id) FROM conn) - ?", [MOST])
                 self._new.clear()
-            except (sqlite3.Error, OSError):
+            except (sqlite3.Error, OSError) as error:
                 for e in self._new:
                     e.id = 0                           # nothing of it was kept
                 del self._new[:-5000]
+                if "not a database" in str(error) or "malformed" in str(error):      # damaged, for example by a crash: begin a new one
+                    try:
+                        os.replace(self.path, self.path.with_suffix(".broken"))
+                    except OSError:
+                        pass
 
     def _open(self) -> _Db:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -282,9 +287,13 @@ class _Db:
 
     def __init__(self, path: Path):
         self.db = sqlite3.connect(path, timeout=5)
-        self.db.execute(self.TABLE)
-        for column in ("start", "stop", "ip"):
-            self.db.execute(f"CREATE INDEX IF NOT EXISTS by_{column} ON conn ({column})")
+        try:
+            self.db.execute(self.TABLE)
+            for column in ("start", "stop", "ip"):
+                self.db.execute(f"CREATE INDEX IF NOT EXISTS by_{column} ON conn ({column})")
+        except sqlite3.Error:
+            self.db.close()                            # otherwise Windows keeps the file locked
+            raise
 
     def __enter__(self) -> sqlite3.Connection:
         return self.db

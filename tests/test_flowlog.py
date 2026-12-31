@@ -134,6 +134,8 @@ def test_a_broken_file_harms_nobody(tmp_path):
     look(log, clock, [tcp(1, 1, 1)])
     log.save()
     assert log.entries() == [] and log.count()[0] == 0
+    log.save()                                               # the damaged file was put aside
+    assert log.count()[0] == 1 and log.path.with_suffix(".broken").exists()
     log.clear()
     look(log, clock, [tcp(1, 1, 1)])
     log.save()
