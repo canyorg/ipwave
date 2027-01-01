@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import __version__, advice, ai, block, conns, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
+from . import __version__, advice, ai, block, conns, cpulimit, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
 from .i18n import LANGUAGES, T
 from .qsafe import QMessageBox, plain, popup, retire
 
@@ -109,6 +109,11 @@ QScrollBar:vertical { background: #10141c; width: 10px; }
 QScrollBar::handle:vertical { background: #33415f; border-radius: 4px; min-height: 24px; }
 QScrollBar:horizontal { background: #10141c; height: 10px; }
 QScrollBar::handle:horizontal { background: #33415f; border-radius: 4px; min-width: 24px; }
+QSlider::groove:horizontal { background: #2a3242; height: 6px; border-radius: 3px; }
+QSlider::sub-page:horizontal { background: #38bdf8; height: 6px; border-radius: 3px; }
+QSlider::handle:horizontal { background: #eef2f7; width: 16px; margin: -5px 0; border-radius: 8px; }
+QSlider::sub-page:horizontal:disabled { background: #33415f; }
+QSlider::handle:horizontal:disabled { background: #5d6878; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QPushButton { background: #27324a; color: #eef2f7; border: none; border-radius: 5px; padding: 6px 14px; }
 QPushButton:hover { background: #33415f; }
@@ -524,7 +529,7 @@ class Panel(QWidget):
         self.cpu_name = systemwatch.name if systemwatch else ""
         self.heat = sysinfo.HeatGuard(self.cfg.value("heat_limit", sysinfo.LIMIT, int))
         self.long_heat = sysinfo.LongHeat(self.heat.limit)
-        self.heat_log = heatlog.HeatLog(folder)
+        self.heat_log, self.load_log = heatlog.HeatLog(folder), heatlog.load_log(folder)
         self.battery_test = sysinfo.BatteryTest(folder)
         self.heat_found.connect(self.tell_heat)
         if systemwatch:
@@ -591,6 +596,7 @@ class Panel(QWidget):
         self._usage_saver = timer(self, SAVE_EVERY_MS)
         self._usage_saver.timeout.connect(self.usage.save)
         self._usage_saver.timeout.connect(self.heat_log.save)
+        self._usage_saver.timeout.connect(self.load_log.save)
         self._usage_saver.timeout.connect(lambda: self.battery_test.save_if(self.keep))
         self._usage_saver.start()
 
@@ -732,6 +738,7 @@ class Panel(QWidget):
             self._system_window.show_look(look)
         if self.keep:
             self.heat_log.add(look.temp)
+            self.load_log.add(look.cpu)
         short, long = self.heat.update(look.temp), self.long_heat.update(look.temp)
         if short or long:
             self.find_heater(look.temp if short else self.long_heat.mean, not short)
@@ -999,8 +1006,8 @@ class Panel(QWidget):
         elif QMessageBox.question(parent, "SysNet Monitoring", f"{T['kill_ask']}\n\n{T['anyway']}") == QMessageBox.StandardButton.Yes:
             self.root_step("kill", self.nic)
 
-    def root_step(self, *args):
-        """Like change_blocks, for everything that is not in the block window"""
+    def root_step(self, *args, after=None):
+        """Like change_blocks, for everything that is not in the block window. after(ok) comes last."""
         def then(ok, error):
             self.kill_on = bool(block.read_options()["kill"])
             if error and not ok:
@@ -1009,6 +1016,11 @@ class Panel(QWidget):
                 self._flows_window.name_view()
             self.check_health()
             self.refresh()
+            if after:
+                try:
+                    after(ok)
+                except RuntimeError:             # its window was closed meanwhile
+                    pass
         if not self.block_busy:
             self.after_root = then
             self.change_blocks(*args, show=False)
@@ -1323,8 +1335,9 @@ class Panel(QWidget):
                 "contract_download": self.cfg.value("expected", 0, int) or None,
                 "speed_problems": self.report.problems,
                 "sysnet_settings": {"vpn_alert": self.notify, "risk_alert": self.risk_on, "kill_switch": self.kill_on,
-                                    "full_view": bool(self.flows and self.flows.full)},
-                "temperature_last_week": self.ai_heat(),
+                                    "full_view": bool(self.flows and self.flows.full),
+                                    "processor_limit_percent": cpulimit.now()},
+                "temperature_last_week": self.ai_heat(), "cpu_usage_last_week": self.ai_load(),
                 "security_score": health.score(self.health) if self.health else None,
                 "security_checks": [{"check": c.key, "state": c.state, "found": c.value} for c in self.health],
                 "programs_new_this_week": [
@@ -1338,6 +1351,11 @@ class Panel(QWidget):
         total, _ = self.heat_log.report(7, 86400)
         return {"average": round(total.mean), "highest": round(total.high), "hours_measured": round(total.seconds / 3600, 1),
                 "hours_at_80_or_more": round(sum(total.spent[-2:]) / 3600, 1)} if total.seconds else None
+
+    def ai_load(self) -> dict | None:
+        total, _ = self.load_log.report(7, 86400)
+        return {"average_percent": round(total.mean), "highest_percent": round(total.high), "hours_measured": round(total.seconds / 3600, 1),
+                "hours_at_90_percent_or_more": round(total.spent[-1] / 3600, 1)} if total.seconds else None
 
     def ai_records(self) -> dict:
         """What the reports say about the last week. Own addresses are left out."""
@@ -3359,6 +3377,7 @@ def main() -> int:
     app.aboutToQuit.connect(panel.traffic_log.save)
     app.aboutToQuit.connect(lambda: panel.flow_log.save() if panel.keep else None)
     app.aboutToQuit.connect(panel.heat_log.save)
+    app.aboutToQuit.connect(panel.load_log.save)
     app.aboutToQuit.connect(lambda: panel.battery_test.save_if(panel.keep))
     app.aboutToQuit.connect(lambda: panel.programs.save_if(panel.keep))
     if "--smoke-test" in sys.argv:

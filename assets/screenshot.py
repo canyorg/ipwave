@@ -197,7 +197,10 @@ def panel(lang: str) -> A.Panel:
 
 
 A.block.supported = lambda: True
-A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}]}
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": 70}
+A.block.cpu_now = lambda: 70
+A.block.cpu_files = lambda: (Path("max_perf_pct"), [])
+A.cpulimit.top_ghz = lambda: 4.9
 for lang in LANGUAGES:
     end = "" if lang == "en" else f".{lang}"
     w = panel(lang)
@@ -296,19 +299,24 @@ for lang in LANGUAGES:
     qt.processEvents()
     grab(m).save(str(OUT / f"system{end}.png"))
     clock = [time.time() - 7 * 86400]
-    w.heat_log._clock = lambda: clock[0]
+    w.heat_log._clock = w.load_log._clock = lambda: clock[0]
     lucky = random.Random(4)
     while clock[0] < time.time() - 60:
         clock[0] += 30
         hour = datetime.fromtimestamp(clock[0]).hour
         if 8 <= hour < 24:                                  # the laptop sleeps at night
             w.heat_log.add(58 + 6 * math.sin(clock[0] / 9000) + 19 * (hour in (15, 20, 21)) * abs(math.sin(clock[0] / 2100)) + lucky.uniform(-4, 5))
+            w.load_log.add(min(100, max(1, 11 + 8 * math.sin(clock[0] / 9000) + 70 * (hour in (15, 20, 21)) * abs(math.sin(clock[0] / 2100)) + lucky.expovariate(1 / 7))))
     m.tabs.setCurrentIndex(1)
     m.report.period.setCurrentIndex(1)
     m.report.fill()
     m.resize(980, 800)
     qt.processEvents()
     grab(m).save(str(OUT / f"heat{end}.png"))
+    for page, name in ((2, "cpu"), (3, "limit")):
+        m.tabs.setCurrentIndex(page)
+        qt.processEvents()
+        grab(m).save(str(OUT / f"{name}{end}.png"))
     w.identifier.ask = lambda flow: facts
     d = DetailsWindow(w, NORD)
     d.resize(640, 400)

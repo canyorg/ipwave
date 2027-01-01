@@ -4,14 +4,15 @@ from __future__ import annotations
 import time
 from collections import deque
 from datetime import datetime
+from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QTableWidget,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QSlider, QTableWidget,
                                QTableWidgetItem, QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
 from . import app as A
-from . import block, conns, net, sysinfo
+from . import block, conns, cpulimit, heatlog, net, sysinfo
 from .i18n import T
 from .qsafe import QMessageBox, popup
 from .sysinfo import Look, Process
@@ -235,17 +236,36 @@ class Overview(QWidget):
 PERIODS = ((1, 600), (7, 3600), (30, 6 * 3600), (365, 86400))         # days, seconds per point
 
 
+class Scale:
+    """What the chart and the bars measure"""
+
+    def __init__(self, low, high, ticks, color, unit, short, edges):
+        self.low, self.high, self.ticks, self.color, self.unit, self.short, self.edges = low, high, ticks, color, unit, short, edges
+
+    def bands(self) -> list[tuple[str, QColor]]:
+        """(name, color) of each stretch between the edges"""
+        e = self.edges
+        names = ["< " + self.unit(e[0]), *(self.unit(f"{a}–{b}") for a, b in zip(e, e[1:])), "≥ " + self.unit(e[-1])]
+        middle = [(a + b) / 2 for a, b in zip((e[0] - 10, *e), (*e, e[-1] + 10))]
+        return [(n, self.color(m)) for n, m in zip(names, middle)]
+
+
+HEAT = Scale(30, 105, (40, 60, 80, 100), heat_color, lambda v: f"{v} °C", lambda v: f"{v}°", heatlog.EDGES)
+LOAD = Scale(0, 100, (0, 25, 50, 75, 100), load_color, lambda v: T.percent(v), lambda v: T.percent(v), heatlog.LOAD_EDGES)
+
+
 class HeatChart(QWidget):
-    """Lowest, average and highest temperature over time"""
+    """Lowest, average and highest value over time"""
     LEFT, BOTTOM = 40, 22
 
-    def __init__(self):
+    def __init__(self, scale: Scale = HEAT):
         super().__init__()
+        self.scale = scale
         self.parts, self.days, self.step, self.limit = [], 1, 600, 0
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(130)
         self.setMouseTracking(True)
 
-    def show_parts(self, parts, days, step, limit):
+    def show_parts(self, parts, days, step, limit=0):
         self.parts, self.days, self.step, self.limit = parts, days, step, limit
         self.update()
 
@@ -260,20 +280,20 @@ class HeatChart(QWidget):
         (first, last), box = self.span(), self.box()
         return box.left() + box.width() * min(1.0, max(0.0, (moment - first) / (last - first)))
 
-    def y(self, temp: float) -> float:
-        box = self.box()
-        return box.bottom() - box.height() * (min(105, max(30, temp)) - 30) / 75
+    def y(self, value: float) -> float:
+        box, k = self.box(), self.scale
+        return box.bottom() - box.height() * (min(k.high, max(k.low, value)) - k.low) / (k.high - k.low)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = self.box()
         p.setFont(A.ui_font(10))
-        for temp in (40, 60, 80, 100):
+        for tick in self.scale.ticks:
             p.setPen(QPen(QColor("#222a39"), 1))
-            p.drawLine(QPointF(box.left(), self.y(temp)), QPointF(box.right(), self.y(temp)))
+            p.drawLine(QPointF(box.left(), self.y(tick)), QPointF(box.right(), self.y(tick)))
             p.setPen(A.DIM)
-            p.drawText(QRectF(0, self.y(temp) - 8, self.LEFT - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{temp}°")
+            p.drawText(QRectF(0, self.y(tick) - 8, self.LEFT - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.scale.short(tick))
         first, last = self.span()
         shape = "%H:%M" if self.days == 1 else "%d.%m." if self.days < 300 else "%m.%Y"
         n = 7 if self.days == 7 else 6
@@ -305,8 +325,9 @@ class HeatChart(QWidget):
         p.drawPolygon(points(lambda q: q.high) + points(lambda q: q.low)[::-1])
         line = points(lambda q: q.mean)
         for a, b in zip(line, line[1:]):
-            middle = 30 + 75 * (self.box().bottom() - (a.y() + b.y()) / 2) / self.box().height()
-            p.setPen(QPen(heat_color(middle), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            k = self.scale
+            middle = k.low + (k.high - k.low) * (self.box().bottom() - (a.y() + b.y()) / 2) / self.box().height()
+            p.setPen(QPen(k.color(middle), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(a, b)
 
     def mouseMoveEvent(self, e):
@@ -314,18 +335,18 @@ class HeatChart(QWidget):
         near = min(self.parts, key=lambda q: abs(self.x(q.start + self.step / 2) - at), default=None)
         if near and abs(self.x(near.start + self.step / 2) - at) < 12:
             when = datetime.fromtimestamp(near.start).strftime("%d.%m.%Y" if self.step >= 86400 else "%d.%m. %H:%M")
-            QToolTip.showText(e.globalPosition().toPoint(), f"{when}\n{T['t_mean']}: {near.mean:.0f} °C\n{T['t_high']}: {near.high:.0f} °C\n"
-                              f"{T['t_low']}: {near.low:.0f} °C", self)
+            QToolTip.showText(e.globalPosition().toPoint(), "\n".join([when] + [f"{T[key]}: {self.scale.unit(round(value))}" for key, value in (
+                ("t_mean", near.mean), ("t_high", near.high), ("t_low", near.low))]), self)
         else:
             QToolTip.hideText()
 
 
 class HeatBands(QWidget):
-    """How long the processor spent at which temperature"""
-    NAMES = ("< 50 °C", "50–60 °C", "60–70 °C", "70–80 °C", "80–90 °C", "≥ 90 °C")
+    """How long the processor spent in which range"""
 
-    def __init__(self):
+    def __init__(self, scale: Scale = HEAT):
         super().__init__()
+        self.scale = scale
         self.spent = [0.0] * 6
         self.setFixedHeight(6 * 18 + 4)
 
@@ -337,7 +358,7 @@ class HeatBands(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         total, room = sum(self.spent) or 1, self.width() - 72 - 150
-        for i, (name, seconds) in enumerate(zip(self.NAMES, self.spent)):
+        for i, ((name, color), seconds) in enumerate(zip(self.scale.bands(), self.spent)):
             y, share = 2 + i * 18, seconds / total
             p.setFont(A.ui_font(11))
             p.setPen(A.TEXT)
@@ -346,67 +367,290 @@ class HeatBands(QWidget):
             p.setBrush(EMPTY)
             p.drawRoundedRect(QRectF(72, y + 3, room, 10), 3, 3)
             if seconds:
-                p.setBrush(heat_color(45 + i * 10))
+                p.setBrush(color)
                 p.drawRoundedRect(QRectF(72, y + 3, max(4, room * share), 10), 3, 3)
             p.setPen(A.DIM)
             text = f"{T.percent(round(100 * share))}  ·  {hours(seconds / 3600)}" if seconds else "—"
             p.drawText(QRectF(72 + room + 10, y, 140, 16), Qt.AlignmentFlag.AlignVCenter, text)
 
 
-class HeatReport(QWidget):
+class Report(QWidget):
+    """Chart, bars and a verdict about one of the two records; saving and copying always take both."""
+    scale, spent, lines, sure = HEAT, "t_spent", "t_lines", "t_clear"
+    limit_wanted = Signal()
+
     def __init__(self, panel: A.Panel):
         super().__init__()
         self.panel = panel
         self.period = QComboBox()
         self.period.addItems(T["heat_periods"].split("|"))
-        self.period.setCurrentIndex(panel.cfg.value("heat_period", 0, int) % len(PERIODS))
         self.period.currentIndexChanged.connect(self.choose)
-        self.facts, self.verdict, title, note = QLabel(), QLabel(), QLabel(T["t_spent"]), QLabel(T["t_lines"])
+        self.facts, self.verdict, title, note = QLabel(), QLabel(), QLabel(T[self.spent]), QLabel(T[self.lines])
         self.facts.setTextFormat(Qt.TextFormat.RichText)
-        self.chart, self.bands = HeatChart(), HeatBands()
-        clear = QPushButton(T["t_delete"])
-        clear.setAutoDefault(False)
-        clear.clicked.connect(self.clear)
+        self.chart, self.bands = HeatChart(self.scale), HeatBands(self.scale)
+        self.limit = QPushButton(T["l_open"])
+        copy, save, clear = (QPushButton(T[k]) for k in ("copyreport", "c_save", "t_delete"))
         top, low = QHBoxLayout(), QHBoxLayout()
         top.addWidget(self.period)
         top.addWidget(self.facts, 1)
-        low.addWidget(note, 1)
-        low.addWidget(clear)
+        for button, work in ((self.limit, self.limit_wanted.emit), (copy, lambda: QApplication.clipboard().setText(self.text())), (save, self.save), (clear, self.clear)):
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda *_, w=work: w())
+            low.addWidget(button)
+        low.insertStretch(1)
         box = QVBoxLayout(self)
         box.addLayout(top)
         box.addWidget(self.verdict)
         box.addWidget(self.chart, 1)
+        box.addWidget(note)
         box.addWidget(title)
         box.addWidget(self.bands)
         box.addLayout(low)
         self.fill()
+
+    def log(self) -> heatlog.HeatLog:
+        raise NotImplementedError
 
     def choose(self, i: int):
         self.panel.cfg.setValue("heat_period", i)
         self.fill()
 
     def clear(self):
-        if QMessageBox.question(self, "SysNet Monitoring", T["t_clear"]) == QMessageBox.StandardButton.Yes:
-            self.panel.heat_log.clear()
+        if QMessageBox.question(self, "SysNet Monitoring", T[self.sure]) == QMessageBox.StandardButton.Yes:
+            self.log().clear()
             self.fill()
 
     def fill(self):
-        days, step = PERIODS[self.period.currentIndex()]
-        total, parts = self.panel.heat_log.report(days, step)
-        self.chart.show_parts(parts, days, step, self.panel.heat.limit)
+        i = self.panel.cfg.value("heat_period", 0, int) % len(PERIODS)         # the same in both reports
+        if i != self.period.currentIndex():
+            self.period.blockSignals(True)
+            self.period.setCurrentIndex(i)
+            self.period.blockSignals(False)
+        days, step = PERIODS[i]
+        total, parts = self.log().report(days, step)
+        self.chart.show_parts(parts, days, step, self.alarm())
         self.bands.show_spent(total.spent)
-        if not total.seconds:
-            blind = self.panel.system is not None and self.panel.system.temp is None
-            self.facts.setText("")
-            self.verdict.setText(T["t_nosensor" if blind else "t_empty"])
+        self.facts.setText("&nbsp;&nbsp; ".join(f"{name}: <b style='color:{color.name()}'>{value}</b>" for name, value, color in self.cells(total)) if total.seconds else "")
+        self.verdict.setText(self.judge(total) if total.seconds else self.empty())
+
+    def alarm(self) -> float:
+        return 0
+
+    def empty(self) -> str:
+        return T["t_empty"]
+
+    def cells(self, total):
+        """(name, value, color) for the line on top"""
+        k, hot = self.scale, self.hot(total)
+        return ([(T[key], k.unit(round(v)), k.color(v)) for key, v in (("t_mean", total.mean), ("t_high", total.high), ("t_low", total.low))]
+                + [(self.hot_name(), hours(hot / 3600) or "—", A.WARN if hot else A.TEXT), (T["t_on"], hours(total.seconds / 3600), A.TEXT)])
+
+    # -- both records as a text or a file
+
+    def records(self):
+        days, step = PERIODS[self.period.currentIndex()]
+        return days, self.panel.heat_log.report(days, step), self.panel.load_log.report(days, step)
+
+    def text(self) -> str:
+        days, heat, load = self.records()
+        now = time.time()
+        first, last = (datetime.fromtimestamp(t).strftime("%d.%m.%Y %H:%M") for t in (now - days * 86400, now))
+        limit = cpulimit.now()
+        lines = [f"SysNet Monitoring — {T['c_report']} ({self.period.currentText()}, {first} – {last})",
+                 "  ·  ".join(x for x in (self.panel.cpu_name, T["l_button"].format(n=T.percent(limit)).rstrip("…") if limit else "") if x)]
+        for name, kind, (total, _) in ((T["c_use"], LoadReport, load), (T["h_temp"], HeatReport, heat)):
+            lines += ["", name]
+            if not total.seconds:
+                lines.append("  " + T["t_empty"])
+                continue
+            unit = kind.scale.unit
+            lines.append("  " + ", ".join(f"{T[key]} {unit(round(v))}" for key, v in (("t_mean", total.mean), ("t_high", total.high), ("t_low", total.low)))
+                         + f", {T['t_on']} {hours(total.seconds / 3600)}")
+            lines += [f"  {band}: {T.percent(round(100 * s / total.seconds))}  ({hours(s / 3600)})" for (band, _), s in zip(kind.scale.bands(), total.spent) if s]
+        return "\n".join(lines)
+
+    def save(self):
+        path, kind = QFileDialog.getSaveFileName(self, "SysNet Monitoring", str(Path.home() / "sysnet-processor.csv"), "CSV (*.csv);;JSON (*.json)")
+        if path:
+            try:
+                self.write(Path(path), "json" in kind)
+            except OSError as e:
+                QMessageBox.warning(self, "SysNet Monitoring", str(e))
+
+    def write(self, path: Path, as_json=False):
+        days, heat, load = self.records()
+        if path.suffix.lower() not in (".csv", ".json"):
+            path = path.with_name(path.name + (".json" if as_json else ".csv"))
+        elif as_json and path.name == "sysnet-processor.csv":         # the suggested name, but the other kind was chosen
+            path = path.with_suffix(".json")
+        path.write_text(heatlog.to_json(heat, load, days, processor=self.panel.cpu_name, processor_limit_percent=cpulimit.now())
+                        if path.suffix.lower() == ".json" else heatlog.to_csv(heat[1], load[1]), encoding="utf-8")
+
+
+class HeatReport(Report):
+    def log(self):
+        return self.panel.heat_log
+
+    def alarm(self):
+        return self.panel.heat.limit
+
+    def empty(self):
+        return T["t_nosensor" if self.panel.system is not None and self.panel.system.temp is None else "t_empty"]
+
+    @staticmethod
+    def hot(total):
+        return sum(total.spent[-2:])
+
+    @staticmethod
+    def hot_name():
+        return T["t_hot"]
+
+    def judge(self, total):
+        share = self.hot(total) / total.seconds
+        return T["t_toohot" if share > 0.1 or total.mean >= 78 else "t_warm" if total.mean >= 60 or share > 0.01 else "t_cool"]
+
+
+class LoadReport(Report):
+    scale, spent, lines, sure = LOAD, "c_spent", "c_lines", "c_clear"
+
+    def log(self):
+        return self.panel.load_log
+
+    @staticmethod
+    def hot(total):
+        return total.spent[-1]
+
+    @staticmethod
+    def hot_name():
+        return T["c_hot"].format(n=T.percent(90))
+
+    def judge(self, total):
+        return T["c_busy" if total.mean >= 50 or self.hot(total) / total.seconds > 0.1 else "c_normal" if total.mean >= 12 else "c_idle"]
+
+
+class LimitPage(QWidget):
+    """The highest speed of the processor: raise it, lower it, and what that means"""
+    PRESETS = (50, 70, 85, 100)
+
+    def __init__(self, panel: A.Panel):
+        super().__init__()
+        self.panel, self.top = panel, cpulimit.top_ghz()
+        self.touched, self.waiting = False, False
+        ask, self.value, self.speed, self.state = QLabel(T["l_ask"]), QLabel(), QLabel(), QLabel()
+        ask.setStyleSheet("color: #eef2f7; font-size: 14px; font-weight: 600;")
+        self.value.setMinimumWidth(86)
+        self.state.setWordWrap(True)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(block.SLOWEST // cpulimit.STEP, 100 // cpulimit.STEP)
+        self.slider.setPageStep(2)
+        self.slider.setMinimumHeight(24)
+        self.slider.valueChanged.connect(self.moved)
+        self.less, self.more = QPushButton("−"), QPushButton("+")
+        self.less.clicked.connect(lambda: self.slider.setValue(self.slider.value() - 1))
+        self.more.clicked.connect(lambda: self.slider.setValue(self.slider.value() + 1))
+        self.apply, self.off = QPushButton(T["l_apply"]), QPushButton(T["l_off"])
+        self.apply.clicked.connect(lambda: self.set(self.wanted()))
+        self.off.clicked.connect(lambda: self.set(100))
+        self.presets = [QPushButton(f"{name} {T.percent(n)}") for name, n in zip(T["l_names"].split("|"), self.PRESETS)]
+        line, row = QHBoxLayout(), QHBoxLayout()
+        for w in (self.less, self.slider, self.more, self.value):
+            line.addWidget(w, 1 if w is self.slider else 0)
+        for b, n in zip(self.presets, self.PRESETS):
+            b.clicked.connect(lambda *_, n=n: self.slider.setValue(n // cpulimit.STEP))
+            row.addWidget(b)
+        row.addWidget(self.speed, 1)
+        row.addWidget(self.apply)
+        row.addWidget(self.off)
+        for b in (self.less, self.more, self.apply, self.off, *self.presets):
+            b.setAutoDefault(False)
+        for b, name in ((self.less, "−"), (self.more, "+")):
+            b.setFixedWidth(44)
+            b.setStyleSheet("font-size: 16px; font-weight: 700; padding: 4px;")
+            b.setAccessibleName(name)
+        box = QVBoxLayout(self)
+        box.setSpacing(9)
+        for part in (ask, line, row, self.state):
+            (box.addLayout if isinstance(part, QHBoxLayout) else box.addWidget)(part)
+        one = block.cpu_files()[0] if not cpulimit.WIN else None
+        for key in ("l_what", "l_why", "l_which", "l_stays_windows" if cpulimit.WIN else "l_stays" if one else "l_stays_linux"):
+            text = QLabel(T[key])
+            text.setTextFormat(Qt.TextFormat.RichText)
+            text.setWordWrap(True)
+            text.setStyleSheet("color: #c9d3e0;")
+            box.addWidget(text)
+        self.command = QLabel()
+        self.command.setTextFormat(Qt.TextFormat.PlainText)
+        self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.command.setStyleSheet("background: #10141c; color: #c9d3e0; font-family: monospace; padding: 6px;")
+        self.command.setVisible(one is not None)
+        box.addWidget(self.command)
+        box.addStretch()
+        self.now = self.kept = None
+        self.fill()
+
+    def wanted(self) -> int:
+        return self.slider.value() * cpulimit.STEP
+
+    def fill(self):
+        """Looks again at what applies"""
+        self.now, self.kept = cpulimit.now(), cpulimit.kept()
+        if not self.touched and self.now:
+            self.slider.blockSignals(True)
+            self.slider.setValue(round((self.kept or self.now) / cpulimit.STEP))
+            self.slider.blockSignals(False)
+        self.name()
+
+    def moved(self, _):
+        self.touched = True
+        self.name()
+
+    def name(self):
+        n, can, busy = self.wanted(), self.now is not None, self.waiting or self.panel.block_busy
+        self.value.setText(T.percent(n))
+        self.value.setStyleSheet(f"color: {(A.GOOD if n < 100 else A.TEXT).name()}; font-size: 22px; font-weight: 700;")
+        self.speed.setText(T["l_ghz"].format(n=f"{self.top * n / 100:.1f}", top=f"{self.top:.1f}") if self.top and can else "")
+        self.command.setText(f"echo {n} | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct")
+        off = self.now is not None and abs(self.now - (self.kept or 100)) > 2
+        for w in (self.slider, *self.presets):
+            w.setEnabled(can and not busy)
+        self.less.setEnabled(can and not busy and self.slider.value() > self.slider.minimum())
+        self.more.setEnabled(can and not busy and self.slider.value() < self.slider.maximum())
+        self.apply.setEnabled(can and not busy and (n != (self.kept or 100) or off))
+        self.off.setEnabled(can and not busy and bool(self.kept or off))
+        show = T.percent
+        if not can:
+            text, color = T["l_cannot"], A.MAYBE
+        elif busy:
+            text, color = T["block_wait"], A.MAYBE
+        elif self.kept and off:
+            text, color = T["l_changed"].format(n=show(self.kept), now=show(self.now)), A.MAYBE
+        elif self.kept:
+            text, color = T["l_kept"].format(n=show(self.kept)), A.GOOD
+        elif off:
+            text, color = T["l_strange"].format(n=show(self.now)), A.MAYBE
+        else:
+            text, color = T["l_none"], A.DIM
+        self.state.setText(text)
+        self.state.setStyleSheet(f"color: {color.name()};")
+
+    def set(self, percent: int):
+        if self.waiting or self.panel.block_busy:
             return
-        hot = sum(total.spent[-2:])
-        cells = ((T["t_mean"], f"{total.mean:.0f} °C", heat_color(total.mean)), (T["t_high"], f"{total.high:.0f} °C", heat_color(total.high)),
-                 (T["t_low"], f"{total.low:.0f} °C", heat_color(total.low)), (T["t_hot"], hours(hot / 3600), A.WARN if hot else A.TEXT),
-                 (T["t_on"], hours(total.seconds / 3600), A.TEXT))
-        self.facts.setText("&nbsp;&nbsp; ".join(f"{name}: <b style='color:{color.name()}'>{value}</b>" for name, value, color in cells))
-        share = hot / total.seconds
-        self.verdict.setText(T["t_toohot" if share > 0.1 or total.mean >= 78 else "t_warm" if total.mean >= 60 or share > 0.01 else "t_cool"])
+        if cpulimit.WIN:
+            ok, error = cpulimit.set_windows(percent)
+            if not ok:
+                QMessageBox.warning(self, "SysNet Monitoring", f"{T['root_failed']}: {error}")
+            self.done(ok)
+            return
+        self.waiting = True
+        self.panel.root_step("cpu", str(percent) if percent < 100 else "off", after=self.done)
+        self.name()
+
+    def done(self, ok: bool):
+        self.waiting = False
+        if ok:
+            self.touched = False
+        self.fill()
 
 
 class Meterbar(QTableWidgetItem):
@@ -469,9 +713,11 @@ class SystemWindow(QDialog):
         inner = QVBoxLayout(page)
         inner.addLayout(top)
         inner.addWidget(self.table, 1)
-        self.report = HeatReport(panel)
+        self.report, self.load_report, self.limit_page = HeatReport(panel), LoadReport(panel), LimitPage(panel)
+        for report in (self.report, self.load_report):
+            report.limit_wanted.connect(lambda: self.tabs.setCurrentWidget(self.limit_page))
         self.tabs = QTabWidget()
-        for part, name in zip((page, self.report), T["sys_tabs"].split("|")):
+        for part, name in zip((page, self.report, self.load_report, self.limit_page), T["sys_tabs"].split("|")):
             self.tabs.addTab(part, name)
         self.tabs.currentChanged.connect(self.changed_tab)
         box = QVBoxLayout(self)
@@ -479,7 +725,7 @@ class SystemWindow(QDialog):
         box.addWidget(self.tabs, 1)
         box.addLayout(bottom)
         self._tick = A.timer(self, 60_000)
-        self._tick.timeout.connect(self.report.fill)
+        self._tick.timeout.connect(self.look_again)
         self._tick.start()
         self.processes: list[Process] = []
         self.paused = False
@@ -490,8 +736,17 @@ class SystemWindow(QDialog):
     def changed_tab(self, i: int):
         for b in (self.stop, self.force):
             b.setVisible(i == 0)
-        if i:
-            self.report.fill()
+        self.look_again()
+
+    def look_again(self):
+        """Only what is visible; the processes come by themselves"""
+        seen = self.tabs.currentWidget()
+        if seen in (self.report, self.load_report):
+            limit = cpulimit.now()
+            seen.limit.setText(T["l_button"].format(n=T.percent(limit)) if limit else T["l_open"])
+            seen.fill()
+        elif seen is self.limit_page:
+            seen.fill()
 
     def closeEvent(self, e):
         self._tick.stop()

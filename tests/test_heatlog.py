@@ -41,6 +41,30 @@ def test_bands():
     assert [heatlog.band(t) for t in (20, 50, 69.9, 80, 89, 90, 104)] == [0, 1, 2, 4, 4, 5, 5]
 
 
+def test_use_of_the_processor_and_both_as_a_file(tmp_path):
+    import csv
+    import io
+    import json
+    now = [datetime(2026, 11, 30, 12, 0).timestamp()]
+    heat, load = heatlog.HeatLog(tmp_path, lambda: now[0]), heatlog.load_log(tmp_path, lambda: now[0])
+    for i in range(241):
+        now[0] += 5
+        load.add(0 if i % 2 else 100)
+        heat.add(70 if i < 100 else None)            # the sensor is gone later
+    for log in (heat, load):
+        log.save()
+    load = heatlog.load_log(tmp_path, lambda: now[0])
+    (total, parts), warm = load.report(1, 600), heat.report(1, 600)
+    assert (total.seconds, total.mean, total.low, total.high) == (1200, 50, 0, 100) and total.spent == [600, 0, 0, 0, 0, 600]
+    assert (tmp_path / "load").stat().st_mode & 0o077 == 0 or heatlog.os.name == "nt"
+    rows = list(csv.DictReader(io.StringIO(heatlog.to_csv(warm[1], parts))))
+    assert len(rows) == len(parts) and rows[0]["cpu_average_percent"] and rows[0]["temperature_highest_c"] == "70" and rows[-1]["temperature_highest_c"] == ""
+    data = json.loads(heatlog.to_json(warm, (total, parts), 1, processor="i7"))
+    assert data["processor"] == "i7" and data["cpu_percent"]["hours_in_range"]["90 or more"] == 0.17 and data["points"][-1]["temperature_c"] is None
+    assert json.loads(heatlog.to_json((heatlog.Part(), []), (heatlog.Part(), []), 1))["cpu_percent"] is None
+    assert heatlog.to_csv([], []).count("\n") == 1
+
+
 def test_long_heat_ignores_short_dips():
     now = [0.0]
     g = sysinfo.LongHeat(90, lambda: now[0])

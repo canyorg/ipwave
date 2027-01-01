@@ -108,6 +108,7 @@ Güncelleme: `git pull && bash install.sh`. IPWave'den geçiyorsan ayarların, g
 | İnternet paketimi ne bitirdi? | Menü → **Trafik raporu** |
 | İnternet neden yavaş? | Menü → **Bağlantı raporu** ve **Hız raporu** |
 | Bilgisayar neden sıcak veya yavaş? | Menü → **Sistem ve prosesler** |
+| Bilgisayarı nasıl daha serin ve sessiz yaparım? | **Sistem ve prosesler** → **İşlemci sınırı** |
 | Ne kadar korunuyorum? | Menü → **Güvenlik** |
 | Bir adresi, siteyi veya programı nasıl durdururum? | Bağlantı listesinde sağ tıkla veya Menü → **Blokla** |
 | Bütün bunlar benim için ne anlama geliyor? | Robot simgesi: **Yapay zeka bağla** |
@@ -267,6 +268,32 @@ SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir prog
 - **Sıcaklık raporu** sekmesi: son 24 saat, hafta, ay ve yıl için ortalama, en yüksek ve en düşük sıcaklık, 80 °C üstünde geçen süre, grafik ve bilgisayarın hangi sıcaklıkta ne kadar çalıştığı. Yalnızca SysNet açıkken ölçer, kapalı ve uykudaki süre sayılmaz. 80 °C'ye kadar laptop işlemcileri için rahattır.
 
 ![Sıcaklık raporu](assets/heat.tr.png)
+
+### CPU kullanım raporu
+
+![CPU kullanım raporu](assets/cpu.tr.png)
+
+**Nedir?** İşlemcinin bütün çekirdekleriyle ne kadar meşgul olduğunun kaydı.
+
+**Ne işe yarar?** Bilgisayar ısındığında gerçekten işi var mıydı, onu görürsün. Boştayken sıcaksa toz veya kapanmış fan, doluyken sıcaksa bir program akla gelir.
+
+**Nasıl kullanılır?** **CPU kullanım raporu** sekmesini aç; 24 saat, hafta, ay veya yıl seç. Grafik ortalamayı, en düşüğü ve en yükseği, alttaki çubuklar hangi kullanımda ne kadar çalıştığını gösterir. **Raporu kopyala** metin verir, **Raporu kaydet…** CSV veya JSON dosyası; ikisinde de seçtiğin dönemin kullanımı ve sıcaklığı vardır. Yalnızca SysNet açıkken ölçer ve kayıt 3.3 sürümüyle başlar.
+
+### İşlemci sınırı
+
+![İşlemci sınırı](assets/limit.tr.png)
+
+**Nedir?** İşlemcinin çıkabileceği en yüksek hız, tam hızının yüzdesi olarak.
+
+**Ne işe yarar?** Bilgisayar daha az ısınır, fan daha sessiz çalışır, pil daha uzun gider, çünkü en çok elektriği en yüksek hızlar harcar. İnternet, video ve yazı işlerinde farkı pek anlamazsın; oyun, video dışa aktarma ve ağır hesaplar daha uzun sürer.
+
+**Nasıl kullanılır?** **İşlemci sınırı** sekmesini aç, değeri **−**, **+**, kaydırıcı veya dört düğmeden biriyle azalt ya da artır, sonra **Uygula**'ya bas. Çok ısınan bir laptop için %70 iyi bir başlangıçtır. **Sınırı kaldır** %100'e döndürür.
+
+- **Kalıcıdır.** SysNet her açılışta yeniden ayarlar, panel kapalıyken de. Güç servisleri değiştirebildiği için dakikada bir bakar. Bu yüzden sınır açıkken terminalden elle yazdığın değer de geri döner.
+- Intel işlemcili Linux'ta `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct` ile aynı işi yapar; o komut tek başına yeniden başlatmada kaybolur. Diğer işlemciler `scaling_max_freq` ile sınırlanır. Linux şifreni sorar.
+- Windows'ta etkin güç planındaki "En yüksek işlemci durumu"nu değiştirir.
+- Sanal makineler genelde buna izin vermez; sayfa bunu söyler.
+- Linux'ta uygulamayı kaldırınca sınır da kalkar. Windows'ta önce **Sınırı kaldır**'a bas.
 
 ## Güvenlik: puan, kill switch, yeni programlar, ev ağı
 

@@ -104,6 +104,8 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None}
+SLOWEST = 20                                # percent; below that a computer can hardly be used
 
 
 def options_file() -> Path:
@@ -118,16 +120,18 @@ def parse_program(path: str) -> str:
 
 
 def read_options(file: Path | None = None) -> dict:
-    """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}]}, each part checked again"""
+    """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}],
+    "cpu": highest speed of the processor in percent or None}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
         return {"view": int(view) if view is not None else None,
                 "kill": [a for a in raw.get("kill", []) if ADAPTER.fullmatch(str(a))],
                 "apps": [{"path": parse_program(a["path"]), "until": None if a["until"] is None else float(a["until"])}
-                         for a in raw.get("apps", [])]}
+                         for a in raw.get("apps", [])],
+                "cpu": cpu if type(cpu := raw.get("cpu")) is int and SLOWEST <= cpu < 100 else None}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return {"view": None, "kill": [], "apps": []}
+        return dict(NOTHING)
 
 
 def parse_target(text: str) -> tuple[str, str]:
@@ -179,7 +183,7 @@ def migrate():
         change([], blocks)
     options["apps"] = active(options["apps"])
     if options["view"] is not None or options["kill"] or options["apps"]:
-        set_options({"view": None, "kill": [], "apps": []}, options)
+        set_options(dict(NOTHING), options)
 
 
 OWNER = re.compile(r'\("(.{0,15})",pid=(\d+),fd=(\d+)\)', re.S)
@@ -358,7 +362,8 @@ def set_hosts(blocks: list[dict]):
 
 def set_timer(on: bool):
     units = ROOT / "etc/systemd/system"
-    if on or read_options()["kill"] or read_options()["apps"]:
+    options = read_options()
+    if on or options["kill"] or options["apps"] or options["cpu"]:
         put(helper_file(), Path(__file__).read_bytes(), 0o755)
         put(units / "sysnet-block.service", SERVICE.encode(), 0o644)
         put(units / "sysnet-block.timer", TIMER.encode(), 0o644)
@@ -461,8 +466,9 @@ def set_apps(new: list[dict], replace: set[str]):
 
 
 def set_options(old: dict, new: dict):
-    """Kill switch, blocked programs and full view; all of it or back to how it was."""
+    """Kill switch, blocked programs, full view and processor limit; all of it or back to how it was."""
     units = ROOT / "etc/systemd/system"
+    only_cpu = {**old, "cpu": 0} == {**new, "cpu": 0} and old["cpu"] != new["cpu"]
 
     def carry_out(o: dict):
         serve = o["view"] is not None or bool(o["apps"])
@@ -470,13 +476,21 @@ def set_options(old: dict, new: dict):
             check_apps()
         if o["kill"] or shutil.which("nft"):
             tool("nft", "-f", "-", text=kill_rules(o["kill"]))
-        if any(v for v in (o["kill"], o["apps"])) or o["view"] is not None:
+        if old["cpu"] or new["cpu"]:
+            set_cpu(o["cpu"] or 100)
+        if o["kill"] or o["apps"] or o["cpu"] or o["view"] is not None:
             put(options_file(), json.dumps(o).encode(), 0o644)
         else:
             options_file().unlink(missing_ok=True)
         blocks = active(read_blocks())
+        try:
+            same = helper_file().read_bytes() == Path(__file__).read_bytes() and (units / "sysnet-view.service").exists()
+        except OSError:
+            same = False
         set_timer(bool(blocks))
-        if serve:
+        if serve and only_cpu and same:
+            pass                                  # the service has nothing to do with it and keeps running
+        elif serve:
             put(helper_file(), Path(__file__).read_bytes(), 0o755)
             put(units / "sysnet-view.service", VIEW_SERVICE.encode(), 0o644)
             tool("systemctl", "daemon-reload")
@@ -495,6 +509,45 @@ def set_options(old: dict, new: dict):
         except (Failed, OSError):
             pass
         raise Failed(str(e)) from None
+
+
+def cpu_files() -> tuple[Path | None, list[Path]]:
+    """(the one file of Intel's driver, or the folders of the general way)"""
+    base = ROOT / "sys/devices/system/cpu"
+    one = base / "intel_pstate/max_perf_pct"
+    try:
+        int(one.read_text())                      # there, but not readable while another driver is at work
+        return one, []
+    except (OSError, ValueError):
+        return None, sorted(p for p in base.glob("cpufreq/policy*") if (p / "scaling_max_freq").exists() and (p / "cpuinfo_max_freq").exists())
+
+
+def cpu_now() -> int | None:
+    """Highest speed the processor may use right now, in percent of what it can. None: cannot be set here."""
+    one, several = cpu_files()
+    try:
+        if one:
+            return int(one.read_text())
+        return min((round(100 * int((p / "scaling_max_freq").read_text()) / int((p / "cpuinfo_max_freq").read_text())) for p in several), default=None)
+    except (OSError, ValueError, ZeroDivisionError):
+        return None
+
+
+def set_cpu(percent: int):
+    """What 'echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct' does, and the same for other processors"""
+    one, several = cpu_files()
+    if one:
+        one.write_text(str(percent))
+    elif several:
+        for p in several:
+            top = int((p / "cpuinfo_max_freq").read_text())
+            try:
+                least = int((p / "cpuinfo_min_freq").read_text())
+            except (OSError, ValueError):
+                least = 0
+            (p / "scaling_max_freq").write_text(str(max(least, top * percent // 100)))
+    else:
+        raise Failed("the speed of this processor cannot be limited here")
 
 
 def firewall_on():
@@ -604,7 +657,7 @@ def command(args: list[str]):
     if args == ["apply"]:
         ips = any(b["kind"] == "ip" for b in blocks)
         options = read_options()
-        if blocks != old or not (blocks or options["kill"]):
+        if blocks != old or not (blocks or options["kill"] or options["cpu"]):
             change(old, blocks)
         else:                     # after a restart, or when another program removed them
             if ips and not tool("nft", "list", "table", "inet", "sysnet", check=False):
@@ -615,6 +668,11 @@ def command(args: list[str]):
         apps = active(options["apps"])
         if apps != options["apps"]:               # also ends the service when nobody needs it any more
             set_options(options, {**options, "apps": apps})
+        if options["cpu"] and cpu_now() != options["cpu"]:       # new after every start; energy services may change it too
+            try:
+                set_cpu(options["cpu"])
+            except (Failed, OSError) as e:        # the addresses above matter more
+                print(e, file=sys.stderr)
     elif args == ["migrate"]:
         migrate()
     elif args == ["clear"]:
@@ -631,7 +689,7 @@ def command(args: list[str]):
             raise Failed(errors[0])
     elif args == ["reset"]:                       # nothing of SysNet stays behind
         change(old, [])
-        set_options(read_options(), {"view": None, "kill": [], "apps": []})
+        set_options(read_options(), dict(NOTHING))
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
         user = None if args[1] == "off" else int(args[1])
@@ -644,6 +702,16 @@ def command(args: list[str]):
         if not all(ADAPTER.fullmatch(a) for a in adapters):
             raise Failed("bad adapter name")
         set_options(options, {**options, "kill": adapters})
+    elif len(args) == 2 and args[0] == "cpu" and re.fullmatch(r"off|[1-9][0-9]{1,2}", args[1]):
+        percent = 100 if args[1] == "off" else int(args[1])
+        if not SLOWEST <= percent <= 100:
+            raise Failed(f"only {SLOWEST} to 100 percent")
+        options = read_options()
+        limit = percent if percent < 100 else None
+        if limit is None and options["cpu"] is None:
+            set_cpu(100)                          # lowered by something else
+        else:
+            set_options(options, {**options, "cpu": limit})
     elif len(args) >= 3 and args[0] == "add" and args[-1].isdigit() and int(args[-1]) <= LONGEST:
         until = time.time() + int(args[-1]) if int(args[-1]) else None
         apps, args = [parse_program(a) for a in args[1:-1] if is_program(a)], [a for a in args if not is_program(a)]
@@ -663,7 +731,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | reset")
 
 
 # --------------------------------------------------- the service behind the full view

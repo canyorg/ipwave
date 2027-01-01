@@ -95,6 +95,29 @@ jobs:
           if grep sysnet /tmp/tables; then exit 1; fi
           test ! -e /usr/local/libexec/sysnet-block
           test ! -e /etc/systemd/system/sysnet-view.service
+      - name: Processor limit for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          cpu=/sys/devices/system/cpu
+          ls $cpu $cpu/cpufreq $cpu/intel_pstate || true
+          if ! ls $cpu/cpufreq/policy*/scaling_max_freq $cpu/intel_pstate/max_perf_pct 2>/dev/null; then
+            if b cpu 70; then exit 1; fi               # a virtual machine: it must say so and leave nothing behind
+            test ! -e /usr/local/libexec/sysnet-block
+            sudo mount -t tmpfs none $cpu/cpufreq      # so that the rest can be tried with the real systemd
+            sudo mkdir $cpu/cpufreq/policy0
+            echo 4000000 | sudo tee $cpu/cpufreq/policy0/cpuinfo_max_freq $cpu/cpufreq/policy0/scaling_max_freq
+          fi
+          now() { python -c "from sysnet import cpulimit; print(cpulimit.now())"; }
+          b cpu 70
+          test "$(now)" = 70
+          systemctl is-enabled sysnet-block.service
+          for f in $cpu/cpufreq/policy*; do sudo cp $f/cpuinfo_max_freq /tmp/top; sudo tee $f/scaling_max_freq < /tmp/top; done
+          sudo systemctl start sysnet-block.service    # what happens at the next start
+          test "$(now)" = 70
+          b reset
+          test "$(now)" = 100
+          test ! -e /usr/local/libexec/sysnet-block
+          test ! -e /etc/systemd/system/sysnet-block.service
       - run: sysnet --speed-test
         continue-on-error: true
 
@@ -115,6 +138,8 @@ jobs:
           pip install pytest pyinstaller
       - run: pytest -q
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
+      - name: Processor limit for real
+        run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print(c.set_windows(100), c.now())"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |

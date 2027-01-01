@@ -108,6 +108,7 @@ Update: `git pull && bash install.sh`. Coming from IPWave, your settings, histor
 | What used up my data? | Menu → **Traffic report** |
 | Why is the internet slow? | Menu → **Connection report** and **Speed report** |
 | Why is the computer hot or slow? | Menu → **System and processes** |
+| How do I make it cooler and quieter? | **System and processes** → **Processor limit** |
 | How well am I protected? | Menu → **Security** |
 | How do I stop an address, a site or a program? | Right-click it in the connections list, or menu → **Block** |
 | What does all this mean for me? | The robot icon: **Connect an AI** |
@@ -267,6 +268,32 @@ The SysNet window itself does **not** run as root, because one bug in such a lar
 - **Temperature report** tab: average, highest and lowest temperature for the last 24 hours, week, month and year, the time at 80 °C or more, a chart, and how long the computer ran at which temperature. It measures only while SysNet is running; sleep and shutdown do not count. Up to 80 °C is comfortable for laptop processors.
 
 ![Temperature report](assets/heat.png)
+
+### CPU usage report
+
+![CPU usage report](assets/cpu.png)
+
+**What is it?** The record of how busy the processor was, all cores together.
+
+**What is it for?** To see whether the computer really had work to do when it was hot. Hot while it was idle points to dust or a blocked fan; hot and busy points to a program.
+
+**How to use it.** Open the tab **CPU usage report** and choose 24 hours, week, month or year. The chart shows average, lowest and highest, the bars below how long it ran at which usage. **Copy report** gives you a text, **Save report…** a CSV or JSON file; both contain usage and temperature of the chosen time. It measures only while SysNet is running and begins with version 3.3.
+
+### Processor limit
+
+![Processor limit](assets/limit.png)
+
+**What is it?** The highest speed the processor may use, in percent of what it can reach.
+
+**What is it for?** Less heat, a quieter fan and a longer battery, because the highest speeds cost the most power. Browsing, video and writing feel almost the same; games, video export and big calculations take longer.
+
+**How to use it.** Open the tab **Processor limit**, lower or raise the value with **−**, **+**, the slider or one of the four buttons, then click **Apply**. 70% is a good start for a laptop that gets too hot. **Remove the limit** goes back to 100%.
+
+- **It stays.** SysNet sets it again after every start, also when the panel is closed, and checks once a minute because energy services can change it. So a value you set by hand in the terminal goes back too while a limit is on.
+- On Linux with an Intel processor it does the same as `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct`, which alone is gone after a restart. Other processors are limited through `scaling_max_freq`. Linux asks for your password.
+- On Windows it changes "Maximum processor state" in the active energy plan.
+- Virtual machines usually do not allow it; the page says so.
+- Uninstalling on Linux removes the limit. On Windows, click **Remove the limit** first.
 
 ## Security: score, kill switch, new programs, home network
 

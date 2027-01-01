@@ -1,6 +1,8 @@
-"""How warm was the processor, over days and months? Kept on this computer only. No Qt."""
+"""How warm and how busy was the processor, over days and months? Kept on this computer only. No Qt."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
@@ -12,6 +14,7 @@ from pathlib import Path
 
 SLOT = 600                              # seconds per entry
 EDGES = (50, 60, 70, 80, 90)            # °C; the time spent between them
+LOAD_EDGES = (10, 25, 50, 75, 90)       # percent of the whole processor
 KEEP = 13                               # months
 
 
@@ -20,7 +23,7 @@ class Part:
     """Some stretch of time put together"""
     start: float = 0.0
     seconds: float = 0.0
-    degrees: float = 0.0                # degree seconds
+    degrees: float = 0.0                # degree seconds, or percent seconds
     low: float = 999.0
     high: float = 0.0
     spent: list = field(default_factory=lambda: [0.0] * (len(EDGES) + 1))
@@ -36,13 +39,13 @@ class Part:
         self.spent = [a + b for a, b in zip(self.spent, spent)]
 
 
-def band(temp: float) -> int:
-    return sum(temp >= e for e in EDGES)
+def band(temp: float, edges=EDGES) -> int:
+    return sum(temp >= e for e in edges)
 
 
 class HeatLog:
-    def __init__(self, folder: Path, clock=time.time):
-        self.folder, self._clock, self._lock = Path(folder) / "heat", clock, threading.Lock()
+    def __init__(self, folder: Path, clock=time.time, name="heat", edges=EDGES):
+        self.folder, self.edges, self._clock, self._lock = Path(folder) / name, edges, clock, threading.Lock()
         self._last, self._dirty = None, False
         self.month = self._month(clock())
         self.data = self._read(self.month)
@@ -75,7 +78,7 @@ class HeatLog:
             v[0] += gap
             v[1] += gap * temp
             v[2], v[3] = min(v[2], temp), max(v[3], temp)
-            v[4 + band(temp)] += gap
+            v[4 + band(temp, self.edges)] += gap
             self._dirty = True
 
     def save(self):
@@ -131,3 +134,47 @@ class HeatLog:
             for part in (total, parts.setdefault(key, Part(start=key * step + away))):
                 part.add(seconds, degrees, low, high, spent)
         return total, list(parts.values())
+
+
+def load_log(folder: Path, clock=time.time) -> HeatLog:
+    """The same record for the use of the processor in percent"""
+    return HeatLog(folder, clock, "load", LOAD_EDGES)
+
+
+# ------------------------------------------------------------- the report as a file
+
+def _stamp(moment: float) -> str:
+    return datetime.fromtimestamp(moment).strftime("%Y-%m-%d %H:%M")
+
+
+def joined(heat: list[Part], load: list[Part]) -> list[tuple[float, Part | None, Part | None]]:
+    """(start, temperature, use), oldest first; one of them may be missing"""
+    a, b = {p.start: p for p in heat}, {p.start: p for p in load}
+    return [(start, a.get(start), b.get(start)) for start in sorted(a | b)]
+
+
+def to_csv(heat: list[Part], load: list[Part]) -> str:
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(["time", "minutes_measured", "cpu_average_percent", "cpu_highest_percent", "cpu_lowest_percent",
+                "temperature_average_c", "temperature_highest_c", "temperature_lowest_c"])
+    for start, h, c in joined(heat, load):
+        cells = [x for p in (c, h) for x in ((round(p.mean, 1), round(p.high, 1), round(p.low, 1)) if p else ("", "", ""))]
+        w.writerow([_stamp(start), round(max(p.seconds for p in (h, c) if p) / 60, 1), *cells])
+    return out.getvalue()
+
+
+def to_json(heat: tuple[Part, list[Part]], load: tuple[Part, list[Part]], days: int, **facts) -> str:
+    """facts: what else belongs into the report, like the name of the processor"""
+    def card(p: Part | None, edges=()) -> dict | None:
+        if not p or not p.seconds:
+            return None
+        out = {"average": round(p.mean, 1), "highest": round(p.high, 1), "lowest": round(p.low, 1)}
+        if edges:
+            names = [f"below {edges[0]}", *(f"{a} to {b}" for a, b in zip(edges, edges[1:])), f"{edges[-1]} or more"]
+            out |= {"hours_measured": round(p.seconds / 3600, 2), "hours_in_range": {n: round(s / 3600, 2) for n, s in zip(names, p.spent)}}
+        return out
+    return json.dumps({"made_by": "SysNet Monitoring", **facts, "days": days,
+                       "cpu_percent": card(load[0], LOAD_EDGES), "temperature_c": card(heat[0], EDGES),
+                       "points": [{"time": _stamp(start), "cpu_percent": card(c), "temperature_c": card(h)}
+                                  for start, h, c in joined(heat[1], load[1])]}, indent=2, ensure_ascii=False)

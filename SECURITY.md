@@ -9,7 +9,7 @@ Please use **[Report a vulnerability](https://github.com/canyorg/sysnet-monitori
 | Part | Runs as | Can do |
 |---|---|---|
 | Panel and all windows | you | read what you may read, keep its history in your folder |
-| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off |
+| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off, set the highest speed of the processor (20 to 100%) |
 | Full view (`sysnet-view.service`, Linux, optional) | root, with a reduced set of rights | tell your user which program owns a connection; hold blocked programs. It accepts no commands and opens no network port. |
 
 Nothing listens on the network. There is no account, no telemetry and no automatic update.

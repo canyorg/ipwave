@@ -108,6 +108,7 @@ Aktualisieren: `git pull && bash install.sh`. Kommst du von IPWave, ziehen Einst
 | Was hat mein Datenvolumen verbraucht? | Menü → **Verkehrsbericht** |
 | Warum ist das Internet langsam? | Menü → **Verbindungsbericht** und **Tempobericht** |
 | Warum ist der Computer heiß oder langsam? | Menü → **System und Prozesse** |
+| Wie wird er kühler und leiser? | **System und Prozesse** → **Prozessorgrenze** |
 | Wie gut bin ich geschützt? | Menü → **Sicherheit** |
 | Wie stoppe ich eine Adresse, eine Website oder ein Programm? | Rechtsklick in der Verbindungsliste oder Menü → **Blockieren** |
 | Was bedeutet das alles für mich? | Das Robotersymbol: **Mit KI verbinden** |
@@ -267,6 +268,32 @@ Das SysNet-Fenster selbst läuft **nicht** als Root, denn ein einziger Fehler in
 - Reiter **Temperaturbericht**: durchschnittliche, höchste und niedrigste Temperatur für 24 Stunden, Woche, Monat und Jahr, die Zeit bei 80 °C oder mehr, ein Diagramm und wie lange der Rechner bei welcher Temperatur lief. Gemessen wird nur, solange SysNet läuft; Standby und ausgeschaltete Zeit zählen nicht. Bis 80 °C ist für Laptop-Prozessoren unbedenklich.
 
 ![Temperaturbericht](assets/heat.de.png)
+
+### CPU-Auslastung
+
+![CPU-Auslastung](assets/cpu.de.png)
+
+**Was ist das?** Die Aufzeichnung, wie beschäftigt der Prozessor war, alle Kerne zusammen.
+
+**Wofür ist das gut?** Du siehst, ob der Rechner wirklich zu tun hatte, als er heiß war. Heiß im Leerlauf spricht für Staub oder einen verdeckten Lüfter, heiß unter Last für ein Programm.
+
+**So benutzt du es.** Öffne den Reiter **CPU-Auslastung** und wähle 24 Stunden, Woche, Monat oder Jahr. Das Diagramm zeigt Durchschnitt, niedrigsten und höchsten Wert, die Balken darunter, wie lange er bei welcher Auslastung lief. **Bericht kopieren** liefert einen Text, **Bericht speichern…** eine CSV- oder JSON-Datei; beide enthalten Auslastung und Temperatur der gewählten Zeit. Gemessen wird nur, solange SysNet läuft, und erst ab Version 3.3.
+
+### Prozessorgrenze
+
+![Prozessorgrenze](assets/limit.de.png)
+
+**Was ist das?** Das höchste Tempo, das der Prozessor nutzen darf, in Prozent seiner vollen Geschwindigkeit.
+
+**Wofür ist das gut?** Weniger Hitze, ein leiserer Lüfter und mehr Akkulaufzeit, denn die höchsten Geschwindigkeiten kosten am meisten Strom. Surfen, Videos und Schreiben fühlen sich fast gleich an; Spiele, Videoexport und große Berechnungen dauern länger.
+
+**So benutzt du es.** Öffne den Reiter **Prozessorgrenze**, senke oder erhöhe den Wert mit **−**, **+**, dem Schieber oder einem der vier Knöpfe und klick auf **Anwenden**. Für einen zu heißen Laptop sind 70 % ein guter Anfang. **Grenze aufheben** führt zurück zu 100 %.
+
+- **Sie bleibt.** SysNet setzt sie nach jedem Start neu, auch bei geschlossenem Panel, und sieht einmal pro Minute nach, weil Energiedienste sie ändern können. Solange eine Grenze an ist, wird deshalb auch ein von Hand im Terminal gesetzter Wert zurückgestellt.
+- Unter Linux mit Intel-Prozessor tut sie dasselbe wie `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct`; der Befehl allein ist nach einem Neustart weg. Andere Prozessoren werden über `scaling_max_freq` begrenzt. Linux fragt nach deinem Passwort.
+- Unter Windows ändert sie den „Maximalen Leistungszustand des Prozessors“ im aktiven Energiesparplan.
+- Virtuelle Maschinen lassen es meist nicht zu; die Seite sagt das dann.
+- Unter Linux verschwindet die Grenze beim Deinstallieren. Unter Windows klick vorher auf **Grenze aufheben**.
 
 ## Sicherheit: Bewertung, Kill-Switch, neue Programme, Heimnetz
 

@@ -250,7 +250,9 @@ def test_the_root_part_refuses_nonsense(tmp_path, monkeypatch):
     monkeypatch.setattr(block, "ROOT", tmp_path)
     monkeypatch.setattr(block, "tool", lambda *a, **k: pytest.fail(f"started {a}"))
     for args in (["view", "-1"], ["view", str(2**32)], ["view", "x"], ["kill", 'tun0" accept #'], ["add", "1.2.3.4", "99999999999"], ["add", "/usr/lib/systemd/systemd", "0"],
-                 ["add", "/bin/x\" accept", "0"], ["batch", "{}"], ["batch", '[{"do":"x","target":"a.example"}]'], ["end", "1", "5"], ["end", "99999999", "5"], ["end", "-1", "5"], ["what"], []):
+                 ["add", "/bin/x\" accept", "0"], ["batch", "{}"], ["batch", '[{"do":"x","target":"a.example"}]'], ["end", "1", "5"], ["end", "99999999", "5"], ["end", "-1", "5"], ["what"], [],
+                 ["cpu", "19"], ["cpu", "101"], ["cpu", "-5"], ["cpu", "070"], ["cpu", "70\n"], ["cpu", "7٠"], ["cpu", "70", "80"], ["cpu"], ["cpu", "../70"],
+                 ["batch", '[{"do":"cpu","target":"20"}]']):
         with pytest.raises((block.Failed, ValueError, KeyError, TypeError)):
             block.command(args)
     assert not (tmp_path / "var").exists()
