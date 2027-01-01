@@ -14,7 +14,7 @@
 
 - [Tek bakışta her şey](#tek-bakışta-her-şey)
 - [Kurulum](#kurulum)
-- [İlk beş dakika](#ilk-beş-dakika)
+- [İlk beş dakika](#i̇lk-beş-dakika)
 - [Panel](#panel)
 - [Sorumun cevabı hangi pencerede?](#sorumun-cevabı-hangi-pencerede)
 - **Ağ**
