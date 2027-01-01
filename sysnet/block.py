@@ -73,6 +73,8 @@ After=network-pre.target
 
 [Service]
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block serve
+# Only the service itself is told to stop. Otherwise the nft that cleans up at the end would be stopped too.
+KillMode=mixed
 Restart=on-failure
 RestartSec=5
 LogLevelMax=notice
@@ -498,6 +500,8 @@ def set_options(old: dict, new: dict):
             tool("systemctl", "restart", "sysnet-view.service")
         elif (units / "sysnet-view.service").exists():
             tool("systemctl", "disable", "--now", "sysnet-view.service", check=False)
+            for table in ("sysnet_count", "sysnet_apps"):       # gone already, unless the service ended the hard way
+                output("nft", "delete", "table", "inet", table)
             (units / "sysnet-view.service").unlink(missing_ok=True)
             tool("systemctl", "daemon-reload", check=False)
         set_state(blocks)                       # also removes this file when nothing is left

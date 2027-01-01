@@ -95,6 +95,11 @@ jobs:
           if grep sysnet /tmp/tables; then exit 1; fi
           test ! -e /usr/local/libexec/sysnet-block
           test ! -e /etc/systemd/system/sysnet-view.service
+          for i in $(seq 12); do                   # stopped at any moment, even while it starts: nothing stays
+            b view "$(id -u)"; sleep "0.$((i % 6))"; b reset
+            sudo nft list tables > /tmp/tables
+            if grep sysnet /tmp/tables; then exit 1; fi
+          done
       - name: Processor limit for real
         run: |
           b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }

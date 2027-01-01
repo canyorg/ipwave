@@ -82,6 +82,17 @@ def test_the_full_view_is_not_disturbed(tmp_path, monkeypatch):
 
 
 @LINUX
+def test_the_view_leaves_no_table_behind(tmp_path, monkeypatch):
+    machine(tmp_path, monkeypatch)
+    gone = []
+    monkeypatch.setattr(block, "output", lambda *a: gone.append(a[-1]) or "")
+    block.command(["view", "1000"])
+    assert "KillMode=mixed" in (tmp_path / "etc/systemd/system/sysnet-view.service").read_text() and not gone
+    block.command(["view", "off"])
+    assert gone == ["sysnet_count", "sysnet_apps"]
+
+
+@LINUX
 def test_other_processors(tmp_path, monkeypatch):
     base, _ = machine(tmp_path, monkeypatch, intel=False)
     block.command(["cpu", "70"])
