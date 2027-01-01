@@ -493,7 +493,8 @@ class FanReport(Report):
     def cells(self, total):
         look = self.panel.system
         now = [(T["now_is"], fan_text(look.fan), FAN.color(look.fan))] if look and look.fan is not None else []
-        return now + super().cells(total)
+        cells = super().cells(total)
+        return now + cells[:2] + cells[3:]                  # the lowest is nearly always 0
 
     def judge(self, total):
         look = self.panel.system

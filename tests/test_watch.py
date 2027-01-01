@@ -243,6 +243,7 @@ def test_disk_health():
     assert (d.kind, d.state, round(d.temp), d.hours, d.used) == ("nvme", "good", 40, 900, 12)
     assert look({"percent_used": 95}, nvme={"SmartUpdated": 5, "SmartCriticalWarning": []}).state == "wear"
     assert look({"avail_spare": 3}, nvme={"SmartUpdated": 5, "SmartCriticalWarning": []}).state == "bad"
+    assert look({"avail_spare": 0, "percent_used": 0}, nvme={"SmartUpdated": 5, "SmartCriticalWarning": []}).state == "good"       # Azure's disks do that
     assert look(nvme={"SmartUpdated": 5, "SmartCriticalWarning": ["spare"]}).state == "bad"
     assert look(RotationRate=5400, ata={"SmartEnabled": True, "SmartUpdated": 9, "SmartFailing": False, "SmartNumBadSectors": 8, "SmartPowerOnSeconds": 7200}).state == "wear"
     assert look(ata={"SmartEnabled": True, "SmartUpdated": 9, "SmartFailing": True}).state == "bad"

@@ -34,7 +34,7 @@ def value(props: dict, name: str, default=None):
 
 
 def judge(d: Drive, failing: bool | None):
-    if failing or (d.spare is not None and d.spare < 10):
+    if failing or 0 < (d.spare or 0) < 10:           # some tell 0 because they do not know; a real 0 also sets the warning
         d.state = BAD
     elif (d.used or 0) >= 90 or (d.bad or 0) > 0:
         d.state = WEAR
