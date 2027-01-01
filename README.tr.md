@@ -26,6 +26,7 @@
   - [Adres, site ve program bloklama](#adres-site-ve-program-bloklama)
   - [VPN ışığı ve DNS testi](#vpn-ışığı-ve-dns-testi)
   - [Hız testi, rapor ve öneriler](#hız-testi-rapor-ve-öneriler)
+  - [İnterneti hızlandır](#i̇nterneti-hızlandır)
   - [Trafik raporu](#trafik-raporu)
   - [Tarayıcı kaydı](#tarayıcı-kaydı)
 - **Güvenlik**
@@ -56,7 +57,7 @@
 
 | Alan | Neler var |
 |---|---|
-| **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · kime ne kadar veri gittiği · adres, site ve program bloklama |
+| **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
 | **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar |
 | **Sistem** | Prosesler · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
 | **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla yapay zekâ analisti |
@@ -128,6 +129,7 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | Ev ağımda kim var? | **LAN** satırı |
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
 | İnternet neden yavaş? | **Bağlantı raporu** ve **Hız raporu** |
+| İnterneti nasıl hızlandırırım? | **İnterneti hızlandır** |
 | Saat 15'te bilgisayarı ne ısıttı? | **Sistem ve prosesler** → **Sıcaklık**, sonra o noktaya tıkla |
 | Nasıl daha serin ve sessiz yaparım? | **Sistem ve prosesler** → **Güç** |
 | Diskim bozuluyor mu, doluyor mu? | **Sistem ve prosesler** → **Diskler** |
@@ -273,6 +275,49 @@ Sonuç düşükse SysNet üç dakika sonra yeniden ölçer ve ancak hâlâ düş
 - 100 Mbps'te bir test yaklaşık 100 MB indirir, üstüne yükleme gelir; hiçbir zaman 750 MB'ı pek aşmaz. Paketin sınırlıysa daha uzun aralık seç.
 
 ![Geçmiş penceresi](assets/history.tr.png)
+
+</details>
+
+## İnterneti hızlandır
+
+![İnterneti hızlandır penceresi](assets/boost.tr.png)
+
+**Nedir?** Bu bilgisayarda interneti yavaşlatabilen ayarlar; her birinin bir kutucuğu, açıklaması ve geri dönüşü var.
+
+**Ne işe yarar?** Hattının zaten verdiği hızı alırsın. **Hiçbir ayar hattı sözleşmendeki hızın üstüne çıkarmaz.** En çok kazandıranlar çoğunlukla kablo, 5 GHz Wi-Fi ve yakındaki bir VPN sunucusudur.
+
+**Nasıl kullanılır?** Menü → **İnterneti hızlandır**.
+
+1. Önce bir hız testi yap ki karşılaştıracak bir şey olsun.
+2. **Önerilenleri seç**'e, sonra **Uygula**'ya bas. SysNet yalnızca senin bilgisayarına uyanları önerir.
+3. İki hız testi yap. **İşe yaradı mı?** bölümü öncesini ve sonrasını yüzdeyle gösterir, hızlandı mı yavaşladı mı söyler. Yalnızca aynı şekilde yapılan testler karşılaştırılır: VPN'li veya VPN'siz, Wi-Fi veya kablo.
+4. Fark yok ya da yavaşladı mı? **Hepsini geri al** tam olarak önceki değerlere döner.
+
+| Ayar | Ne yapar | Bilmen gereken |
+|---|---|---|
+| Wi-Fi güç tasarrufunu kapat | Wi-Fi çipi paketler arasında uyumaz | Linux laptoplarda çoğu zaman en çok kazandıran; biraz pil harcar |
+| Bu Wi-Fi'da yalnızca 5 GHz kullan | Yavaş 2,4 GHz'e düşmez | Yalnızca bu ağ için; menzili daha kısa. Bağlanamazsa SysNet kendisi geri alır. |
+| NordVPN'i NordLynx ile bağla | OpenVPN yerine WireGuard | Bir sonraki bağlanışta geçerli. Yalnızca Linux'ta NordVPN varsa |
+| Güç tasarrufu modundan çık | Dengeli moda döner | Pil harcar |
+| Hızlı hatlar için daha büyük tamponlar | Aynı anda daha çok veri yolda olabilir | Hızlı hatta ve uzak sunucularda işe yarar |
+| Yüklemede BBR kullan | Gönderme hızını başka bir yolla ayarlar | Denemelik: Wi-Fi'da daha yavaş da olabilir |
+| Fazla büyük paketlerden kaçın | Sayfalar takılınca Linux daha küçük paket dener | Denemelik, daha çok VPN'de |
+| Windows tam hızda alabilsin | Auto-tuning'i yeniden açar | Yalnızca Windows; bazı hızlandırma programları kapatır |
+
+Ayarlar yeniden başlatınca da kalır. Windows'ta iki ayar var: Wi-Fi güç tasarrufu ve auto-tuning.
+
+<details><summary><b>Tam olarak ne değişiyor?</b></summary>
+
+| Ayar | Nerede |
+|---|---|
+| Wi-Fi güç tasarrufu | `/etc/NetworkManager/conf.d/wifi-powersave-off.conf` ve `iw dev … set power_save off`; Windows'ta etkin güç planı |
+| 5 GHz | `nmcli connection modify … 802-11-wireless.band a` |
+| NordLynx | `nordvpn set technology nordlynx` |
+| Güç tasarrufu modu | masaüstü ayarlarındaki anahtarın aynısı |
+| Tamponlar | `net.core.rmem_max`, `net.ipv4.tcp_rmem`, `net.ipv4.tcp_wmem`; değerler yalnızca yükseltilir, asla düşürülmez |
+| BBR | `net.ipv4.tcp_congestion_control = bbr` |
+| Paket boyu | `net.ipv4.tcp_mtu_probing = 1` |
+| Auto-tuning | `netsh interface tcp set global autotuninglevel=normal` |
 
 </details>
 
@@ -518,6 +563,7 @@ Her sorunu önem derecesi, ne kadar emin olduğu, nedeni, dayanağı, ATT&CK tek
 |---|---|---|
 | Bağlantılar, geçmiş, beaconing, risk puanı | ✓ | ✓, veri miktarı olmadan |
 | VPN ışığı, DNS testi, hız testi | ✓ | ✓ |
+| İnterneti hızlandırma | ✓, en çok 7 ayar | ✓, 2 ayar |
 | Tam görünüm, bloklama, kill switch, trafik raporu | ✓ | – |
 | Tarayıcı kaydı | ✓ | ✓, elle kaydedilir |
 | Güvenlik puanı, yeni programlar, ev ağı | ✓ | ✓, daha az kontrol |
@@ -539,6 +585,7 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | Tam görünüm | `sysnet-view` servisi kullanıcına hangi bağlantının hangi programa ait olduğunu söyler. |
 | Bloklama, kill switch | Güvenlik duvarında kendi tabloları, `/etc/hosts` içinde kendi satırları |
 | İşlemci sınırı, pil koruması | `/sys` içinde tek bir sayı, her açılışta yeniden yazılır |
+| İnterneti hızlandırma | Çekirdeğin ve NetworkManager'ın birkaç ayarı; eski değerler saklanır ve geri gelir |
 | Otomatik sınır | Ağ erişimi olmayan `sysnet-power` servisi |
 | Bir servisi açılışta başlatmamak | 13 bilinen servisten biri için `systemctl disable` ile aynı |
 | Sistemin bir prosesini kapatmak | Yalnızca o proses |

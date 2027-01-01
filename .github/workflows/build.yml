@@ -140,6 +140,29 @@ jobs:
           test ! -e /etc/systemd/system/sysnet-power.service
           test ! -e /usr/local/libexec/sysnet-block
           test ! -e /etc/systemd/system/sysnet-block.service
+      - name: Internet settings for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          all() { cat /proc/sys/net/core/rmem_max /proc/sys/net/ipv4/tcp_rmem /proc/sys/net/ipv4/tcp_wmem /proc/sys/net/ipv4/tcp_congestion_control /proc/sys/net/ipv4/tcp_mtu_probing; }
+          all | tee /tmp/before
+          python -c "from sysnet import boost; l = boost.look({}); print('::notice::internet settings', [(i.key, i.state, i.advised) for i in l.items], l.link); assert len(l.items) >= 3"
+          b net buffers bbr mtu
+          all | tee /tmp/with
+          grep -qx bbr /tmp/with
+          test "$(cat /proc/sys/net/core/rmem_max)" -ge 7500000
+          test "$(cat /proc/sys/net/ipv4/tcp_mtu_probing)" = 1
+          curl -sm 20 -o /dev/null https://example.com
+          echo cubic | sudo tee /proc/sys/net/ipv4/tcp_congestion_control
+          sudo systemctl start sysnet-block.service    # what happens at the next start
+          all | cmp - /tmp/with
+          b net off
+          all | cmp - /tmp/before
+          test ! -e /usr/local/libexec/sysnet-block
+          b net wifi bbr
+          b reset
+          all | cmp - /tmp/before
+          test ! -e /etc/NetworkManager/conf.d/wifi-powersave-off.conf
+          test ! -e /etc/systemd/system/sysnet-block.service
       - run: sysnet --speed-test
         continue-on-error: true
 
@@ -162,6 +185,8 @@ jobs:
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real
         run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
+      - name: Internet settings for real
+        run: python -c "from sysnet import boost as b; l = b.look({}); print('::notice::internet settings', [(i.key, i.state) for i in l.items], 'wifi plan', b.wifi_plan(), 'window', b.window_word()); assert any(i.key == 'window' for i in l.items); k = {}; p = b.wifi_plan(); r = b.change('wifi', True, k) if p else None; print('::notice::wifi', r, b.wifi_plan(), k); assert p is None or (b.wifi_plan() == [0, 0] and b.change('wifi', False, k)[0] and b.wifi_plan() == p); b.run('netsh', 'interface', 'tcp', 'set', 'global', 'autotuninglevel=restricted', timeout=20); w = b.window_word(); r = b.change('window', True, k); print('::notice::window', w, r, b.window_word(), k); assert b.window_word() == 'Normal'"
       - name: What the watch sees here
         run: python -c "from sysnet import diskhealth, eyes, persist, usb; s = persist.look(); assert s; print('::notice::autostarts', len(s), sorted({e['kind'] for e in s.values()}), 'odd', [e['name'] for e in s.values() if persist.odd(e)], 'usb', usb.devices(), 'eyes', eyes.Eyes().look(), 'disks', diskhealth.drives())"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py

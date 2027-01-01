@@ -584,7 +584,8 @@ class Panel(QWidget):
         self.watch, self.disk_log, self.boot_log = watch.Watch(folder), diskhealth.DiskLog(folder), boot.BootLog(folder)
         self.drives: list[diskhealth.Drive] = []
         self.watch.command = " ".join(f'"{c}"' for c in launch_command())
-        self._watch_window = self._week_window = None
+        self._watch_window = self._week_window = self._boost_window = None
+        self.boosts = store.Boosts(folder)
         self.battery_test = sysinfo.BatteryTest(folder)
         self.heat_found.connect(self.tell_heat)
         if systemwatch:
@@ -857,6 +858,14 @@ class Panel(QWidget):
         self._week_window = WeekWindow(self)
         self._week_window.show()
         self._week_window.raise_()
+
+    def show_boost(self):
+        from .boostwindow import BoostWindow
+        if not (self._boost_window and self._boost_window.isVisible()):
+            retire(self._boost_window)
+            self._boost_window = BoostWindow(self)
+            self._boost_window.show()
+        self._boost_window.raise_()
 
     def week_due(self) -> bool:
         """Once per calendar week, on Monday or the first day after it"""
@@ -1762,6 +1771,8 @@ class Panel(QWidget):
                 self.show_report()
             if self._history_window:
                 self._history_window.fill()
+            if self._boost_window:
+                self._boost_window.page.fill_effect()
         if auto and (result or error) and self.daily_result(bool(result)):
             self.alert_slow()
         self.update()
@@ -2297,6 +2308,7 @@ class Panel(QWidget):
         add(T["leaktest"], self.run_leak_test)
         add(T["report"], self.show_report, enabled=self.speeds.last is not None)
         add(T["speedreport"], lambda: self.show_history(0))
+        add(T["o_menu"], self.show_boost)
         if conns.LINUX:
             add(T["traffic"], self.show_traffic)
         add(T["history"], lambda: self.show_history(1))
@@ -2372,7 +2384,7 @@ class Panel(QWidget):
         self.cfg.setValue("language", code)
         for window in (self._history_window, self._report_window, self._flows_window,
                        self._block_window, self._ai_window, self._traffic_window,
-                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, *self._detail_windows):
+                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, self._boost_window, *self._detail_windows):
             if window:
                 window.close()
         self._tooltip()
@@ -3379,10 +3391,8 @@ class ReportWindow(QDialog):
             lines.append(f'</ul><p style="font-weight:600; color:#eef2f7">{T["try"]}</p><ol>')
             plain += ["", T["found"] + ":"] + [f"- {T[k]}" for k in r.problems] + ["", T["try"] + ":"]
             for i, k in enumerate(r.tips, 1):
-                command = advice.POWERSAVE_FIX if k == "t_powersave" else ""
-                code = f'<br><code style="color:#38bdf8">{html.escape(command)}</code>' if command else ""
-                lines.append(f'<li style="margin-bottom:5px">{T[k]}{code}</li>')
-                plain.append(f"{i}. {T[k]}" + (f"\n   {command}" if command else ""))
+                lines.append(f'<li style="margin-bottom:5px">{T[k]}</li>')
+                plain.append(f"{i}. {T[k]}")
             lines.append("</ol>")
         self.text = "\n".join(plain)
         label = QLabel("".join(lines))
@@ -3395,6 +3405,9 @@ class ReportWindow(QDialog):
         close.clicked.connect(self.close)
         row = QHBoxLayout()
         row.addWidget(copy)
+        faster = QPushButton(T["o_menu"])
+        faster.clicked.connect(lambda: panel.show_boost())
+        row.addWidget(faster)
         row.addStretch()
         row.addWidget(again)
         row.addWidget(close)

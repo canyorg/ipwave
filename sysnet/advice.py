@@ -8,10 +8,6 @@ MIN_PAST = 3         # tests needed before "usual" means anything
 SLOW_DOWN, SLOW_UP = 5.0, 1.0      # Mbps; slow for everybody
 BLOAT_MS, HIGH_PING_MS, LOSS = 200, 150, 3
 
-POWERSAVE_FIX = ("printf '[connection]\\nwifi.powersave = 2\\n' | sudo tee "
-                 "/etc/NetworkManager/conf.d/wifi-powersave-off.conf && "
-                 "sudo systemctl restart NetworkManager")
-
 
 @dataclass
 class Report:

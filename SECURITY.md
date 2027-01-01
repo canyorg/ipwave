@@ -9,7 +9,7 @@ Please use **[Report a vulnerability](https://github.com/canyorg/sysnet-monitori
 | Part | Runs as | Can do |
 |---|---|---|
 | Panel and all windows | you | read what you may read, keep its history in your folder |
-| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off, set the highest speed of the processor (20 to 100%), stop the battery from charging at 50 to 95%, switch 13 named services at the start off and on |
+| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off, change five network settings of the kernel to fixed values and back, set the highest speed of the processor (20 to 100%), stop the battery from charging at 50 to 95%, switch 13 named services at the start off and on |
 | Automatic limit (`sysnet-power.service`, Linux, optional) | root, without any special right and without network | write the highest speed of the processor, depending on plug, battery and temperature |
 | Security watch and weekly summary | you | read autostart places, the USB list, the sound service and the system's log; they change nothing |
 | Full view (`sysnet-view.service`, Linux, optional) | root, with a reduced set of rights | tell your user which program owns a connection; hold blocked programs. It accepts no commands and opens no network port. |
@@ -36,4 +36,4 @@ Nothing listens on the network. There is no account, no telemetry and no automat
 
 ## How it is tested
 
-Every change runs on GitHub: attack tests (`tests/test_attacks.py`), all other tests on Linux and Windows, the block, kill switch and full view on a real system, a check of the libraries for known holes, and a trial installation.
+Every change runs on GitHub: attack tests (`tests/test_attacks.py`), all other tests on Linux and Windows, the block, kill switch, full view and internet settings on a real system, a check of the libraries for known holes, and a trial installation.

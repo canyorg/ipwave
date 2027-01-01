@@ -26,6 +26,7 @@
   - [Adressen, Websites und Programme blockieren](#adressen-websites-und-programme-blockieren)
   - [VPN-Licht und DNS-Test](#vpn-licht-und-dns-test)
   - [Speedtest, Bericht und Vorschläge](#speedtest-bericht-und-vorschläge)
+  - [Internet beschleunigen](#internet-beschleunigen)
   - [Verkehrsbericht](#verkehrsbericht)
   - [Browser-Protokoll](#browser-protokoll)
 - **Sicherheit**
@@ -56,7 +57,7 @@
 
 | Bereich | Was du bekommst |
 |---|---|
-| **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
+| **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
 | **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz |
 | **System** | Prozesse · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
 | **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel |
@@ -128,6 +129,7 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Wer ist in meinem Heimnetz? | Die Zeile **LAN** |
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
 | Warum ist das Internet langsam? | **Verbindungsbericht** und **Tempobericht** |
+| Wie wird das Internet schneller? | **Internet beschleunigen** |
 | Was hat ihn um 15 Uhr erhitzt? | **System und Prozesse** → **Temperatur**, dann auf den Punkt klicken |
 | Wie wird er kühler und leiser? | **System und Prozesse** → **Energie** |
 | Fällt mein Laufwerk aus oder wird es voll? | **System und Prozesse** → **Laufwerke** |
@@ -273,6 +275,49 @@ Ist ein Ergebnis niedrig, misst SysNet drei Minuten später noch einmal und meld
 - Ein Test bei 100 Mbit/s braucht etwa 100 MB Download plus den Upload, nie viel mehr als 750 MB. Wähl bei begrenztem Volumen einen längeren Abstand.
 
 ![Verlaufsfenster](assets/history.de.png)
+
+</details>
+
+## Internet beschleunigen
+
+![Fenster Internet beschleunigen](assets/boost.de.png)
+
+**Was ist das?** Die Einstellungen dieses Computers, die das Internet bremsen können, jede mit Haken, Erklärung und dem Weg zurück.
+
+**Wofür ist das gut?** Um das Tempo zu bekommen, das deine Leitung schon hat. **Keine Einstellung macht die Leitung schneller als dein Vertrag.** Am meisten bringen meist ein Kabel, das 5-GHz-WLAN und ein naher VPN-Server.
+
+**So benutzt du es.** Menü → **Internet beschleunigen**.
+
+1. Mach zuerst einen Speedtest, damit es etwas zum Vergleichen gibt.
+2. Klick auf **Empfohlene auswählen**, dann auf **Anwenden**. SysNet empfiehlt nur, was zu deinem Computer passt.
+3. Mach zwei Speedtests. **Hat es geholfen?** zeigt vorher und nachher in Prozent und sagt, ob es schneller oder langsamer wurde. Verglichen werden nur gleichartige Tests: mit oder ohne VPN, WLAN oder Kabel.
+4. Kein Unterschied oder langsamer? **Alles rückgängig machen** stellt genau die alten Werte wieder her.
+
+| Einstellung | Was sie tut | Gut zu wissen |
+|---|---|---|
+| WLAN-Energiesparen ausschalten | Der WLAN-Chip schläft nicht mehr zwischen den Paketen | Bringt auf Linux-Laptops oft am meisten; kostet etwas Akku |
+| In diesem WLAN nur 5 GHz nutzen | Kein Rückfall auf die langsamen 2,4 GHz | Nur für dieses Netz; reicht weniger weit. Scheitert die Verbindung, geht SysNet selbst zurück. |
+| NordVPN mit NordLynx verbinden | WireGuard statt OpenVPN | Gilt ab der nächsten Verbindung. Nur mit NordVPN unter Linux |
+| Energiesparmodus verlassen | Zurück zum ausgewogenen Modus | Kostet Akku |
+| Größere Puffer für schnelle Leitungen | Mehr Daten dürfen gleichzeitig unterwegs sein | Hilft bei schnellen Leitungen und fernen Servern |
+| Upload mit BBR | Ein anderer Weg, das Sendetempo zu finden | Nur zum Ausprobieren: über WLAN auch mal langsamer |
+| Zu große Pakete vermeiden | Linux probiert kleinere Pakete, wenn Seiten hängen | Nur zum Ausprobieren, vor allem mit VPN |
+| Windows mit vollem Tempo empfangen lassen | Schaltet das Auto-Tuning wieder ein | Nur Windows; manche Tuning-Programme schalten es ab |
+
+Die Einstellungen bleiben nach einem Neustart. Unter Windows sind es zwei: WLAN-Energiesparen und Auto-Tuning.
+
+<details><summary><b>Was genau wird geändert?</b></summary>
+
+| Einstellung | Wo |
+|---|---|
+| WLAN-Energiesparen | `/etc/NetworkManager/conf.d/wifi-powersave-off.conf` und `iw dev … set power_save off`; Windows: der aktive Energiesparplan |
+| 5 GHz | `nmcli connection modify … 802-11-wireless.band a` |
+| NordLynx | `nordvpn set technology nordlynx` |
+| Energiesparmodus | derselbe Schalter wie in den Einstellungen des Desktops |
+| Puffer | `net.core.rmem_max`, `net.ipv4.tcp_rmem`, `net.ipv4.tcp_wmem`; Werte werden nur erhöht, nie gesenkt |
+| BBR | `net.ipv4.tcp_congestion_control = bbr` |
+| Paketgröße | `net.ipv4.tcp_mtu_probing = 1` |
+| Auto-Tuning | `netsh interface tcp set global autotuninglevel=normal` |
 
 </details>
 
@@ -518,6 +563,7 @@ Du bekommst jedes Problem mit Schwere, Sicherheit der Einschätzung, Ursache, Be
 |---|---|---|
 | Verbindungen, Verlauf, Beaconing, Risikowert | ✓ | ✓, ohne Datenmengen |
 | VPN-Licht, DNS-Test, Speedtest | ✓ | ✓ |
+| Internet beschleunigen | ✓, bis zu 7 Einstellungen | ✓, 2 Einstellungen |
 | Vollständige Ansicht, Blockieren, Kill-Switch, Verkehrsbericht | ✓ | – |
 | Browser-Protokoll | ✓ | ✓, von Hand aufgezeichnet |
 | Sicherheitspunkte, neue Programme, Heimnetz | ✓ | ✓, weniger Prüfungen |
@@ -539,6 +585,7 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | Vollständige Ansicht | Der Dienst `sysnet-view` sagt deinem Benutzer, welchem Programm eine Verbindung gehört. |
 | Blockieren, Kill-Switch | Eigene Tabellen in der Firewall, eigene Zeilen in `/etc/hosts` |
 | Prozessorgrenze, Akkuschutz | Eine Zahl in `/sys`, nach jedem Start neu gesetzt |
+| Internet beschleunigen | Einige Einstellungen des Kernels und von NetworkManager; die alten Werte werden notiert und kommen zurück |
 | Automatische Grenze | Der Dienst `sysnet-power`, ohne Netzzugang |
 | Einen Dienst nicht mehr starten | Dasselbe wie `systemctl disable` für einen von 13 bekannten Diensten |
 | Einen Prozess des Systems beenden | Genau dieser eine Prozess |

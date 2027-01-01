@@ -284,7 +284,7 @@ def test_closed_windows_are_freed(tmp_path, monkeypatch):
 
     def turn():
         for show, name in ((w.show_flows, "flows"), (w.show_traffic, "traffic"), (w.show_system, "system"), (w.show_safety, "safety"), (w.show_ai, "ai"),
-                           (w.show_blocks, "block"), (w.show_history, "history"), (w.show_browser, "browser")):
+                           (w.show_blocks, "block"), (w.show_history, "history"), (w.show_browser, "browser"), (w.show_boost, "boost")):
             show()
             getattr(w, f"_{name}_window").close()
         w.show_details(conns.Flow("a", "TCP", "1.1.1.1", 443))

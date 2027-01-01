@@ -26,6 +26,7 @@
   - [Block addresses, websites and programs](#block-addresses-websites-and-programs)
   - [VPN light and DNS test](#vpn-light-and-dns-test)
   - [Speed test, report and suggestions](#speed-test-report-and-suggestions)
+  - [Speed up the internet](#speed-up-the-internet)
   - [Traffic report](#traffic-report)
   - [Browser log](#browser-log)
 - **Security**
@@ -56,7 +57,7 @@
 
 | Area | What you get |
 |---|---|
-| **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · VPN light, DNS leak test and kill switch · speed test with report · who got how much data · block addresses, websites and whole programs |
+| **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
 | **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network |
 | **System** | Processes · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
 | **Overview** | Weekly summary on one page · optional AI analyst with your own key |
@@ -128,6 +129,7 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | Who is in my home network? | The **LAN** row |
 | What used up my data? | **Traffic report** |
 | Why is the internet slow? | **Connection report** and **Speed report** |
+| How do I make the internet faster? | **Speed up the internet** |
 | What made it hot at 3 p.m.? | **System and processes** → **Temperature**, then click the point |
 | How do I make it cooler and quieter? | **System and processes** → **Power** |
 | Is my disk failing or filling up? | **System and processes** → **Disks** |
@@ -273,6 +275,49 @@ When a result is low, SysNet measures again three minutes later and speaks up on
 - A test at 100 Mbps uses about 100 MB down plus the upload, never much more than 750 MB. Choose a longer interval if your data is limited.
 
 ![History window](assets/history.png)
+
+</details>
+
+## Speed up the internet
+
+![Window Speed up the internet](assets/boost.png)
+
+**What is it?** The settings of this computer that can slow the internet down, each with a tick, an explanation and the way back.
+
+**What is it for?** To get the speed your line already has. **No setting makes the line faster than your contract.** The biggest gains usually come from a cable, the 5 GHz Wi-Fi and a VPN server nearby.
+
+**How to use it.** Menu → **Speed up the internet**.
+
+1. Run a speed test first, so that there is something to compare with.
+2. Click **Select recommended**, then **Apply**. SysNet recommends only what applies to your computer.
+3. Run two speed tests. **Did it help?** shows before and after in percent and says if it got faster or slower. Only tests made the same way are compared: VPN or not, Wi-Fi or cable.
+4. No difference or slower? **Undo everything** brings back exactly the values from before.
+
+| Setting | What it does | Good to know |
+|---|---|---|
+| Turn off Wi-Fi power saving | The Wi-Fi chip no longer sleeps between packets | Often the biggest gain on Linux laptops; costs a little battery |
+| Use only 5 GHz in this Wi-Fi | No falling back to the slow 2.4 GHz | Only for this network; reaches less far. If the connection fails, SysNet goes back by itself. |
+| Connect NordVPN with NordLynx | WireGuard instead of OpenVPN | Counts from the next connection. Only with NordVPN on Linux |
+| Leave the energy saving mode | Back to the balanced mode | Costs battery |
+| Larger buffers for fast lines | More data may be on its way at once | Helps with fast lines and servers far away |
+| Upload with BBR | Another way to find the sending speed | Only to try: can also be slower over Wi-Fi |
+| Avoid packets that are too big | Linux tries smaller packets when pages hang | Only to try, above all with a VPN |
+| Let Windows receive at full speed | Turns auto-tuning on again | Windows only; some tuning programs switch it off |
+
+The settings stay after a restart. On Windows there are two: Wi-Fi power saving and auto-tuning.
+
+<details><summary><b>What exactly is changed?</b></summary>
+
+| Setting | Where |
+|---|---|
+| Wi-Fi power saving | `/etc/NetworkManager/conf.d/wifi-powersave-off.conf` and `iw dev … set power_save off`; Windows: the active power plan |
+| 5 GHz | `nmcli connection modify … 802-11-wireless.band a` |
+| NordLynx | `nordvpn set technology nordlynx` |
+| Energy saving mode | the same switch as in the desktop settings |
+| Buffers | `net.core.rmem_max`, `net.ipv4.tcp_rmem`, `net.ipv4.tcp_wmem`; values are only raised, never lowered |
+| BBR | `net.ipv4.tcp_congestion_control = bbr` |
+| Packet size | `net.ipv4.tcp_mtu_probing = 1` |
+| Auto-tuning | `netsh interface tcp set global autotuninglevel=normal` |
 
 </details>
 
@@ -518,6 +563,7 @@ You get every problem with severity, certainty, cause, evidence, ATT&CK techniqu
 |---|---|---|
 | Connections, history, beaconing, risk score | ✓ | ✓, without amounts |
 | VPN light, DNS test, speed test | ✓ | ✓ |
+| Speeding up the internet | ✓, up to 7 settings | ✓, 2 settings |
 | Full view, blocking, kill switch, traffic report | ✓ | – |
 | Browser log | ✓ | ✓, recorded by hand |
 | Security score, new programs, home network | ✓ | ✓, fewer checks |
@@ -539,6 +585,7 @@ The window runs as you. On Linux it asks for the password only when something ha
 | Full view | The service `sysnet-view` tells your user which program owns a connection. |
 | Block, kill switch | Own tables in the firewall, own lines in `/etc/hosts` |
 | Processor limit, battery protection | One number in `/sys`, set again after every start |
+| Speed up the internet | A few settings of the kernel and of NetworkManager; what was there before is written down and comes back |
 | Automatic limit | The service `sysnet-power`, without network access |
 | Do not start a service | The same as `systemctl disable` for one of 13 known services |
 | End a process of the system | That one process |

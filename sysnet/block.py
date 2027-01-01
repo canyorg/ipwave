@@ -11,6 +11,7 @@ the firewall, so it uses nothing but the standard library.
   them again after a restart. When the last block goes, all of this is removed.
 - Programs: moved into a control group of their own that the firewall refuses.
 - Kill switch: only the VPN, the home network and the VPN's own service get out.
+- Internet: a few settings of the kernel and of Wi-Fi. What was there before is written down and comes back.
 - Full view: a small service that tells one user which program or service owns
   each connection. It only answers; it takes no orders. Orders need the password.
 """
@@ -137,7 +138,11 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
-NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": []}
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}}
+# Settings for a faster internet. "net" holds each one that is on, together with what was there before.
+TUNING = ("wifi", "buffers", "bbr", "mtu")
+BUFFERS = {"core/rmem_max": 7_500_000, "ipv4/tcp_rmem": 33_554_432, "ipv4/tcp_wmem": 16_777_216}      # bytes, only ever raised
+WIFI_TEXT = b"# written by SysNet, delete this file to undo\n[connection]\nwifi.powersave = 2\n"
 LEAST_CHARGE = 50                           # percent; the battery stops charging at 50 to 95
 HOT, COOL = 90, 75                          # °C: from here the lower limit counts, and up to there it stays
 # What may be switched off at the start. None of it is needed to work, to log in or to go online.
@@ -162,10 +167,18 @@ def is_auto(x) -> bool:
     return isinstance(x, dict) and all(type(x.get(k)) is int and SLOWEST <= x[k] <= 100 for k in ("battery", "plugged", "hot"))
 
 
+def is_before(name: str, x) -> bool:
+    """Could this be the value that a setting had before?"""
+    if name == "buffers":
+        return isinstance(x, dict) and all(k in BUFFERS and isinstance(v, str) and re.fullmatch(r"[0-9]{1,10}( [0-9]{1,10}){0,2}", v) for k, v in x.items())
+    return isinstance(x, str) and bool(re.fullmatch({"wifi": "on|off", "bbr": "[a-z0-9_-]{1,15}", "mtu": "[012]"}[name], x))
+
+
 def read_options(file: Path | None = None) -> dict:
     """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}],
     "cpu": highest speed of the processor in percent or None, "auto": {"battery", "plugged", "hot"} in its place or None,
-    "charge": where the battery stops charging or None, "off": services not started}, each part checked again"""
+    "charge": where the battery stops charging or None, "off": services not started,
+    "net": {setting for the internet: what was there before}}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
@@ -176,7 +189,8 @@ def read_options(file: Path | None = None) -> dict:
                 "cpu": cpu if type(cpu := raw.get("cpu")) is int and SLOWEST <= cpu < 100 else None,
                 "auto": {k: auto[k] for k in ("battery", "plugged", "hot")} if is_auto(auto := raw.get("auto")) else None,
                 "charge": stop if type(stop := raw.get("charge")) is int and LEAST_CHARGE <= stop <= 95 else None,
-                "off": [n for n in raw.get("off") or [] if n in OPTIONAL]}
+                "off": [n for n in raw.get("off") or [] if n in OPTIONAL],
+                "net": {n: raw["net"][n] for n in TUNING if n in (raw.get("net") or {}) and is_before(n, raw["net"][n])}}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return dict(NOTHING)
 
@@ -410,7 +424,7 @@ def set_hosts(blocks: list[dict]):
 def set_timer(on: bool):
     units = ROOT / "etc/systemd/system"
     options = read_options()
-    if on or options["kill"] or options["apps"] or options["cpu"] or options["charge"]:
+    if on or options["kill"] or options["apps"] or options["cpu"] or options["charge"] or options["net"]:
         put(helper_file(), Path(__file__).read_bytes(), 0o755)
         put(units / "sysnet-block.service", SERVICE.encode(), 0o644)
         put(units / "sysnet-block.timer", TIMER.encode(), 0o644)
@@ -537,6 +551,11 @@ def set_options(old: dict, new: dict):
                     set_cpu(o["cpu"] or 100)
         if old["charge"] != new["charge"] and (o["charge"] or charge_files()):
             set_charge(o["charge"] or 100)
+        for name in TUNING if old["net"] != new["net"] else ():
+            if name in o["net"]:
+                net_on(name)
+            elif name in old["net"] or name in new["net"]:
+                net_off(name, {**new["net"], **old["net"]}[name])
         for name in sorted({*old["off"], *new["off"]} if old["off"] != new["off"] else ()):
             tool("systemctl", "disable" if name in o["off"] else "enable", name, check=name in o["off"])      # it may be uninstalled by now
         if any(o[k] for k in o if k != "view") or o["view"] is not None:
@@ -571,6 +590,119 @@ def set_options(old: dict, new: dict):
         except (Failed, OSError):
             pass
         raise Failed(str(e)) from None
+
+
+def knob(name: str) -> Path:
+    return ROOT / "proc/sys/net" / name
+
+
+def turn(name: str, value: str):
+    """Writes one setting of the kernel, if it is another one now"""
+    try:
+        if knob(name).read_text().split() != value.split():
+            knob(name).write_text(value)
+    except OSError as e:
+        raise Failed(f"net/{name}: {e.strerror}") from None
+
+
+def raised(name: str, now: str) -> str:
+    """This buffer setting with a higher upper end; the other numbers stay"""
+    parts = now.split()
+    return " ".join([*parts[:-1], str(max(int(parts[-1]), BUFFERS[name]))])
+
+
+def wifi_file() -> Path:
+    return ROOT / "etc/NetworkManager/conf.d/wifi-powersave-off.conf"
+
+
+def wifi_kept(by_hand=True) -> bool:
+    """Is our file there? by_hand: also the one from the command that older versions showed"""
+    try:
+        text = wifi_file().read_bytes()
+    except OSError:
+        return False
+    return text == WIFI_TEXT or (by_hand and text == WIFI_TEXT.split(b"\n", 1)[1])
+
+
+def wifi_adapters() -> list[str]:
+    return [p.parent.name for p in sorted((ROOT / "sys/class/net").glob("*/wireless")) if ADAPTER.fullmatch(p.parent.name) and p.parent.name[0] != "-"]
+
+
+def wifi_saves(nic: str) -> bool | None:
+    m = re.search(r"Power save: (on|off)", output("iw", "dev", nic, "get", "power_save"))
+    return m[1] == "on" if m else None
+
+
+def net_before(name: str) -> str | dict:
+    """What is there now, to come back to it later"""
+    try:
+        if name == "wifi":
+            return "off" if {wifi_saves(n) for n in wifi_adapters()} == {False} else "on"
+        if name == "buffers":
+            return {n: " ".join(knob(n).read_text().split()) for n in BUFFERS}
+        return knob("ipv4/tcp_congestion_control" if name == "bbr" else "ipv4/tcp_mtu_probing").read_text().strip()
+    except OSError as e:
+        raise Failed(f"{name}: {e.strerror}") from None
+
+
+def net_on(name: str):
+    if name == "wifi":                            # for now with iw, for later with a NetworkManager setting; the connection stays up
+        put(wifi_file(), WIFI_TEXT, 0o644)
+        if shutil.which("nmcli"):
+            tool("nmcli", "general", "reload", "conf", check=False)
+        for nic in wifi_adapters() if shutil.which("iw") else ():
+            tool("iw", "dev", nic, "set", "power_save", "off", check=False)      # it may be switched off right now
+    elif name == "buffers":
+        for n in BUFFERS:
+            turn(n, raised(n, knob(n).read_text()))
+    elif name == "bbr":
+        if "bbr" not in knob("ipv4/tcp_available_congestion_control").read_text().split():
+            tool("modprobe", "tcp_bbr", check=False)
+        turn("ipv4/tcp_congestion_control", "bbr")
+    else:
+        turn("ipv4/tcp_mtu_probing", "1")
+
+
+def net_off(name: str, before: str | dict):
+    """Back to what was there, but only where our value still stands"""
+    if name == "wifi":
+        if wifi_kept():
+            wifi_file().unlink()
+        if shutil.which("nmcli"):
+            tool("nmcli", "general", "reload", "conf", check=False)
+        for nic in wifi_adapters() if before == "on" and shutil.which("iw") else ():
+            tool("iw", "dev", nic, "set", "power_save", "on", check=False)
+        return
+    values = before if name == "buffers" else {"ipv4/tcp_congestion_control" if name == "bbr" else "ipv4/tcp_mtu_probing": before}
+    for n, value in values.items():
+        ours = raised(n, value) if name == "buffers" else "bbr" if name == "bbr" else "1"
+        if knob(n).exists() and knob(n).read_text().split() == ours.split():
+            turn(n, value)
+
+
+def net_again(names):
+    """After a start everything in the kernel is new; the energy saving of Wi-Fi can also return after sleeping"""
+    for name in names:
+        try:
+            if name != "wifi":
+                net_on(name)
+            elif shutil.which("iw"):
+                for nic in wifi_adapters():
+                    if wifi_saves(nic):
+                        tool("iw", "dev", nic, "set", "power_save", "off", check=False)
+        except (Failed, OSError, ValueError) as e:     # the blocked addresses matter more
+            print(e, file=sys.stderr)
+
+
+def set_net(names: list[str]):
+    """Exactly these settings are on"""
+    if len(set(names)) != len(names) or not set(names) <= set(TUNING):
+        raise Failed("unknown setting")
+    options = read_options()
+    if "wifi" not in options["net"] and wifi_kept():        # from an older version
+        options["net"] = {**options["net"], "wifi": "on"}
+    new = {n: options["net"][n] if n in options["net"] else net_before(n) for n in TUNING if n in names}
+    set_options(options, {**options, "net": new})
 
 
 NO_LIMIT = "the speed of this processor cannot be limited here"
@@ -761,14 +893,7 @@ def end_process(pid: int, ticks: str, force: bool):
 
 
 def wifi_powersave_off():
-    """For now with iw, for later with a NetworkManager setting. The connection stays up."""
-    put(ROOT / "etc/NetworkManager/conf.d/wifi-powersave-off.conf",
-        b"# written by SysNet, delete this file to undo\n[connection]\nwifi.powersave = 2\n", 0o644)
-    if shutil.which("nmcli"):
-        tool("nmcli", "general", "reload", "conf", check=False)
-    for path in sorted((ROOT / "sys/class/net").glob("*/wireless")):
-        if shutil.which("iw"):
-            tool("iw", "dev", path.parent.name, "set", "power_save", "off")
+    set_net([*(n for n in read_options()["net"] if n != "wifi"), "wifi"])
 
 
 FIXES = {"firewall_on": firewall_on, "wifi_powersave_off": wifi_powersave_off}
@@ -831,7 +956,7 @@ def command(args: list[str]):
     if args == ["apply"]:
         ips = any(b["kind"] == "ip" for b in blocks)
         options = read_options()
-        if blocks != old or not (blocks or options["kill"] or options["cpu"] or options["charge"]):
+        if blocks != old or not (blocks or options["kill"] or options["cpu"] or options["charge"] or options["net"]):
             change(old, blocks)
         else:                     # after a restart, or when another program removed them
             if ips and not tool("nft", "list", "table", "inet", "sysnet", check=False):
@@ -852,6 +977,7 @@ def command(args: list[str]):
                 set_charge(options["charge"])
             except (Failed, OSError) as e:
                 print(e, file=sys.stderr)
+        net_again(options["net"])
     elif args == ["migrate"]:
         migrate()
     elif args == ["clear"]:
@@ -868,7 +994,10 @@ def command(args: list[str]):
             raise Failed(errors[0])
     elif args == ["reset"]:                       # nothing of SysNet stays behind
         change(old, [])
-        set_options(read_options(), dict(NOTHING))
+        options = read_options()
+        if "wifi" not in options["net"] and wifi_kept(by_hand=False):
+            options["net"] = {**options["net"], "wifi": "on"}
+        set_options(options, dict(NOTHING))
         set_power(False)                          # also when the list of options was lost
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
@@ -910,6 +1039,8 @@ def command(args: list[str]):
             set_charge(100)
         else:
             set_options(options, {**options, "charge": stop})
+    elif len(args) >= 2 and args[0] == "net":
+        set_net([] if args[1:] == ["off"] else args[1:])
     elif len(args) == 3 and args[0] == "boot" and args[1] in ("on", "off") and args[2] in OPTIONAL:
         options = read_options()
         off = [n for n in options["off"] if n != args[2]] + ([args[2]] if args[1] == "off" else [])
@@ -936,7 +1067,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | reset")
 
 
 # --------------------------------------------------- the service behind the full view

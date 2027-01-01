@@ -56,6 +56,25 @@ class _JsonFile:
             pass
 
 
+class Boosts(_JsonFile):
+    """Settings for a faster internet that need no root: what was there before, and when something was last changed"""
+
+    def fits(self, key, e) -> bool:
+        return isinstance(e, dict) if key == "before" else key == "changed" and is_time(e)
+
+    def __init__(self, folder: Path):
+        super().__init__(Path(folder) / "boost.json", {})
+        self.before: dict = self.data.setdefault("before", {})
+
+    @property
+    def changed(self) -> datetime | None:
+        return datetime.fromisoformat(self.data["changed"]) if "changed" in self.data else None
+
+    def note(self, now: datetime | None = None):
+        self.data["changed"] = (now or datetime.now()).isoformat(timespec="seconds")
+        self.save()
+
+
 class History(_JsonFile):
     LIMIT = 1000
 

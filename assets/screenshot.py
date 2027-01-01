@@ -17,8 +17,9 @@ from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu
 
 from sysnet import app as A
-from sysnet import traffic
+from sysnet import boost, traffic
 from sysnet.aiwindow import AiWindow
+from sysnet.boostwindow import BoostWindow
 from sysnet.browserwindow import BrowserWindow
 from sysnet.conns import Flow, Snapshot
 from sysnet.i18n import LANGUAGES
@@ -240,7 +241,7 @@ def panel(lang: str) -> A.Panel:
 
 
 A.block.supported = lambda: True
-A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"],
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"},
                                 "auto": {"battery": 60, "plugged": 100, "hot": 60}}
 A.block.cpu_now = lambda: 60
 A.block.charge_now = lambda: 80
@@ -466,6 +467,24 @@ for lang in LANGUAGES:
     h.ensurePolished()
     qt.processEvents()
     grab(h).save(str(OUT / f"speeds{end}.png"))
+    changed = w.speeds.data[-2]["time"]
+    w.boosts.data["changed"], w.boosts.before["energy"] = (A.datetime.fromisoformat(changed) - timedelta(hours=1)).isoformat(), "power-saver"
+    last = A.datetime.fromisoformat(changed)
+    kept = w.speeds.data
+    w.speeds.data = [{"time": (last + timedelta(hours=3 * i)).isoformat(), "down": d, "up": u, "ping": 17, "loaded": 40, "vpn": True, "isp": "", "link": {"kind": "wifi"}}
+                     for i, d, u in ((-5, 61.3, 33.8), (-4, 58.9, 34.5), (-3, 63.0, 34.1), (0, 84.2, 35.6), (1, 87.4, 36.9))]
+    boost.look = lambda before: boost.Look([boost.Item(*i) for i in (("wifi", "on"), ("band", "off", True), ("nord", "fine"), ("energy", "on"), ("buffers", "off", True),
+                                                                           ("bbr", "off"), ("mtu", "off"))], {"kind": "wifi", "ghz": 2.4})
+    b = BoostWindow(w)
+    for _ in range(40):
+        qt.processEvents()
+        time.sleep(0.003)
+    b.page.choose()
+    b.resize(760, 900)
+    b.ensurePolished()
+    qt.processEvents()
+    grab(b).save(str(OUT / f"boost{end}.png"))
+    w.speeds.data = kept
     summary, title, why, fix, verify, notes = AI[lang]
     w.cfg.setValue("ai_key_claude", True)
     w.cfg.setValue("ai_on", True)
