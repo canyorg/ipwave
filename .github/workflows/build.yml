@@ -139,7 +139,7 @@ jobs:
       - run: pytest -q
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real
-        run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print(c.set_windows(100), c.now())"
+        run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |
