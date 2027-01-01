@@ -7,8 +7,9 @@ import shutil
 import time
 from pathlib import Path
 
+from . import persist
 from .block import OPTIONAL
-from .probe import LINUX, WIN, run
+from .probe import LINUX, WIN, clean, run
 from .store import _JsonFile, is_number
 
 PARTS = ("firmware", "loader", "kernel", "initrd", "userspace")
@@ -16,7 +17,7 @@ PARTS = ("firmware", "loader", "kernel", "initrd", "userspace")
 
 def seconds(text: str) -> float | None:
     """'1min 2.345s' -> 62.345"""
-    found = re.findall(r"([\d.]+)\s*(h|min|ms|us|s)\b", text)
+    found = re.findall(r"(?<![\d.])(\d{1,9}(?:\.\d{1,9})?)\s?(h|min|ms|us|s)\b", text[:200])
     return sum(float(n) * {"h": 3600, "min": 60, "s": 1, "ms": 1e-3, "us": 1e-6}[u] for n, u in found) if found else None
 
 
@@ -24,7 +25,7 @@ def parse_time(text: str) -> dict[str, float]:
     """{"firmware": 6.2, ..., "total": 27.4} from systemd-analyze"""
     out = {}
     for part in PARTS:
-        m = re.search(rf"([\d.]+(?:h|min|ms|s)(?: [\d.]+(?:min|ms|s))*) \({part}\)", text)
+        m = re.search(rf"(?:^|[=+] |in )([\d.hmins ]{{1,40}}) \({part}\)", text[:2000])
         if m and (s := seconds(m[1])) is not None:
             out[part] = s
     if out:
@@ -35,7 +36,7 @@ def parse_time(text: str) -> dict[str, float]:
 def parse_blame(text: str) -> list[tuple[str, float]]:
     out = []
     for line in text.splitlines():
-        m = re.match(r"\s*((?:[\d.]+(?:h|min|ms|us|s)\s+)+)(\S.*)$", line)
+        m = re.match(r"\s*((?:[\d.]{1,12}(?:h|min|ms|us|s)\s+){1,4})(\S.*)$", line[:400])
         if m and (s := seconds(m[1])) is not None:
             out.append((m[2].strip()[:120], s))
     return out
@@ -82,20 +83,20 @@ def boot_id() -> str:
 def programs(home: Path | None = None) -> list[dict]:
     """[{"id", "name", "does", "on"}]: what this user's desktop starts"""
     if WIN:
-        from . import persist
         return [{"id": "", "name": e["name"], "does": e["does"], "on": True} for e in persist.look().values() if e["kind"] in ("run", "autostart")]
     out = []
     for p in sorted(((home or Path.home()) / ".config/autostart").glob("*.desktop"))[:100]:
         text = _text(p)
         if text is not None:
-            name, does = (m[1].strip() if (m := re.search(rf"^{k}\s*=\s*(.*)$", text, re.M)) else "" for k in ("Name", "Exec"))
-            out.append({"id": p.name, "name": name or p.stem, "does": does, "on": not re.search(r"^Hidden\s*=\s*true\s*$", text, re.M | re.I)})
+            text = persist.section(text, "Desktop Entry")
+            name, does = (clean(m[1]) if (m := re.search(rf"^{k}[ \t]*=(.*)$", text, re.M)) else "" for k in ("Name", "Exec"))
+            out.append({"id": p.name, "name": name or clean(p.stem), "does": does, "on": not re.search(r"^Hidden[ \t]*=[ \t]*true[ \t]*$", text, re.M | re.I)})
     return out
 
 
 def _text(p: Path) -> str | None:
     try:
-        return p.read_text(encoding="utf-8") if p.is_file() else None
+        return p.read_text(encoding="utf-8") if p.is_file() and p.stat().st_size < 256_000 else None
     except (OSError, UnicodeDecodeError):
         return None
 

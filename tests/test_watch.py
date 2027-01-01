@@ -132,12 +132,117 @@ def test_usb_on_this_computer():
     assert isinstance(usb.devices(), dict)
 
 
-def node(kind, binary, state="running", **props):
-    return {"type": "PipeWire:Interface:Node", "info": {"state": state, "props": {"media.class": kind, "application.process.binary": binary, **props}}}
+def node(kind, binary, state="running", ids=iter(range(1000)), **props):
+    return {"id": next(ids), "type": "PipeWire:Interface:Node", "info": {"state": state, "props": {"media.class": kind, "application.process.binary": binary, **props}}}
+
+
+def test_nobody_hides_behind_a_known_name(tmp_path):
+    """A program describes itself to the sound service. What counts is the running file and what it is connected to."""
+    def exe(pid, path):
+        (tmp_path / f"proc/{pid}").mkdir(parents=True)
+        os.symlink(path, tmp_path / f"proc/{pid}/exe")
+    exe(7, "/home/cy/.cache/pavucontrol")
+    exe(8, "/usr/bin/pavucontrol")
+    exe(9, "/usr/bin/pipewire-pulse")
+    exe(10, "/opt/zoom/zoom")
+
+    def item(i, info):
+        return {"id": i, "info": info}
+
+    def stream(i, binary, client, **props):
+        return item(i, {"state": "running", "props": {"media.class": "Stream/Input/Audio", "application.process.binary": binary, "client.id": client, **props}})
+    clients = [item(100 + pid, {"props": {"pipewire.sec.pid": pid}}) for pid in (7, 8, 9)]
+    nodes = [item(1, {"props": {"media.class": "Audio/Source", "device.api": "alsa"}}), item(2, {"props": {"media.class": "Audio/Sink"}}),
+             stream(20, "pavucontrol", 107), stream(21, "pavucontrol", 108), stream(22, "zoom", 109, **{"application.process.id": 10}),
+             stream(23, "obs", 107, **{"stream.capture.sink": "true"}), stream(24, "recorder", 107)]
+    links = [item(50 + n, {"output-node-id": src, "input-node-id": n}) for n, src in ((20, 1), (21, 1), (22, 1), (23, 1), (24, 2))]
+    found = eyes.parse_pipewire(json.dumps(clients + nodes + links), tmp_path)
+    assert found == {("mic", "pavucontrol"), ("mic", "zoom"), ("mic", "obs (pavucontrol)")}       # 23 lies about its source, 24 only hears the loudspeaker
+    d = tmp_path / "proc/11"
+    (d / "fd").mkdir(parents=True)
+    os.symlink("/dev/video0", d / "fd/3")
+    os.symlink("/home/cy/pipewire", d / "exe")
+    assert eyes.open_cameras(tmp_path) == {("camera", "pipewire")}
+
+
+@LINUX
+def test_changed_files_of_a_package_are_told(tmp_path, monkeypatch):
+    """A line in /etc/profile, or chmod u+s /usr/bin/bash: the package manager still says "mine"."""
+    w, answer = watch.Watch(tmp_path), [""]
+    monkeypatch.setattr(watch.forensics, "owners_of", lambda p: {x: "setup" for x in p})
+    monkeypatch.setattr(persist.shutil, "which", lambda n: n == "rpm")
+    monkeypatch.setattr(persist, "run", lambda *a, **k: answer[0])
+    profile = {"shell|p": persist.entry("shell", "profile", "", "/etc/profile", "one")}
+    w.take_starts(profile)
+    w.known.data["suid"] = 1.0
+    assert w.take_starts({"shell|p": persist.entry("shell", "profile", "", "/etc/profile", "update")}) == []
+    answer[0] = "S.5....T.  c /etc/profile\n.......T.    /etc/other"
+    assert len(w.take_starts({"shell|p": persist.entry("shell", "profile", "", "/etc/profile", "evil")})) == 1
+    answer[0] = ".M.......    /usr/bin/bash"
+    suid = persist.entry("suid", "bash", "SUID uid 0 gid 0", "/usr/bin/bash")
+    assert [e["name"] for e in w.take_starts({"suid|/usr/bin/bash": suid}, True)] == ["bash"]
+    answer[0] = ".......T.    /usr/bin/bash"
+    assert persist.untouched("/usr/bin/bash", "suid")
+    monkeypatch.setattr(persist.shutil, "which", lambda n: n == "dpkg")
+    assert not persist.untouched("/usr/bin/bash", "suid")            # Debian's tool does not look at the rights
+
+
+@LINUX
+def test_desktop_files_do_not_trick_it(tmp_path):
+    h, r = home(tmp_path)
+    f = h / ".config/autostart/x.desktop"
+    f.write_text("[Desktop Entry]\nExec=/tmp/evil\n[Desktop Action a]\nHidden=true\nExec=/usr/bin/good\n")
+    e = persist.look(r, h)[f"autostart|{f}"]
+    assert e["does"] == "/tmp/evil" and boot.programs(h)[-1] == {"id": "x.desktop", "name": "x", "does": "/tmp/evil", "on": True}
+    (h / ".config/systemd/user/a.path").write_text("[Path]\nPathChanged=/home\n")
+    (h / ".xprofile").write_text("/tmp/evil &\n")
+    (h / ".config/plasma-workspace/env").mkdir(parents=True)
+    (h / ".config/plasma-workspace/env/a.sh").write_text("x\n")
+    assert {"a.path", ".xprofile", "a.sh"} <= {e["name"] for e in persist.look(r, h).values()}
+
+
+@LINUX
+def test_only_its_own_start_is_no_news(tmp_path):
+    command = '"/home/cy/.local/bin/sysnet"'
+    def start(does, name="sysnet"):
+        return persist.entry("autostart", name, does, f"/home/cy/.config/autostart/{name}.desktop")
+    assert watch.ours(start(command), command)
+    assert not watch.ours(start('"/tmp/sysnet"'), command) and not watch.ours(start(command + " ; /tmp/x"), command) and not watch.ours(start(command, "x"), command)
+    assert not watch.ours(start('"/tmp/sysnet"'), '"/tmp/sysnet"') and not watch.ours(start(""), "")
+
+
+def test_long_lines_do_not_freeze_it(tmp_path):
+    import time
+    n, begin = 250_000, time.time()
+    f = tmp_path / "x.service"
+    for text in ("\n" * n, "ExecStart=" + "a" * n, " " * n, "ExecStart=" + "key" * (n // 3), "On" + "x" * n):
+        f.write_text(text)
+        e = persist.unit(f)
+        assert len(e["does"]) <= 240 and persist.odd(e) in (True, False)
+    for text in ("RUN" * (n // 3), "pam_exec.so " * (n // 12)):
+        rules = tmp_path / "etc/udev/rules.d"
+        rules.mkdir(parents=True, exist_ok=True)
+        (rules / "a.rules").write_text(text)
+        persist.look(tmp_path, tmp_path / "nobody")
+    (tmp_path / "h/.ssh").mkdir(parents=True)
+    (tmp_path / "h/.ssh/authorized_keys").write_text("ssh-" * (n // 4))
+    persist.look(tmp_path, tmp_path / "h")
+    for text in ("1" * n, "1s " * n, "1 " * n, "(userspace) " * (n // 12)):
+        boot.parse_time(text)
+        boot.parse_blame(text)
+        boot.seconds(text)
+    logins.parse(log("pam_unix(sudo:auth): authentication failure;" + " rhost=" * (n // 7)) + "\n" + log("Failed password for " + " from x" * (n // 7)))
+    persist.section("[" * n, "Desktop Entry")
+    assert time.time() - begin < 6
+
+
+def test_names_cannot_turn_around_or_break_lines():
+    assert usb.clean("Key\u202egnp.exe\x1b[31m\nboard\u200b") == "Key gnp.exe [31m board"
+    assert "\u202e" not in persist.entry("key", "a\u202eb", "x\u202ey")["name"]
 
 
 def test_camera_and_microphone(tmp_path):
-    text = json.dumps([node("Stream/Input/Audio", "zoom"), node("Stream/Input/Audio", "obs", **{"stream.capture.sink": True}), node("Stream/Input/Audio", "pavucontrol"),
+    text = json.dumps([node("Stream/Input/Audio", "zoom"), node("Stream/Input/Audio", "obs", **{"stream.capture.sink": True}), node("Stream/Input/Audio", "pavucontrol", **{"resample.peaks": True}),
                        node("Stream/Input/Audio", "idle", "suspended"), node("Stream/Input/Video", "firefox", **{"media.role": "Camera"}),
                        node("Stream/Input/Video", "screen"), node("Stream/Output/Audio", "mpv"), {"info": None}, 5])
     assert eyes.parse_pipewire(text) == {("mic", "zoom"), ("camera", "firefox")}
@@ -248,10 +353,10 @@ def test_disk_health():
     assert look(RotationRate=5400, ata={"SmartEnabled": True, "SmartUpdated": 9, "SmartFailing": False, "SmartNumBadSectors": 8, "SmartPowerOnSeconds": 7200}).state == "wear"
     assert look(ata={"SmartEnabled": True, "SmartUpdated": 9, "SmartFailing": True}).state == "bad"
     assert look(ata={"SmartEnabled": False}).state == "unknown"
-    for bad in ("", "{}", '{"data": [5]}', '{"data": [{"a": {"org.freedesktop.UDisks2.Drive": 5}}]}'):
+    for bad in ("", "{}", '{"data": [{"a": {"org.freedesktop.UDisks2.Drive": {"Size": {"data": 1e999}}}}]}', '{"data": [5]}', '{"data": [{"a": {"org.freedesktop.UDisks2.Drive": 5}}]}'):
         assert diskhealth.parse_udisks(bad) == []
     assert [x.state for x in diskhealth.parse_windows('{"n":"Samsung","s":500,"m":4,"h":0}')] == ["good"]
-    assert diskhealth.parse_windows("null") == [] and diskhealth.parse_windows("") == []
+    assert diskhealth.parse_windows('[{"n":"S","s":1e999,"m":4,"h":0}]') == [] and diskhealth.parse_windows("null") == [] and diskhealth.parse_windows("") == []
 
 
 def test_when_is_the_disk_full(tmp_path):

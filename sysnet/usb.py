@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .probe import WIN
+from .probe import WIN, clean
 
 # what an interface is for, from the numbers that every USB device must tell
 KINDS = {"01": "audio", "03": "input", "08": "storage", "0e": "camera", "07": "printer", "0b": "card"}
@@ -25,7 +25,7 @@ def devices(root: Path = Path("/")) -> dict[str, dict]:
 
         def text(name, d=d):
             try:
-                return " ".join((d / name).read_text(errors="replace").split())[:80]
+                return clean((d / name).read_text(errors="replace"), 80)
             except OSError:
                 return ""
         vendor, product = text("idVendor"), text("idProduct")
@@ -65,7 +65,7 @@ def parse_windows(found: list[tuple[str, str, str]]) -> dict[str, dict]:
             more.setdefault(ident, set()).add(word)
         if m[1].upper() == "USB" and "&MI_" not in where.upper() and not re.search(r"\bhub\b", name, re.I):
             serial = "" if "&" in m[5] else m[5]             # Windows made the others up; they change with the socket
-            out[f"{ident}:{serial}"] = {"name": name or ident, "id": ident, "serial": serial, "kinds": []}
+            out[f"{ident}:{serial}"] = {"name": clean(name, 80) or ident, "id": ident, "serial": serial, "kinds": []}
     for e in out.values():
         e["kinds"] = sorted(more.get(e["id"], ()))
     return out

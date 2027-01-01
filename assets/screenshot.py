@@ -204,11 +204,6 @@ def watch_pictures(w, end):
         QApplication.processEvents()
         grab(x).save(str(OUT / f"{name}{end}.png"))
     x.close()
-    y = WeekWindow(w)
-    y.resize(820, 700)
-    y.ensurePolished()
-    QApplication.processEvents()
-    grab(y).save(str(OUT / f"week{end}.png"))
 
 
 def panel(lang: str) -> A.Panel:
@@ -506,6 +501,11 @@ for lang in LANGUAGES:
     t.ensurePolished()
     qt.processEvents()
     grab(t).save(str(OUT / f"traffic{end}.png"))
+    y = WeekWindow(w)
+    y.resize(820, 700)
+    y.ensurePolished()
+    QApplication.processEvents()
+    grab(y).save(str(OUT / f"week{end}.png"))
     ext = "abcdefghijklmnopabcdefghijklmnop"
 
     def host(requests, down, up, ip, quic=False, plain=False, pages=(), extensions=()):

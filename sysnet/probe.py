@@ -35,6 +35,11 @@ def tool_path(name: str, folder: str | None = None) -> str:
     return os.path.join(folder or system_folder(), name + ".exe") if WIN or folder else name
 
 
+def clean(text: str, most=200) -> str:
+    """One line that looks like what it is: no control characters, and none that turn the writing direction around"""
+    return " ".join("".join(c if c.isprintable() else " " for c in text[:4 * most]).split())[:most]
+
+
 def run(*cmd: str, timeout=4) -> str:
     env = None if WIN else {**os.environ, "LC_ALL": "C",
                             "PATH": os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"}

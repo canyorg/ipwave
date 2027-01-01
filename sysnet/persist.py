@@ -9,20 +9,25 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import stat
 import time
 from pathlib import Path
 
-from .probe import LINUX, WIN, run
+from . import forensics
+from .probe import LINUX, WIN, clean, run
 
 # technique in MITRE ATT&CK, for those who want to look it up
 ATTACK = {"autostart": "T1547.013", "service": "T1543.002", "timer": "T1053.006", "cron": "T1053.003", "shell": "T1546.004", "key": "T1098.004",
           "preload": "T1574.006", "suid": "T1548.001", "module": "T1547.006", "udev": "T1546.017", "pam": "T1556.003",
           "run": "T1547.001", "winservice": "T1543.003", "task": "T1053.005", "logon": "T1547.004"}
-BIG, MANY = 256_000, 3000
+BIG, MANY, MOST = 256_000, 400, 3000           # bytes per file, files per folder, entries
 ODD = re.compile(r"/(tmp|var/tmp|dev/shm|\.cache)/|\b(curl|wget)\b.*\|\s*(ba|z|da)?sh\b|/dev/(tcp|udp)/|\b(nc|ncat|socat)\b.*\s-\w*[elc]|\bmkfifo\b|base64\s+(-d|--decode)|"
                  r"\b(python\d?|perl|ruby)\b\s+-(c|e)\b|powershell.*\s-e(nc|ncodedcommand)?\s|\bmshta\b|\\AppData\\Local\\Temp\\|\\Users\\Public\\", re.I)
-SECRET = re.compile(r"((?:\w*(?:key|token|secret|pass|pwd)\w*)\s*[=:]\s*|--?\w*(?:key|token|secret|pass|pwd)\w*\s+)\S+", re.I)
+SECRET = re.compile(r"((?:key|token|secret|pass|pwd)\w{0,40}\s{0,3}[=:]\s{0,3}|-{1,2}[\w-]{0,20}(?:key|token|secret|pass|pwd)\w{0,20}\s)\S+", re.I)
+
+
+UNITS = (".service", ".timer", ".socket", ".path")
 
 
 def mark(text: str | bytes) -> str:
@@ -30,22 +35,26 @@ def mark(text: str | bytes) -> str:
 
 
 def read(path: Path) -> str:
-    try:
-        if not stat.S_ISREG(os.stat(path).st_mode):        # a pipe would make us wait for ever
-            return ""
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read(BIG)
+    try:                                                   # a pipe would otherwise make us wait for ever
+        with open(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0)), encoding="utf-8", errors="replace") as f:
+            return f.read(BIG) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else ""
     except OSError:
         return ""
 
 
+def section(text: str, name: str) -> str:
+    """One part of a desktop file. The same word in another part means nothing to the desktop, but could fool us."""
+    m = re.search(rf"^\[{name}\][ \t]*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    return m[1] if m else ""
+
+
 def words(text: str) -> str:
     """One line to show, without passwords in it"""
-    return SECRET.sub(r"\1…", " ".join(text.split()))[:240]
+    return SECRET.sub(r"\1…", clean(text, 1000))[:240]
 
 
 def entry(kind: str, name: str, does: str, file="", what: str | None = None, lines: list[str] | None = None) -> dict:
-    out = {"kind": kind, "name": name[:120], "does": words(does), "file": str(file), "mark": mark(what if what is not None else does)}
+    out = {"kind": kind, "name": clean(name, 120), "does": words(does), "file": str(file), "mark": mark(what if what is not None else does)}
     if lines is not None:
         out["lines"] = [mark(x) for x in lines][:2000]
     return out
@@ -61,9 +70,9 @@ def files(folder: Path, pattern="*") -> list[Path]:
 def unit(path: Path) -> dict:
     text = read(path)
     if path.suffix == ".timer":
-        when = re.findall(r"^\s*(On\w+=.*)$", text, re.M)
+        when = re.findall(r"^[ \t]*(On\w+=.*)$", text, re.M)
         return entry("timer", path.name, "; ".join(when), path, text)
-    return entry("service", path.name, "; ".join(re.findall(r"^\s*ExecStart(?:Pre)?=\s*(.+)$", text, re.M)), path, text)
+    return entry("service", path.name, "; ".join(re.findall(r"^[ \t]*(?:Exec(?:Start|StartPre|StartPost|Stop|StopPost|Condition|Reload)|Listen\w+|Path\w+)[ \t]*=[ \t]*(.+)$", text, re.M)), path, text)
 
 
 def look(root: Path = Path("/"), home: Path | None = None) -> dict[str, dict]:
@@ -73,19 +82,19 @@ def look(root: Path = Path("/"), home: Path | None = None) -> dict[str, dict]:
     home, out = home or Path.home(), {}
 
     def add(e: dict, key=""):
-        if len(out) < MANY:
+        if len(out) < MOST:
             out[f"{e['kind']}|{key or e['file']}"] = e
     for folder in (home / ".config/autostart", root / "etc/xdg/autostart"):
         for p in files(folder, "*.desktop"):
-            text = read(p)
-            if not re.search(r"^Hidden\s*=\s*true", text, re.M | re.I):
-                m = re.search(r"^Exec\s*=\s*(.*)$", text, re.M)
-                add(entry("autostart", p.stem, m[1] if m else "", p))
+            text = section(read(p), "Desktop Entry")
+            if not re.search(r"^Hidden[ \t]*=[ \t]*true[ \t]*$", text, re.M | re.I):
+                m = re.search(r"^Exec[ \t]*=[ \t]*(.*)$", text, re.M)
+                add(entry("autostart", p.stem, m[1] if m else "", p, text))
     for folder in (home / ".config/systemd/user", root / "etc/systemd/user", root / "etc/systemd/system", home / ".local/share/systemd/user"):
-        for p in [*files(folder, "*.service"), *files(folder, "*.timer"), *files(folder, "*.wants/*"), *files(folder, "*.d/*.conf")]:
+        for p in [*(p for kind in UNITS for p in files(folder, "*" + kind)), *files(folder, "*.wants/*"), *files(folder, "*.requires/*"), *files(folder, "*.d/*.conf")]:
             if p.suffix == ".conf":                      # adds to another unit
-                add(entry("service", f"{p.parent.name}/{p.name}", "; ".join(re.findall(r"^\s*Exec\w+=\s*(.+)$", read(p), re.M)), p, read(p)))
-            elif p.suffix in (".service", ".timer"):
+                add(entry("service", f"{p.parent.name}/{p.name}", "; ".join(re.findall(r"^[ \t]*Exec\w+[ \t]*=[ \t]*(.+)$", read(p), re.M)), p, read(p)))
+            elif p.suffix in UNITS:
                 add(unit(p))
     for p in [root / "etc/crontab", *files(root / "etc/cron.d")]:
         for line in read(p).splitlines():
@@ -101,14 +110,15 @@ def look(root: Path = Path("/"), home: Path | None = None) -> dict[str, dict]:
             if line.strip() and not line.strip().startswith("#") and not re.match(r"^\s*\w+\s*=", line):
                 add(entry("cron", "crontab -l", line), f"own|{mark(line.strip())}")
     for p in [*(home / n for n in (".bashrc", ".bash_profile", ".bash_login", ".profile", ".bash_logout", ".zshrc", ".zshenv", ".zprofile", ".zlogin",
-                                   ".config/fish/config.fish")), *files(home / ".bashrc.d"),
+                                   ".config/fish/config.fish", ".xprofile", ".xsessionrc", ".xinitrc", ".pam_environment")), *files(home / ".bashrc.d"),
+              *files(home / ".config/environment.d"), *files(home / ".config/plasma-workspace/env"), *files(home / ".config/fish/conf.d"),
               *(root / f"etc/{n}" for n in ("profile", "bashrc", "bash.bashrc", "environment", "zshrc", "zshenv")), *files(root / "etc/profile.d")]:
         text = read(p)
         if text:
             lines = [x.strip() for x in text.splitlines() if x.strip() and not x.strip().startswith("#")]
             add(entry("shell", p.name, "", p, "\n".join(lines), lines))
     for line in read(home / ".ssh/authorized_keys").splitlines():
-        m = re.search(r"\b((?:ssh|ecdsa|sk)-[\w@.-]+)\s+(\S+)\s*(.*)$", line)
+        m = re.search(r"(?<![\w-])((?:ssh|ecdsa|sk)-[\w@.-]{1,60})\s+(\S+)\s*(.*)$", line)
         if m and not line.lstrip().startswith("#"):
             add(entry("key", m[3] or m[1], f"{m[1]} …{m[2][-12:]}", home / ".ssh/authorized_keys", m[2]), mark(m[2]))
     for line in read(root / "etc/ld.so.preload").split():
@@ -116,7 +126,7 @@ def look(root: Path = Path("/"), home: Path | None = None) -> dict[str, dict]:
     for folder, kind in (("etc/modules-load.d", "module"), ("etc/udev/rules.d", "udev"), ("etc/pam.d", "pam"), ("etc/NetworkManager/dispatcher.d", "service")):
         for p in files(root / folder):
             text = read(p)
-            runs = re.findall(r'(?:RUN\S*=\s*"([^"]+)"|pam_exec\.so\s+(.*))', text)
+            runs = re.findall(r'(?:\bRUN\S{0,20}=[ \t]*"([^"\n]+)"|pam_exec\.so[ \t]+(.*))', text)
             add(entry(kind, p.name, "; ".join(a or b for a, b in runs) if kind in ("udev", "pam") else " ".join(
                 x for x in text.split("\n") if x.strip() and not x.startswith("#"))[:200] if kind == "module" else "", p, text))
     return out
@@ -193,6 +203,21 @@ def windows() -> dict[str, dict]:
             # a few end in a number that is new every time
             add(entry("task", row[0][1:], "", "", ""), re.sub(r"[-_{]?[0-9A-Fa-f-]{8,}\}?$", "#", row[0]))
     return out
+
+
+def untouched(path: str, kind: str) -> bool:
+    """Is this file of an installed package still as it was delivered? Attackers like to change exactly those:
+    a line in /etc/profile, or "chmod u+s /usr/bin/bash"."""
+    if shutil.which("rpm"):
+        # one line per changed file, like "S.5....T.  c /etc/profile"
+        lines = run("rpm", "-Vf", "--nodeps", "--noscripts", path, timeout=30).splitlines()
+        flags = next((x.split()[0] for x in lines if x.split() and x.split()[-1] == path), "")
+        return not set(flags) & set("SM5LUG?")
+    if kind == "suid" or not shutil.which("dpkg"):
+        return False                                       # dpkg does not know the rights of its files
+    package = forensics.owners_of({path}).get(path, "")
+    lines = run("dpkg", "-V", package, timeout=30).splitlines() if package else []
+    return bool(package) and not any(x.split() and x.split()[-1] == path for x in lines)
 
 
 def compare(old: dict[str, dict], new: dict[str, dict]) -> tuple[list[dict], list[dict], list[str]]:

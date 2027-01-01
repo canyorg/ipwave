@@ -43,20 +43,20 @@ class Known(_JsonFile):
             d[name] = d[name] if is_number(d.get(name)) else 0
 
 
-def ours(e: dict) -> bool:
-    """SysNet's own services and its own start with the login"""
+def ours(e: dict, command: str = "") -> bool:
+    """SysNet's own services and its own start with the login, and only if they do exactly what SysNet wrote"""
     path = Path(e.get("file", ""))
     if path.name.startswith("sysnet-") and path.suffix in (".service", ".timer"):
         return persist.read(path) in (block.SERVICE, block.TIMER, block.VIEW_SERVICE, block.POWER_SERVICE)
-    return e.get("kind") == "autostart" and path == Path.home() / ".config/autostart/sysnet.desktop" and \
-        os.path.basename(e.get("does", "").split(" ")[0].strip('"')) == "sysnet"
+    return bool(command) and e.get("does") == persist.words(command) and not persist.odd(e) and \
+        ((e.get("kind") == "autostart" and path.name == "sysnet.desktop") or (e.get("kind") == "run" and e.get("name") == "SysNet"))
 
 
 class Watch:
     def __init__(self, folder: Path, clock=time.time):
         self.events, self.known, self._clock = Events(folder), Known(folder), clock
         self.lock = threading.RLock()
-        self._eyes, self._told, self.keep, self._dirty = eyes.Eyes(), 0.0, True, False
+        self._eyes, self._told, self.keep, self._dirty, self.command = eyes.Eyes(), 0.0, True, False, ""
         self.using: set[tuple[str, str]] = set()
         for e in self.events.data:                       # was running when SysNet ended
             if e["kind"] in ("camera", "mic") and not e.get("end"):
@@ -110,10 +110,13 @@ class Watch:
             old = before or {}
             fresh, changed, gone = persist.compare(old, found)
             paths = {os.path.realpath(e["file"]) for e in fresh + changed if LINUX and str(e.get("file", "")).startswith(("/etc/", "/usr/", "/opt/"))}
-        packages = {}
+        packages, altered = {}, set()
         if before is not None:
             for path in sorted(paths):                   # asks the package manager, so without the lock
                 packages |= forensics.owners_of({path})
+                kinds = {e["kind"] for e in fresh + changed if os.path.realpath(e["file"]) == path}
+                if packages.get(path) and not all(persist.untouched(path, k) for k in kinds):
+                    altered.add(path)
         out = []
         with self.lock:
             for e, what in [(e, "new") for e in fresh] + [(e, "changed") for e in changed]:
@@ -125,7 +128,8 @@ class Watch:
                 e["package"] = packages.get(os.path.realpath(e["file"]), last.get("package", "")) if e.get("file") else ""
                 learning = before is None or (e["kind"] == "suid" and not learned_suid)
                 if not learning:
-                    e["new"] = 0 if e["package"] or ours(e) else now
+                    known = e["package"] and os.path.realpath(e["file"]) not in altered
+                    e["new"] = 0 if known or ours(e, self.command) else now
                     self._write("start", what, e["name"], e["does"] or e["file"], new=bool(e["new"]), sort=e["kind"])
                     if e["new"]:
                         out.append(dict(e, what=what))

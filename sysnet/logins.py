@@ -6,7 +6,7 @@ import re
 import shutil
 from dataclasses import dataclass
 
-from .probe import LINUX, run
+from .probe import LINUX, clean, run
 
 SSH = re.compile(r"^(Failed|Accepted) (\S+) for (?:invalid user )?(.*) from (\S+) port \d+(?: ssh2.*)?$", re.S)      # the last "from": a name may contain one
 PAM = re.compile(r"^pam_unix\(([\w-]+):auth\): authentication failure;.*? rhost=(\S*)(?:\s+user=(.*))?$", re.S)
@@ -29,14 +29,14 @@ def parse(text: str) -> list[Login]:
     for line in text.splitlines():
         try:
             e = json.loads(line)
-            message, comm, uid, moment = str(e.get("MESSAGE", "")), str(e.get("_COMM", "")), str(e.get("_UID", "")), int(e["__REALTIME_TIMESTAMP"]) / 1e6
+            message, comm, uid, moment = str(e.get("MESSAGE", ""))[:2000], str(e.get("_COMM", "")), str(e.get("_UID", "")), int(e["__REALTIME_TIMESTAMP"]) / 1e6
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
         if comm.startswith("sshd") and uid == "0" and (m := SSH.match(message)):
-            out.append(Login(moment, m[1] == "Accepted", "ssh", m[3][:60], m[4][:60]))
+            out.append(Login(moment, m[1] == "Accepted", "ssh", clean(m[3], 60), clean(m[4], 60)))
         elif (m := PAM.match(message)) and m[1] != "sshd" and (uid == "0" or comm in ASKING):
             way = "sudo" if m[1] in ("sudo", "sudo-i") else "su" if m[1].startswith("su") else "polkit" if m[1].startswith("polkit") else "screen"
-            out.append(Login(moment, False, way, (m[3] or "")[:60], m[2][:60]))
+            out.append(Login(moment, False, way, clean(m[3] or "", 60), clean(m[2], 60)))
     return out
 
 

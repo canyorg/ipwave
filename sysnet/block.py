@@ -177,7 +177,7 @@ def read_options(file: Path | None = None) -> dict:
                 "auto": {k: auto[k] for k in ("battery", "plugged", "hot")} if is_auto(auto := raw.get("auto")) else None,
                 "charge": stop if type(stop := raw.get("charge")) is int and LEAST_CHARGE <= stop <= 95 else None,
                 "off": [n for n in raw.get("off") or [] if n in OPTIONAL]}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return dict(NOTHING)
 
 
@@ -869,6 +869,7 @@ def command(args: list[str]):
     elif args == ["reset"]:                       # nothing of SysNet stays behind
         change(old, [])
         set_options(read_options(), dict(NOTHING))
+        set_power(False)                          # also when the list of options was lost
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
         user = None if args[1] == "off" else int(args[1])

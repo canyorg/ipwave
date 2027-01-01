@@ -21,6 +21,8 @@ Nothing listens on the network. There is no account, no telemetry and no automat
 - **Programs that forge their name.** Quotes, line breaks or a fake process number in a name do not hide the real process. A program that runs behind the path of another file is marked "(other file)".
 - **Servers that lie.** Whoever owns an address can call it `google.com` in the reverse DNS. SysNet believes a name only if it points back to the address.
 - **Text from outside.** Names of programs, devices, Wi-Fi networks and servers, and answers of the AI are shown as text and never as HTML.
+- **Hiding from the security watch.** A changed file of an installed package is reported although the package manager knows it, and so is a system program that suddenly runs as root. A program cannot use the name of a harmless one to listen to the microphone unseen: SysNet looks at the running file and at what it is connected to. Writing directions and control characters in names are removed.
+- **Freezing.** Long lines, pipes and broken files do not stop the watch.
 - **Rubbish.** Answers from the network and damaged files are checked; what does not fit is left out.
 - **The AI.** It can only propose a few kinds of changes. Each is checked again and needs your click and your password.
 - **Tampered downloads.** `install.sh` compares every library with a known checksum. The Windows file is built on GitHub from this source; check it with `gh attestation verify SysNetMonitoring.exe --repo canyorg/sysnet-monitoring` or with `SHA256SUMS.txt`.

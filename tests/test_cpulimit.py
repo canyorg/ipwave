@@ -118,6 +118,9 @@ def test_a_computer_without_it(tmp_path, monkeypatch, capsys):
 
 def test_a_damaged_setting_is_no_limit(tmp_path):
     f = tmp_path / "o.json"
+    for text in ("", "[", "[]", '{"view": 1e999}', "[" * 99999, '{"off": 5}'):
+        f.write_text(text)
+        assert block.read_options(f) == block.NOTHING
     for bad in (5, 100, 1000, -1, "70", 70.5, True, None, [70], {"x": 1}):
         f.write_text(json.dumps({"view": 1000, "kill": [], "apps": [], "cpu": bad}))
         assert block.read_options(f) == {**block.NOTHING, "view": 1000}

@@ -583,6 +583,7 @@ class Panel(QWidget):
         self.records = (self.heat_log, self.load_log, self.memory_log, self.fan_log, self.program_log)
         self.watch, self.disk_log, self.boot_log = watch.Watch(folder), diskhealth.DiskLog(folder), boot.BootLog(folder)
         self.drives: list[diskhealth.Drive] = []
+        self.watch.command = " ".join(f'"{c}"' for c in launch_command())
         self._watch_window = self._week_window = None
         self.battery_test = sysinfo.BatteryTest(folder)
         self.heat_found.connect(self.tell_heat)

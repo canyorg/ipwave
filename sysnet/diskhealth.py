@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from .probe import WIN, run
+from .probe import WIN, clean, run
 from .store import _JsonFile, is_number
 
 SERVICE = "org.freedesktop.UDisks2"
@@ -55,7 +55,7 @@ def parse_udisks(text: str, attributes=lambda path: {}) -> list[Drive]:
             if not drive or value(drive, "Optical") or value(drive, "Removable") or not value(drive, "Size"):
                 continue
             ata, nvme = faces.get(SERVICE + ".Drive.Ata"), faces.get(SERVICE + ".NVMe.Controller")
-            d = Drive(str(value(drive, "Model") or path.rsplit("/", 1)[-1])[:60], int(value(drive, "Size")),
+            d = Drive(clean(str(value(drive, "Model") or path.rsplit("/", 1)[-1]), 60), int(value(drive, "Size")),
                       "nvme" if nvme else "hdd" if value(drive, "RotationRate") not in (0, None) else "ssd")
             face, failing = nvme or ata or {}, None
             kelvin = float(value(face, "SmartTemperature") or 0)
@@ -74,7 +74,7 @@ def parse_udisks(text: str, attributes=lambda path: {}) -> list[Drive]:
                 d.bad = int(sectors) if is_number(sectors) else None
             judge(d, failing)
             out.append(d)
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, OverflowError):
             continue
     return out
 
@@ -83,8 +83,8 @@ def parse_windows(text: str) -> list[Drive]:
     try:
         found = json.loads(text)
         found = found if isinstance(found, list) else [found]
-        return [Drive(str(e["n"])[:60], int(e["s"] or 0), {3: "hdd", 4: "ssd"}.get(e["m"], ""), {0: GOOD, 1: WEAR, 2: BAD}.get(e["h"], UNKNOWN)) for e in found]
-    except (ValueError, KeyError, TypeError, RecursionError):
+        return [Drive(clean(str(e["n"]), 60), int(e["s"] or 0), {3: "hdd", 4: "ssd"}.get(e["m"], ""), {0: GOOD, 1: WEAR, 2: BAD}.get(e["h"], UNKNOWN)) for e in found]
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return []
 
 

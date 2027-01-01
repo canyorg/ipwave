@@ -7,34 +7,57 @@ import re
 import shutil
 from pathlib import Path
 
-from .probe import WIN, run
+from .probe import WIN, clean, run
 
 # sound services themselves, and programs that only draw the level
 NOT_MEANT = {"pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "pavucontrol", "plasmashell", "gnome-shell", "gnome-control-center", "cava", "easyeffects"}
 
 
-def parse_pipewire(text: str) -> set[tuple[str, str]]:
-    """{("camera" or "mic", program)} from pw-dump"""
+def program(pid, root: Path = Path("/")) -> tuple[str, bool]:
+    """(name of the running file, is it one that only root could have put there?)"""
+    try:
+        exe = os.readlink(root / "proc" / str(int(pid)) / "exe")
+    except (OSError, ValueError, TypeError):
+        return "", False
+    path = exe.removesuffix(" (deleted)")
+    return os.path.basename(path), path == exe and path.startswith(("/usr/", "/nix/store/"))
+
+
+def parse_pipewire(text: str, root: Path = Path("/")) -> set[tuple[str, str]]:
+    """{("camera" or "mic", program)} from pw-dump. Programs describe themselves there, so as little as possible is believed."""
     out = set()
     try:
-        nodes = json.loads(text)
-    except (ValueError, RecursionError):
+        items = [n for n in json.loads(text) if isinstance(n, dict) and isinstance(n.get("info"), dict)]
+    except (ValueError, RecursionError, TypeError):
         return out
-    for n in nodes if isinstance(nodes, list) else []:
-        info = n.get("info") if isinstance(n, dict) else None
-        props = info.get("props") if isinstance(info, dict) else None
-        if not isinstance(props, dict) or info.get("state") != "running":
+    props = {n.get("id"): n["info"].get("props") if isinstance(n["info"].get("props"), dict) else {} for n in items}
+    sources: dict = {}                               # receiving node -> [(kind, driver) of each node that it listens to]
+    for n in items:
+        if "input-node-id" in n["info"]:
+            p = props.get(n["info"].get("output-node-id"), {})
+            sources.setdefault(n["info"]["input-node-id"], []).append((str(p.get("media.class", "")), p.get("device.api")))
+    for n in items:
+        p = props.get(n.get("id")) or n["info"].get("props") or {}
+        if not isinstance(p, dict) or n["info"].get("state") != "running":
             continue
-        name = str(props.get("application.process.binary") or props.get("application.name") or props.get("node.name") or "?")[:60]
-        kind = props.get("media.class")
-        # what comes out of the speakers, or only its level, is not the microphone
-        other = any(str(props.get(k)).lower() in ("true", "1") for k in ("stream.monitor", "stream.capture.sink", "resample.peaks"))
-        if name.lower() in NOT_MEANT:
+        heard, kind = sources.get(n.get("id")), ""
+        flagged = any(str(p.get(k)).lower() in ("true", "1") for k in ("stream.monitor", "stream.capture.sink"))
+        if p.get("media.class") == "Stream/Input/Audio" and str(p.get("resample.peaks")).lower() not in ("true", "1"):
+            # listening to the loudspeakers is not listening to the microphone; the connection counts, not what the program says
+            kind = "mic" if (any("Source" in k for k, _ in heard) if heard else not flagged) else ""
+        elif p.get("media.class") == "Stream/Input/Video":       # a shared screen also comes this way, but not from a driver
+            kind = "camera" if p.get("media.role") == "Camera" or any(driver in ("v4l2", "libcamera") for _, driver in heard or ()) else ""
+        if not kind:
             continue
-        if kind == "Stream/Input/Audio" and not other:
-            out.add(("mic", name))
-        elif kind == "Stream/Input/Video" and props.get("media.role") == "Camera":
-            out.add(("camera", name))
+        said = clean(str(p.get("application.process.binary") or p.get("application.name") or p.get("node.name") or "?"), 60)
+        client = props.get(p.get("client.id"), {})
+        name, trusted = program(client.get("pipewire.sec.pid"), root)
+        if name in ("", "pipewire-pulse", "pipewire", "xdg-desktop-portal"):        # only passes it on
+            name, trusted = program(p.get("application.process.id") or client.get("application.process.id"), root)
+        if (name or said).lower() in NOT_MEANT and trusted:
+            continue
+        shown = said if not name else name if said == "?" or said.lower() == name.lower() else f"{said} ({name})"
+        out.add((kind, clean(shown, 60)))
     return out
 
 
@@ -67,9 +90,9 @@ def open_cameras(root: Path = Path("/")) -> set[tuple[str, str]]:
             continue
         try:
             if any(os.readlink(f"{p}/fd/{n}").startswith("/dev/video") for n in os.listdir(p / "fd")):
-                name = os.path.basename(os.readlink(p / "exe").removesuffix(" (deleted)")) or (p / "comm").read_text().strip()
-                if name.lower() not in NOT_MEANT:
-                    out.add(("camera", name[:60]))
+                name, trusted = program(p.name, root)
+                if name.lower() not in NOT_MEANT or not trusted:          # not everything that is called pipewire is it
+                    out.add(("camera", clean(name or "?", 60)))
         except OSError:                                       # ended meanwhile, or another user's
             continue
     return out
