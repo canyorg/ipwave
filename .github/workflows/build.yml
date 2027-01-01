@@ -119,8 +119,25 @@ jobs:
           for f in $cpu/cpufreq/policy*; do sudo cp $f/cpuinfo_max_freq /tmp/top; sudo tee $f/scaling_max_freq < /tmp/top; done
           sudo systemctl start sysnet-block.service    # what happens at the next start
           test "$(now)" = 70
+          b auto 60 90 50
+          sleep 4
+          systemctl is-active sysnet-power.service
+          test "$(now)" = 90                       # no battery here, so it counts as plugged in
+          systemd-analyze security sysnet-power.service --no-pager | tail -1
+          b cpu 80
+          test "$(now)" = 80
+          if systemctl is-active sysnet-power.service; then exit 1; fi
+          python - <<'EOF'
+          from sysnet import boot, diskhealth, eyes, logins, persist, usb
+          look = boot.look()
+          starts = persist.look()
+          assert starts and look["blame"] and look["times"], look
+          print("::notice::start", look["times"], look["units"], "autostarts", len(starts), "odd", [e["name"] for e in starts.values() if persist.odd(e)],
+                "suid", len(persist.suid()), "disks", diskhealth.drives(), "usb", usb.devices(), "eyes", eyes.Eyes().look(), "log", logins.allowed(), len(logins.read(0)))
+          EOF
           b reset
           test "$(now)" = 100
+          test ! -e /etc/systemd/system/sysnet-power.service
           test ! -e /usr/local/libexec/sysnet-block
           test ! -e /etc/systemd/system/sysnet-block.service
       - run: sysnet --speed-test
@@ -145,6 +162,8 @@ jobs:
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real
         run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
+      - name: What the watch sees here
+        run: python -c "from sysnet import diskhealth, eyes, persist, usb; s = persist.look(); assert s; print('::notice::autostarts', len(s), sorted({e['kind'] for e in s.values()}), 'odd', [e['name'] for e in s.values() if persist.odd(e)], 'usb', usb.devices(), 'eyes', eyes.Eyes().look(), 'disks', diskhealth.drives())"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |

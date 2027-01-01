@@ -25,6 +25,8 @@ Up to version 2.3 it was called IPWave.
   - [DNS test results](#dns-test-results)
   - [Speed report and history](#speed-report-and-history)
 - [System and processes](#system-and-processes)
+- [Security watch: autostarts, camera, USB, logins](#security-watch-autostarts-camera-usb-logins)
+- [Weekly summary](#weekly-summary)
 - [Security: score, kill switch, new programs, home network](#security-score-kill-switch-new-programs-home-network)
 - [Traffic report: who got how much](#traffic-report-who-got-how-much)
 - [Browser log: the exact website behind every address](#browser-log-the-exact-website-behind-every-address)
@@ -108,7 +110,13 @@ Update: `git pull && bash install.sh`. Coming from IPWave, your settings, histor
 | What used up my data? | Menu → **Traffic report** |
 | Why is the internet slow? | Menu → **Connection report** and **Speed report** |
 | Why is the computer hot or slow? | Menu → **System and processes** |
-| How do I make it cooler and quieter? | **System and processes** → **Processor limit** |
+| How do I make it cooler and quieter? | **System and processes** → **Power** |
+| What made it hot at 3 p.m. yesterday? | **System and processes** → **Temperature**, then click the point in the chart |
+| Did something new install itself to start with the computer? | Menu → **Security watch** |
+| Who used my camera or microphone? | **Security watch** → **Camera and microphone** |
+| Is my disk about to fail or fill up? | **System and processes** → **Disks** |
+| Why does the computer start so slowly? | **System and processes** → **Start-up** |
+| What happened this week? | Menu → **Weekly summary** |
 | How well am I protected? | Menu → **Security** |
 | How do I stop an address, a site or a program? | Right-click it in the connections list, or menu → **Block** |
 | What does all this mean for me? | The robot icon: **Connect an AI** |
@@ -265,7 +273,7 @@ The SysNet window itself does **not** run as root, because one bug in such a lar
 - **Battery**: time left at the present use, power drawn, number of cycles, and **health**, the share of its original charge that it still holds. 80% and more is good, below 60% it is worn. Windows gives only the percentage and the time left. If a battery claims to be like new after many cycles, SysNet does not believe it and says **Health unclear**. Use it once from full to below 20% (with SysNet running, at least 50 points): it measures the energy delivered and shows the real health.
 - **Processes**: search, click a column to sort, group by program. A double-click shows what it is, a right-click can block the program from the internet. **End process** asks politely, **Force to end** does not wait. Processes of the system need your password, and SysNet does not end those the computer needs to run.
 - **Temperature alarm**: when the processor stays at 90 °C or more for 15 seconds, a notification names the busiest program. Change the limit or switch it off under right-click → **Settings** → **Temperature alarm**. It also warns when the processor never reaches that limit but stays at 80 °C (10 below the limit) or more on average for 10 minutes. Windows does not reveal the temperature.
-- **Temperature report** tab: average, highest and lowest temperature for the last 24 hours, week, month and year, the time at 80 °C or more, a chart, and how long the computer ran at which temperature. It measures only while SysNet is running; sleep and shutdown do not count. Up to 80 °C is comfortable for laptop processors.
+- **Temperature** tab: average, highest and lowest temperature for the last 24 hours, week, month and year, the time at 80 °C or more, a chart, and how long the computer ran at which temperature. It measures only while SysNet is running; sleep and shutdown do not count. Up to 80 °C is comfortable for laptop processors.
 
 ![Temperature report](assets/heat.png)
 
@@ -277,7 +285,7 @@ The SysNet window itself does **not** run as root, because one bug in such a lar
 
 **What is it for?** To see whether the computer really had work to do when it was hot. Hot while it was idle points to dust or a blocked fan; hot and busy points to a program.
 
-**How to use it.** Open the tab **CPU usage report** and choose 24 hours, week, month or year. The chart shows average, lowest and highest, the bars below how long it ran at which usage. **Copy report** gives you a text, **Save report…** a CSV or JSON file; both contain usage and temperature of the chosen time. It measures only while SysNet is running and begins with version 3.3.
+**How to use it.** Open the tab **CPU** and choose 24 hours, week, month or year. The chart shows average, lowest and highest, the bars below how long it ran at which usage. **Copy report** gives you a text, **Save report…** a CSV or JSON file; both contain usage and temperature of the chosen time. It measures only while SysNet is running and begins with version 3.3.
 
 ### Processor limit
 
@@ -287,13 +295,80 @@ The SysNet window itself does **not** run as root, because one bug in such a lar
 
 **What is it for?** Less heat, a quieter fan and a longer battery, because the highest speeds cost the most power. Browsing, video and writing feel almost the same; games, video export and big calculations take longer.
 
-**How to use it.** Open the tab **Processor limit**, lower or raise the value with **−**, **+**, the slider or one of the four buttons, then click **Apply**. 70% is a good start for a laptop that gets too hot. **Remove the limit** goes back to 100%.
+**How to use it.** Open the tab **Power**, lower or raise the value with **−**, **+**, the slider or one of the four buttons, then click **Apply**. 70% is a good start for a laptop that gets too hot. **Remove the limit** goes back to 100%.
 
 - **It stays.** SysNet sets it again after every start, also when the panel is closed, and checks once a minute because energy services can change it. So a value you set by hand in the terminal goes back too while a limit is on.
 - On Linux with an Intel processor it does the same as `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct`, which alone is gone after a restart. Other processors are limited through `scaling_max_freq`. Linux asks for your password.
 - On Windows it changes "Maximum processor state" in the active energy plan.
 - Virtual machines usually do not allow it; the page says so.
 - Uninstalling on Linux removes the limit. On Windows, click **Remove the limit** first.
+
+**Automatic.** Tick **Automatic** to use one limit on battery and another one when plugged in. On Linux a third one starts when the processor reaches 90 °C and ends when it has cooled down to 75 °C. A small service of SysNet looks every 3 seconds; it has no network access.
+
+### Battery protection
+
+**What is it?** Charging stops at 60, 70, 80 or 90%.
+
+**What is it for?** A lithium battery ages fastest when it is always full and warm. For a laptop that is mostly plugged in, 80% is a good value. Choose **Charge fully** before a long trip.
+
+**How to use it.** Below the limit on the tab **Power**. It stays after a restart. The laptop has to support it (many ThinkPads, ASUS and others do); the page says so if it does not. On Windows only the program of the maker can do this.
+
+### Which program was it?
+
+Every 30 seconds SysNet notes how busy each program is. Click any point in the charts of temperature, CPU, memory or fan: on the right you see the programs of that moment. Without a click you see the busiest of the whole time. The records go back 90 days and contain only names of programs.
+
+### Memory and fan
+
+![Memory](assets/memory.png)
+![Fan](assets/fan.png)
+
+- **RAM** shows how full the memory was and which programs held most of it. Often above 90% means that the computer has to swap and becomes slow.
+- **Fan** shows its speed. SysNet only looks and never controls the fan. If the processor is hot but the fan stands still, it says so. Some laptops and Windows do not reveal the speed.
+
+### Disks
+
+![Disks](assets/disks.png)
+
+**What is it?** What the disks say about their own health (SMART), and how fast they fill up.
+
+**What is it for?** To make a backup before a disk fails. A notification comes when a disk reports that it is failing.
+
+**How to use it.** Open the tab **Disks**. "Life used" is the estimate of the maker for SSDs. After 5 days of records SysNet estimates when the disk will be full. A disk can also fail without a warning, so a backup is always worth it.
+
+### Start of the computer
+
+![Start of the computer](assets/start.png)
+
+**What is it?** How long the last start took, which service took how long, and which programs start with the login.
+
+**How to use it.** Open the tab **Start-up**. Select a service and click **Do not start it**. SysNet only offers this for a fixed list of services that nobody needs to work, log in or go online, such as `NetworkManager-wait-online`, and explains each. Programs at the login can be switched off in the lower table. Both can be switched on again in the same place. Windows shows the time of the start only to administrators.
+
+## Security watch: autostarts, camera, USB, logins
+
+![Security watch](assets/autostarts.png)
+
+**What is it?** Four lists that write down what attackers leave behind. The first look only learns; after that a notification tells you about new things. Each kind can be switched off.
+
+**What is it for?** To notice what an antivirus does not say: a new cron job, a strange keyboard, a program at the microphone.
+
+**How to use it.** Right-click → **Security watch**.
+
+- **Starts by itself** (persistence): autostart files, systemd services and timers, cron, shell files such as `.bashrc`, SSH keys, `ld.so.preload`, kernel modules, udev, PAM and, once a day, SUID programs. On Windows: Run keys, the startup folder, services, scheduled tasks and Winlogon. Every line has its [MITRE ATT&CK](https://attack.mitre.org/) number. **Unusual** marks commands like `curl … | sh` or files in `/tmp`; that is a hint, not a proof. What belongs to an installed package causes no notification. Click **I know these** when an entry is yours.
+- **Camera and microphone**: which program used them, when and for how long. SysNet never sees or hears what is recorded.
+- **USB**: which device was plugged in when. A new device that acts as a keyboard gets a warning, because a stick can pretend to be one and type commands (BadUSB).
+- **Logins**: wrong passwords (login screen, `sudo`, SSH) and logins over SSH. A notification comes after 5 wrong passwords within 10 minutes or after an SSH login from a new address. Linux only.
+
+![Camera and microphone](assets/camera.png)
+![USB](assets/usb.png)
+![Logins](assets/logins.png)
+
+It looks for USB and camera every 5 seconds and for autostarts and logins every 5 minutes (Windows: 15). Something that is gone again in between can be missed.
+
+## Weekly summary
+
+![Weekly summary](assets/week.png)
+
+Temperature, usage, data, new programs, events and the security score of the last 7 days on one page, with what is worth a look on top. Right-click → **Weekly summary**. Once a week a notification says that it is ready. You can copy it or save it as a web page that loads nothing from the internet.
 
 ## Security: score, kill switch, new programs, home network
 
@@ -452,7 +527,7 @@ Traffic every 0.5 s · ping every 2 s · network and VPN changes every 1.5 s · 
 
 ## Privacy
 
-No account, no telemetry. Saved are the history of connections with time, program, address and amount (90 days, readable only by you), the amounts per day, app and address for the traffic report (90 days, readable only by you), the addresses you were warned about in the last day and the AI reports, if you use them. History, totals and temperatures (13 months) stay on your computer in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). You can clear them in the history and traffic windows or turn "Keep history" off. The list of blocks is in `/var/lib/sysnet` and can be read by every user of the computer. The lists of programs that were online and of devices at home stay with you as well. The AI is not told about devices at home.
+No account, no telemetry. Saved are the history of connections with time, program, address and amount (90 days, readable only by you), the amounts per day, app and address for the traffic report (90 days, readable only by you), the addresses you were warned about in the last day and the AI reports, if you use them. History, totals and temperatures (13 months) stay on your computer in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). You can clear them in the history and traffic windows or turn "Keep history" off. The list of blocks is in `/var/lib/sysnet` and can be read by every user of the computer. The lists of programs that were online and of devices at home stay with you as well. The AI is not told about devices at home. The records of usage and programs, autostarts, USB devices, camera, microphone and logins stay on this computer too (events up to 400 days). The AI is not told which USB devices, cameras, microphones or logins there were.
 
 These services see your IP, as any website does:
 
@@ -480,6 +555,7 @@ These services see your IP, as any website does:
 - Windows 11 may hide the Wi-Fi name unless location access is on.
 - The speed test measures the way to the nearest Cloudflare server. Other tests use other servers and give other numbers. SysNet is not affiliated with Cloudflare.
 - IPv6 is shown only when there is no public IPv4.
+- Security watch does not see programs of other users at the camera, and malware with root rights can hide from it.
 
 ## How SysNet protects itself
 

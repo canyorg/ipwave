@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import block
@@ -20,32 +21,41 @@ def powercfg(*args: str) -> tuple[bool, str]:
     return p.returncode == 0, (p.stdout if p.returncode == 0 else p.stderr or p.stdout).strip()
 
 
-def parse_powercfg(text: str) -> int | None:
-    """The last two numbers are plugged in and on battery, in every language. The lower one counts."""
+@dataclass
+class State:
+    now: int | None = None               # the limit at work in percent; 100: none; None: cannot be set on this computer
+    kept: int | None = None              # one limit that stays
+    auto: dict | None = None             # or {"battery", "plugged", "hot"}; Windows has no "hot"
+
+
+def parse_powercfg(text: str) -> tuple[int, int] | None:
+    """(plugged in, on battery): the last two numbers, in every language"""
     found = [int(x, 16) for x in re.findall(r"\b0x([0-9a-fA-F]{8})\b", text)][-2:]
-    return min(found) if len(found) == 2 and all(0 < x <= 100 for x in found) else None
+    return (found[0], found[1]) if len(found) == 2 and all(0 < x <= 100 for x in found) else None
+
+
+def state() -> State:
+    if WIN:                                   # Windows keeps it by itself
+        ok, text = powercfg("/qh", *WINDOWS)
+        both = parse_powercfg(text) if ok else None
+        if not both:
+            return State()
+        if both[0] != both[1]:
+            return State(min(both), None, {"plugged": both[0], "battery": both[1]})
+        return State(both[0], both[0] if both[0] < 100 else None)
+    options = block.read_options()
+    return State(block.cpu_now(), options["cpu"], options["auto"])
 
 
 def now() -> int | None:
-    """The limit at work right now in percent; 100: none; None: cannot be set on this computer"""
-    if WIN:
-        ok, text = powercfg("/qh", *WINDOWS)
-        return parse_powercfg(text) if ok else None
-    return block.cpu_now()
+    return state().now if WIN else block.cpu_now()
 
 
-def kept() -> int | None:
-    """The limit that SysNet sets again after every start"""
-    if WIN:                                   # Windows keeps it by itself
-        value = now()
-        return value if value and value < 100 else None
-    return block.read_options()["cpu"]
-
-
-def set_windows(percent: int) -> tuple[bool, str]:
-    if not block.SLOWEST <= percent <= 100:
-        return False, str(percent)
-    for args in (("/setacvalueindex", *WINDOWS, str(percent)), ("/setdcvalueindex", *WINDOWS, str(percent)), ("/setactive", "SCHEME_CURRENT")):
+def set_windows(plugged: int, battery: int | None = None) -> tuple[bool, str]:
+    battery = plugged if battery is None else battery
+    if not all(block.SLOWEST <= x <= 100 for x in (plugged, battery)):
+        return False, f"{plugged}, {battery}"
+    for args in (("/setacvalueindex", *WINDOWS, str(plugged)), ("/setdcvalueindex", *WINDOWS, str(battery)), ("/setactive", "SCHEME_CURRENT")):
         ok, text = powercfg(*args)
         if not ok:
             return False, text or "powercfg"

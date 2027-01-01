@@ -25,6 +25,8 @@ SysNet Monitoring tek bir bilgisayarın ağını, güvenliğini ve sistemini izl
   - [DNS testi sonuçları](#dns-testi-sonuçları)
   - [Hız raporu ve geçmiş](#hız-raporu-ve-geçmiş)
 - [Sistem ve prosesler](#sistem-ve-prosesler)
+- [Güvenlik izleme: otomatik başlayanlar, kamera, USB, girişler](#güvenlik-izleme-otomatik-başlayanlar-kamera-usb-girişler)
+- [Haftalık özet](#haftalık-özet)
 - [Güvenlik: puan, kill switch, yeni programlar, ev ağı](#güvenlik-puan-kill-switch-yeni-programlar-ev-ağı)
 - [Trafik raporu: kime ne kadar gitti](#trafik-raporu-kime-ne-kadar-gitti)
 - [Tarayıcı kaydı: her adresin arkasındaki gerçek site](#tarayıcı-kaydı-her-adresin-arkasındaki-gerçek-site)
@@ -108,7 +110,13 @@ Güncelleme: `git pull && bash install.sh`. IPWave'den geçiyorsan ayarların, g
 | İnternet paketimi ne bitirdi? | Menü → **Trafik raporu** |
 | İnternet neden yavaş? | Menü → **Bağlantı raporu** ve **Hız raporu** |
 | Bilgisayar neden sıcak veya yavaş? | Menü → **Sistem ve prosesler** |
-| Bilgisayarı nasıl daha serin ve sessiz yaparım? | **Sistem ve prosesler** → **İşlemci sınırı** |
+| Bilgisayarı nasıl daha serin ve sessiz yaparım? | **Sistem ve prosesler** → **Güç** |
+| Dün saat 15'te bilgisayarı ne ısıttı? | **Sistem ve prosesler** → **Sıcaklık**, sonra grafikte o noktaya tıkla |
+| Bilgisayarla birlikte başlayan yeni bir şey mi kuruldu? | Menü → **Güvenlik izleme** |
+| Kameramı veya mikrofonumu kim kullandı? | **Güvenlik izleme** → **Kamera ve mikrofon** |
+| Diskim bozuluyor mu, doluyor mu? | **Sistem ve prosesler** → **Diskler** |
+| Bilgisayar neden yavaş açılıyor? | **Sistem ve prosesler** → **Açılış** |
+| Bu hafta ne oldu? | Menü → **Haftalık özet** |
 | Ne kadar korunuyorum? | Menü → **Güvenlik** |
 | Bir adresi, siteyi veya programı nasıl durdururum? | Bağlantı listesinde sağ tıkla veya Menü → **Blokla** |
 | Bütün bunlar benim için ne anlama geliyor? | Robot simgesi: **Yapay zeka bağla** |
@@ -265,7 +273,7 @@ SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir prog
 - **Batarya**: şu anki kullanıma göre kalan süre, çektiği güç, döngü sayısı ve **sağlık**, yani yeniyken aldığı şarjın yüzde kaçını hâlâ alabildiği. %80 ve üstü iyi, %60 altı yıpranmıştır. Windows yalnızca yüzdeyi ve kalan süreyi verir. Pil çok döngüye rağmen yeni gibi olduğunu söylüyorsa SysNet buna inanmaz ve **Sağlık belirsiz** yazar. Pili bir kez doluyken %20'nin altına kadar kullan (SysNet açıkken, en az 50 puan): verdiği enerjiyi ölçüp gerçek sağlığı gösterir.
 - **Prosesler**: ara, sütuna tıklayıp sırala, programa göre grupla. Çift tıklama ne olduğunu gösterir, sağ tık programı internetten bloklar. **Prosesi kapat** nazikçe ister, **Zorla kapat** beklemez. Sistemin prosesleri için şifren gerekir; bilgisayarın çalışması için gerekenleri SysNet kapatmaz.
 - **Sıcaklık alarmı**: işlemci 15 saniye boyunca 90 °C veya üstünde kalırsa bildirim gelir ve en çok yoran programı söyler. Sınırı sağ tık → **Ayarlar** → **Sıcaklık alarmı**'ndan değiştir veya kapat. İşlemci hiç o sınıra çıkmasa da 10 dakika boyunca ortalama 80 °C'nin (sınırın 10 altının) üstünde kalırsa ayrıca uyarır. Windows'ta sıcaklık okunamaz.
-- **Sıcaklık raporu** sekmesi: son 24 saat, hafta, ay ve yıl için ortalama, en yüksek ve en düşük sıcaklık, 80 °C üstünde geçen süre, grafik ve bilgisayarın hangi sıcaklıkta ne kadar çalıştığı. Yalnızca SysNet açıkken ölçer, kapalı ve uykudaki süre sayılmaz. 80 °C'ye kadar laptop işlemcileri için rahattır.
+- **Sıcaklık** sekmesi: son 24 saat, hafta, ay ve yıl için ortalama, en yüksek ve en düşük sıcaklık, 80 °C üstünde geçen süre, grafik ve bilgisayarın hangi sıcaklıkta ne kadar çalıştığı. Yalnızca SysNet açıkken ölçer, kapalı ve uykudaki süre sayılmaz. 80 °C'ye kadar laptop işlemcileri için rahattır.
 
 ![Sıcaklık raporu](assets/heat.tr.png)
 
@@ -277,7 +285,7 @@ SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir prog
 
 **Ne işe yarar?** Bilgisayar ısındığında gerçekten işi var mıydı, onu görürsün. Boştayken sıcaksa toz veya kapanmış fan, doluyken sıcaksa bir program akla gelir.
 
-**Nasıl kullanılır?** **CPU kullanım raporu** sekmesini aç; 24 saat, hafta, ay veya yıl seç. Grafik ortalamayı, en düşüğü ve en yükseği, alttaki çubuklar hangi kullanımda ne kadar çalıştığını gösterir. **Raporu kopyala** metin verir, **Raporu kaydet…** CSV veya JSON dosyası; ikisinde de seçtiğin dönemin kullanımı ve sıcaklığı vardır. Yalnızca SysNet açıkken ölçer ve kayıt 3.3 sürümüyle başlar.
+**Nasıl kullanılır?** **CPU** sekmesini aç; 24 saat, hafta, ay veya yıl seç. Grafik ortalamayı, en düşüğü ve en yükseği, alttaki çubuklar hangi kullanımda ne kadar çalıştığını gösterir. **Raporu kopyala** metin verir, **Raporu kaydet…** CSV veya JSON dosyası; ikisinde de seçtiğin dönemin kullanımı ve sıcaklığı vardır. Yalnızca SysNet açıkken ölçer ve kayıt 3.3 sürümüyle başlar.
 
 ### İşlemci sınırı
 
@@ -287,13 +295,80 @@ SysNet'in penceresi root olarak **çalışmaz**, çünkü öyle büyük bir prog
 
 **Ne işe yarar?** Bilgisayar daha az ısınır, fan daha sessiz çalışır, pil daha uzun gider, çünkü en çok elektriği en yüksek hızlar harcar. İnternet, video ve yazı işlerinde farkı pek anlamazsın; oyun, video dışa aktarma ve ağır hesaplar daha uzun sürer.
 
-**Nasıl kullanılır?** **İşlemci sınırı** sekmesini aç, değeri **−**, **+**, kaydırıcı veya dört düğmeden biriyle azalt ya da artır, sonra **Uygula**'ya bas. Çok ısınan bir laptop için %70 iyi bir başlangıçtır. **Sınırı kaldır** %100'e döndürür.
+**Nasıl kullanılır?** **Güç** sekmesini aç, değeri **−**, **+**, kaydırıcı veya dört düğmeden biriyle azalt ya da artır, sonra **Uygula**'ya bas. Çok ısınan bir laptop için %70 iyi bir başlangıçtır. **Sınırı kaldır** %100'e döndürür.
 
 - **Kalıcıdır.** SysNet her açılışta yeniden ayarlar, panel kapalıyken de. Güç servisleri değiştirebildiği için dakikada bir bakar. Bu yüzden sınır açıkken terminalden elle yazdığın değer de geri döner.
 - Intel işlemcili Linux'ta `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct` ile aynı işi yapar; o komut tek başına yeniden başlatmada kaybolur. Diğer işlemciler `scaling_max_freq` ile sınırlanır. Linux şifreni sorar.
 - Windows'ta etkin güç planındaki "En yüksek işlemci durumu"nu değiştirir.
 - Sanal makineler genelde buna izin vermez; sayfa bunu söyler.
 - Linux'ta uygulamayı kaldırınca sınır da kalkar. Windows'ta önce **Sınırı kaldır**'a bas.
+
+**Otomatik.** **Otomatik** kutusunu işaretlersen pilde ve fişte ayrı sınır geçerli olur. Linux'ta işlemci 90 °C'ye ulaşınca üçüncü bir sınır başlar ve 75 °C'ye inince biter. Bunu SysNet'in küçük bir servisi 3 saniyede bir kontrol eder; servisin ağ erişimi yoktur.
+
+### Pil koruması
+
+**Nedir?** Şarj %60, 70, 80 veya 90'da durur.
+
+**Ne işe yarar?** Lityum pil, sürekli dolu ve sıcak dururken en hızlı yıpranır. Çoğunlukla fişte duran bir laptop için %80 iyi bir değerdir. Uzun yolculuktan önce **Tam doldur**'u seç.
+
+**Nasıl kullanılır?** **Güç** sekmesinde işlemci sınırının altında. Yeniden başlatınca da kalır. Laptopun bunu desteklemesi gerekir (birçok ThinkPad, ASUS ve başkaları destekler); desteklemiyorsa sayfa bunu söyler. Windows'ta bunu yalnızca üreticinin programı yapabilir.
+
+### Hangi programdı?
+
+SysNet 30 saniyede bir her programın ne kadar yorduğunu not eder. Sıcaklık, CPU, RAM veya fan grafiğinde bir noktaya tıkla: sağda o anın programlarını görürsün. Tıklamazsan bütün dönemin en çok yoranları çıkar. Kayıtlar 90 gün geriye gider ve yalnızca program adlarını içerir.
+
+### RAM ve fan
+
+![RAM](assets/memory.tr.png)
+![Fan](assets/fan.tr.png)
+
+- **RAM**, belleğin ne kadar dolduğunu ve en çok hangi programların yer tuttuğunu gösterir. Sık sık %90'ın üstündeyse bilgisayar takas kullanmak zorunda kalır ve yavaşlar.
+- **Fan**, dönüş hızını gösterir. SysNet yalnızca bakar, fanı asla ayarlamaz. İşlemci sıcakken fan duruyorsa bunu söyler. Bazı laptoplar ve Windows bu hızı bildirmez.
+
+### Diskler
+
+![Diskler](assets/disks.tr.png)
+
+**Nedir?** Disklerin kendi sağlıkları hakkında söyledikleri (SMART) ve ne kadar hızlı doldukları.
+
+**Ne işe yarar?** Disk bozulmadan önce yedek almanı sağlar. Bir disk bozulduğunu bildirince haber gelir.
+
+**Nasıl kullanılır?** **Diskler** sekmesini aç. "Tüketilen ömür", SSD üreticisinin tahminidir. 5 günlük kayıttan sonra SysNet diskin ne zaman dolacağını tahmin eder. Disk haber vermeden de bozulabilir, yani yedek her zaman gerekir.
+
+### Açılış
+
+![Açılış](assets/start.tr.png)
+
+**Nedir?** Son açılışın ne kadar sürdüğü, hangi servisin ne kadar zaman aldığı ve oturum açınca hangi programların başladığı.
+
+**Nasıl kullanılır?** **Açılış** sekmesini aç. Bir servis seç ve **Açılışta başlatma**'ya bas. SysNet bunu yalnızca çalışmak, oturum açmak ve internete girmek için gerekmeyen belirli servislerde (örneğin `NetworkManager-wait-online`) sunar ve her birinin ne olduğunu yazar. Oturum açınca başlayan programları alttaki tablodan kapatabilirsin. İkisi de aynı yerden geri açılır. Windows açılış süresini yalnızca yöneticilere gösterir.
+
+## Güvenlik izleme: otomatik başlayanlar, kamera, USB, girişler
+
+![Güvenlik izleme](assets/autostarts.tr.png)
+
+**Nedir?** Saldırganların geride bıraktıklarını not eden dört liste. İlk bakışta yalnızca öğrenir, sonra yeni bir şey çıkınca haber verir. Her türün bildirimi ayrı kapatılabilir.
+
+**Ne işe yarar?** Antivirüsün söylemediğini fark etmeni sağlar: yeni bir cron görevi, tuhaf bir klavye, mikrofonu açan bir program.
+
+**Nasıl kullanılır?** Sağ tık → **Güvenlik izleme**.
+
+- **Kendiliğinden başlayanlar** (kalıcılık): otomatik başlatma dosyaları, systemd servis ve zamanlayıcıları, cron, `.bashrc` gibi kabuk dosyaları, SSH anahtarları, `ld.so.preload`, çekirdek modülleri, udev, PAM ve günde bir kez SUID programları. Windows'ta Run anahtarları, başlangıç klasörü, servisler, zamanlanmış görevler ve Winlogon. Her satırda [MITRE ATT&CK](https://attack.mitre.org/) numarası vardır. **Sıra dışı**, `curl … | sh` gibi komutları veya `/tmp` içindeki dosyaları işaretler; bu bir ipucudur, kanıt değildir. Kurulu bir pakete ait olanlar için bildirim gelmez. Kayıt seninse **Bunları tanıyorum**'a bas.
+- **Kamera ve mikrofon**: hangi programın, ne zaman ve ne kadar kullandığı. SysNet ne kaydedildiğini asla görmez ve duymaz.
+- **USB**: hangi cihazın ne zaman takıldığı. Klavye gibi davranan yeni bir cihaz için uyarı gelir, çünkü bir bellek klavye taklidi yapıp komut yazabilir (BadUSB).
+- **Girişler**: yanlış şifreler (giriş ekranı, `sudo`, SSH) ve SSH girişleri. 10 dakikada 5 yanlış şifrede veya yeni bir adresten SSH girişinde bildirim gelir. Yalnızca Linux.
+
+![Kamera ve mikrofon](assets/camera.tr.png)
+![USB](assets/usb.tr.png)
+![Girişler](assets/logins.tr.png)
+
+USB ve kameraya 5 saniyede bir, otomatik başlayanlara ve girişlere 5 dakikada bir (Windows'ta 15) bakar. Arada gelip giden bir şey gözden kaçabilir.
+
+## Haftalık özet
+
+![Haftalık özet](assets/week.tr.png)
+
+Son 7 günün sıcaklığı, kullanımı, verisi, yeni programları, olayları ve güvenlik puanı tek sayfada; bakmaya değer olanlar en üstte. Sağ tık → **Haftalık özet**. Haftada bir hazır olduğuna dair bildirim gelir. Kopyalayabilir veya internetten hiçbir şey yüklemeyen bir web sayfası olarak kaydedebilirsin.
 
 ## Güvenlik: puan, kill switch, yeni programlar, ev ağı
 
@@ -452,7 +527,7 @@ Trafik 0,5 sn · ping 2 sn · ağ ve VPN değişimi 1,5 sn · uygulamalar ve ba�
 
 ## Gizlilik
 
-Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (90 gün, yalnızca sen okuyabilirsin), trafik raporu için gün, uygulama ve adres başına miktarlar (90 gün, yalnızca sen okuyabilirsin), son bir günde uyarılan adresler ve kullanıyorsan yapay zekâ raporları kaydedilir. Geçmiş, toplamlar ve sıcaklıklar (13 ay) bilgisayarında kalır: `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Geçmiş ve trafik pencerelerinden silebilir veya "Geçmişi kaydet"i kapatabilirsin. Blok listesi `/var/lib/sysnet` içindedir ve bilgisayarın tüm kullanıcıları okuyabilir. İnternete çıkmış programların ve ev ağındaki cihazların listesi de yalnızca sende kalır. Yapay zekâya ev ağındaki cihazlar gitmez.
+Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (90 gün, yalnızca sen okuyabilirsin), trafik raporu için gün, uygulama ve adres başına miktarlar (90 gün, yalnızca sen okuyabilirsin), son bir günde uyarılan adresler ve kullanıyorsan yapay zekâ raporları kaydedilir. Geçmiş, toplamlar ve sıcaklıklar (13 ay) bilgisayarında kalır: `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Geçmiş ve trafik pencerelerinden silebilir veya "Geçmişi kaydet"i kapatabilirsin. Blok listesi `/var/lib/sysnet` içindedir ve bilgisayarın tüm kullanıcıları okuyabilir. İnternete çıkmış programların ve ev ağındaki cihazların listesi de yalnızca sende kalır. Yapay zekâya ev ağındaki cihazlar gitmez. Kullanım ve program kayıtları, otomatik başlayanlar, USB cihazları, kamera, mikrofon ve giriş kayıtları da bu bilgisayarda kalır (olaylar en çok 400 gün). Yapay zekâya hangi USB cihazlarının, kameraların, mikrofonların veya girişlerin olduğu söylenmez.
 
 Şu servisler, her web sitesi gibi, IP'ni görür:
 
@@ -480,6 +555,7 @@ Hesap ve telemetri yok. Bağlantı geçmişi saat, program, adres ve miktarla (9
 - Windows 11, konum erişimi kapalıysa Wi-Fi adını gizleyebilir.
 - Hız testi en yakın Cloudflare sunucusuna giden yolu ölçer. Başka testler başka sunucu kullanır ve farklı sonuç verir. SysNet'in Cloudflare ile bağlantısı yoktur.
 - IPv6 yalnızca genel IPv4 yoksa gösterilir.
+- Güvenlik izleme, kamerayı kullanan başka kullanıcıların programlarını görmez; root yetkili zararlı yazılım ondan gizlenebilir.
 
 ## SysNet kendini nasıl korur
 

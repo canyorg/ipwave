@@ -37,7 +37,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import __version__, advice, ai, block, conns, cpulimit, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, programs, risk, speed, stats, store, sysinfo, traffic
+from . import (__version__, advice, ai, block, boot, conns, cpulimit, diskhealth, flowlog, forensics, geo, health, heatlog, lan, net, newip, probe, proclog, programs, risk, speed,
+               stats, store, sysinfo, traffic, watch)
 from .i18n import LANGUAGES, T
 from .qsafe import QMessageBox, plain, popup, retire
 
@@ -66,6 +67,8 @@ APP_IDLE = 10          # the same while nobody looks: for risky addresses and th
 RISK_PAUSE = 600       # seconds between two notifications about risky addresses
 SYSTEM_EVERY = 5       # temperature and battery; faster while the system window is open
 SYSTEM_FAST = 1.5
+BUSY_EVERY = 30         # which programs are at work
+WATCH_EVERY, WATCH_SLOW, WATCH_DEEP = 5, 300 if conns.LINUX else 900, 86400      # USB and camera; autostarts and logins; the whole disk
 LAN_EVERY = 900        # seconds between two looks for new devices, only where the user wants it
 AI_HOURS = 6           # automatic analysis, once it is switched on
 OWN_SETTINGS = ("vpn_alert_on", "risk_alert_on", "browser_log")     # changes that need no password
@@ -442,6 +445,7 @@ class Analyst(QObject):
 class SystemWatch(QObject):
     """Processor, battery and memory on a thread of its own"""
     look = Signal(object)
+    busy = Signal(object)                  # all processes, now and then
 
     def __init__(self):
         super().__init__()
@@ -462,7 +466,7 @@ class SystemWatch(QObject):
             self._wake.set()
 
     def _run(self):
-        reader, turn = sysinfo.Reader(), 0
+        reader, turn, watch_, due = sysinfo.Reader(), 0, sysinfo.ProcessWatch(), 0.0
         while not self._stop.is_set():
             self._wake.wait(SYSTEM_FAST if self.fast else SYSTEM_EVERY)
             self._wake.clear()
@@ -471,10 +475,54 @@ class SystemWatch(QObject):
             turn += 1
             try:
                 self.look.emit(reader.look(processes=self.fast and (turn % 2 == 0 or turn < 3)))
+                if time.monotonic() >= due:
+                    due = time.monotonic() + BUSY_EVERY
+                    self.busy.emit(watch_.look())
             except (psutil.Error, OSError, ValueError) as e:      # one odd sensor must not end it
                 print(f"SysNet system watch: {e}", file=sys.stderr)
             except RuntimeError:
                 return
+
+
+class GuardWatch(QObject):
+    """Autostarts, USB, camera, logins and disks on a thread of its own; everything found goes to the panel"""
+    found = Signal(str, object)
+
+    def __init__(self, guard: watch.Watch, disks: diskhealth.DiskLog):
+        super().__init__()
+        self.guard, self.disks, self._stop = guard, disks, threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self):
+        slow, disk, g = 0.0, 0.0, self.guard
+        while not self._stop.wait(WATCH_EVERY):
+            now = time.monotonic()
+            jobs = [("eyes", g.look_at_eyes), ("usb", g.look_at_usb)]
+            if not slow or now - slow >= WATCH_SLOW:
+                deep = time.time() - g.known.data["suid"] >= WATCH_DEEP
+                slow = now
+                jobs += [("starts", lambda deep=deep: g.look_at_starts(deep)), ("logins", g.look_at_logins), ("save", g.save)]
+            if not disk or now - disk >= WATCH_DEEP:
+                disk = now
+                jobs.append(("disk", diskhealth.drives))
+            for name, work in jobs:
+                if self._stop.is_set():
+                    return
+                try:
+                    result = work()
+                except Exception as e:                     # one odd file or device must not end it
+                    print(f"SysNet watch, {name}: {type(e).__name__}: {e}", file=sys.stderr)
+                    continue
+                try:
+                    if result:
+                        self.found.emit(name, result)
+                except RuntimeError:                       # the panel is gone
+                    return
 
 
 class Panel(QWidget):
@@ -529,11 +577,18 @@ class Panel(QWidget):
         self.cpu_name = systemwatch.name if systemwatch else ""
         self.heat = sysinfo.HeatGuard(self.cfg.value("heat_limit", sysinfo.LIMIT, int))
         self.long_heat = sysinfo.LongHeat(self.heat.limit)
-        self.heat_log, self.load_log = heatlog.HeatLog(folder), heatlog.load_log(folder)
+        self.heat_log, self.load_log, self.memory_log, self.fan_log = (make(folder) for make in (
+            heatlog.HeatLog, heatlog.load_log, heatlog.memory_log, heatlog.fan_log))
+        self.program_log = proclog.ProgramLog(folder)
+        self.records = (self.heat_log, self.load_log, self.memory_log, self.fan_log, self.program_log)
+        self.watch, self.disk_log, self.boot_log = watch.Watch(folder), diskhealth.DiskLog(folder), boot.BootLog(folder)
+        self.drives: list[diskhealth.Drive] = []
+        self._watch_window = self._week_window = None
         self.battery_test = sysinfo.BatteryTest(folder)
         self.heat_found.connect(self.tell_heat)
         if systemwatch:
             systemwatch.look.connect(self.set_system)
+            systemwatch.busy.connect(lambda found: self.program_log.add(found) if self.keep else None)
         self.after_root = None                              # what to do once the running root step ended
         self.programs, self.identifier = programs.Programs(folder), programs.Identifier()
         self.tell_new = self.cfg.value("tell_new", True, bool)
@@ -595,8 +650,7 @@ class Panel(QWidget):
 
         self._usage_saver = timer(self, SAVE_EVERY_MS)
         self._usage_saver.timeout.connect(self.usage.save)
-        self._usage_saver.timeout.connect(self.heat_log.save)
-        self._usage_saver.timeout.connect(self.load_log.save)
+        self._usage_saver.timeout.connect(self.save_records)
         self._usage_saver.timeout.connect(lambda: self.battery_test.save_if(self.keep))
         self._usage_saver.start()
 
@@ -739,11 +793,78 @@ class Panel(QWidget):
         if self.keep:
             self.heat_log.add(look.temp)
             self.load_log.add(look.cpu)
+            self.memory_log.add(look.memory.percent if look.memory else None)
+            self.fan_log.add(look.fan)
+            self.disk_log.add(look.disks)
         short, long = self.heat.update(look.temp), self.long_heat.update(look.temp)
         if short or long:
             self.find_heater(look.temp if short else self.long_heat.mean, not short)
         if self.open:
             self.update()
+
+    def save_records(self):
+        for log in self.records:
+            log.save()
+
+    # -- security watch, disks, weekly summary
+
+    def tells(self, name: str) -> bool:
+        return self.cfg.value("tell_" + name, True, bool)
+
+    def set_tell(self, name: str, on: bool):
+        self.cfg.setValue("tell_" + name, on)
+
+    def set_found(self, name: str, found):
+        """From the thread that watches"""
+        if name == "disk":
+            self.drives = found
+            bad, today = [d for d in found if d.state == diskhealth.BAD], datetime.now().strftime("%Y-%m-%d")
+            if bad and self.tells("disk") and self.cfg.value("disk_told", "", str) != today:
+                self.cfg.setValue("disk_told", today)
+                self.alert(T["k_title"].format(name=bad[0].name), T["k_alarm"], report="disks")
+        if not self.tells(name):
+            return
+        if name == "starts":
+            e, more = found[0], f"\n+{len(found) - 1}" if len(found) > 1 else ""
+            self.alert(f"{T['w_start_' + e['what']]}: {e['name']}", f"{e['does'] or e['file']}{more}\n{T['w_start_hint']}", report="starts")
+        elif name == "eyes":
+            kind, app = found[0]
+            self.alert(T["w_eyes_title"].format(app=app, what=T["w_" + kind]), T["w_eyes_text"], report="eyes")
+        elif name == "usb":
+            d = found[0]
+            self.alert(T["w_usb_title"].format(name=d["name"]), T["w_usb_keys" if "keyboard" in d["kinds"] else "w_usb_text"], report="usb")
+        elif name == "logins" and "wrong" in found:
+            x = found["wrong"][-1]
+            way = dict(y.split("=", 1) for y in T["w_ways"].split("|")).get(x.way, x.way)
+            self.alert(T["w_login_title"].format(n=len(found["wrong"])), T["w_login_text"].format(way=way, user=x.user, address=x.address), report="logins")
+        elif name == "logins":
+            x = found["entered"]
+            self.alert(T["w_entered_title"], T["w_entered_text"].format(user=x.user, address=x.address), report="logins")
+
+    def show_watch(self, tab=0):
+        from .watchwindow import WatchWindow
+        if not (self._watch_window and self._watch_window.isVisible()):
+            retire(self._watch_window)
+            self._watch_window = WatchWindow(self, tab)
+            self._watch_window.show()
+        self._watch_window.tabs.setCurrentIndex(tab)
+        self._watch_window.raise_()
+
+    def show_week(self):
+        from .weekwindow import WeekWindow
+        retire(self._week_window)
+        self._week_window = WeekWindow(self)
+        self._week_window.show()
+        self._week_window.raise_()
+
+    def week_due(self) -> bool:
+        """Once per calendar week, on Monday or the first day after it"""
+        week = "{0}-{1}".format(*datetime.now().isocalendar())
+        last = self.cfg.value("week_told", "", str)
+        if last == week:
+            return False
+        self.cfg.setValue("week_told", week)
+        return bool(last) and self.tells("week")            # not in the very first week, when there is nothing to tell
 
     def find_heater(self, temp: float, long: bool):
         def work():
@@ -785,7 +906,7 @@ class Panel(QWidget):
         if self.systemwatch:
             self.systemwatch.hurry(on)
 
-    def show_system(self, search=""):
+    def show_system(self, search="", page: int | None = None):
         from .syswindow import SystemWindow
         if not (self._system_window and self._system_window.isVisible()):
             retire(self._system_window)
@@ -793,8 +914,8 @@ class Panel(QWidget):
             self._system_window.show()
             self.watch_system(True)
         self._system_window.search.setText(search)
-        if search:
-            self._system_window.tabs.setCurrentIndex(0)
+        if search or page is not None:
+            self._system_window.tabs.setCurrentIndex(page or 0)
         self._system_window.raise_()
 
     def end_processes(self, processes: list[sysinfo.Process], force: bool, parent=None):
@@ -1200,6 +1321,11 @@ class Panel(QWidget):
             self.lists.refresh()
         self.name_traffic()
         self.programs.save_if(self.keep)
+        self.watch.keep = self.keep
+        if self.week_due():
+            from .weekwindow import collect
+            notice = collect(self)["notice"]
+            self.alert(T["y_ready"], notice[0] if notice else T["y_calm"], report="week")
         self.kill_on = bool(block.read_options()["kill"])
         if time.monotonic() - self.health_at > 6 * 3600 or not self.health_at:
             self.check_health()
@@ -1546,7 +1672,8 @@ class Panel(QWidget):
 
     def open_from_alert(self, what: str):
         {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1),
-         "lan": self.show_lan, "system": self.show_system}[what]()
+         "lan": self.show_lan, "system": self.show_system, "week": self.show_week, "disks": lambda: self.show_system(page=6),
+         "starts": self.show_watch, "eyes": lambda: self.show_watch(1), "usb": lambda: self.show_watch(2), "logins": lambda: self.show_watch(3)}[what]()
 
     def watch_flows(self):
         """Connections are only read while they can be seen."""
@@ -2153,6 +2280,8 @@ class Panel(QWidget):
         m.actions()[0].setFont(font)
         points = health.score(self.health) if self.health else None
         add(T["safety"] + ("…" if points is None else f" ({points}/100)…"), lambda: self.show_safety())
+        if watch.SUPPORTED:
+            add(T["w_menu"], lambda: self.show_watch())
         add(T["sys_menu"], lambda: self.show_system())
         add(T["lan_open"], self.show_lan)
         m.addSeparator()
@@ -2170,6 +2299,7 @@ class Panel(QWidget):
         if conns.LINUX:
             add(T["traffic"], self.show_traffic)
         add(T["history"], lambda: self.show_history(1))
+        add(T["y_menu"], self.show_week)
         add(T["flows"], self.show_flows)
         add(T["browser"], self.show_browser)
         if block.supported():
@@ -2206,6 +2336,13 @@ class Panel(QWidget):
             sub.addAction(a)
         option(T["risk_menu"], self.toggle_risk, self.risk_on)
         option(T["prog_alert"], self.toggle_new, self.tell_new)
+        sub = box.addMenu(T["n_menu"])
+        for name in ("starts", "eyes", "usb", "logins", "disk", "week"):
+            a = QAction(T["n_" + name], sub)
+            a.setCheckable(True)
+            a.setChecked(self.tells(name))
+            a.triggered.connect(lambda on, n=name: self.set_tell(n, on))
+            sub.addAction(a)
         option(T["keep"], self.toggle_keep, self.keep)
         if Autostart.supported:
             option(T["auto"], lambda on: Autostart.set(on), Autostart.enabled())
@@ -2234,7 +2371,7 @@ class Panel(QWidget):
         self.cfg.setValue("language", code)
         for window in (self._history_window, self._report_window, self._flows_window,
                        self._block_window, self._ai_window, self._traffic_window,
-                       self._browser_window, self._safety_window, self._system_window, *self._detail_windows):
+                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, *self._detail_windows):
             if window:
                 window.close()
         self._tooltip()
@@ -3376,8 +3513,12 @@ def main() -> int:
     app.aboutToQuit.connect(panel.usage.save)
     app.aboutToQuit.connect(panel.traffic_log.save)
     app.aboutToQuit.connect(lambda: panel.flow_log.save() if panel.keep else None)
-    app.aboutToQuit.connect(panel.heat_log.save)
-    app.aboutToQuit.connect(panel.load_log.save)
+    app.aboutToQuit.connect(panel.save_records)
+    guard = GuardWatch(panel.watch, panel.disk_log)
+    guard.found.connect(panel.set_found)
+    guard.start()
+    app.aboutToQuit.connect(guard.stop)
+    app.aboutToQuit.connect(panel.watch.save)
     app.aboutToQuit.connect(lambda: panel.battery_test.save_if(panel.keep))
     app.aboutToQuit.connect(lambda: panel.programs.save_if(panel.keep))
     if "--smoke-test" in sys.argv:

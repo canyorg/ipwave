@@ -25,6 +25,8 @@ Bis Version 2.3 hieß es IPWave.
   - [Ergebnisse des DNS-Tests](#ergebnisse-des-dns-tests)
   - [Tempobericht und Verlauf](#tempobericht-und-verlauf)
 - [System und Prozesse](#system-und-prozesse)
+- [Sicherheitsüberwachung: Autostarts, Kamera, USB, Anmeldungen](#sicherheitsüberwachung-autostarts-kamera-usb-anmeldungen)
+- [Wochenübersicht](#wochenübersicht)
 - [Sicherheit: Bewertung, Kill-Switch, neue Programme, Heimnetz](#sicherheit-bewertung-kill-switch-neue-programme-heimnetz)
 - [Verkehrsbericht: Wer hat wie viel bekommen](#verkehrsbericht-wer-hat-wie-viel-bekommen)
 - [Browser-Protokoll: die genaue Website hinter jeder Adresse](#browser-protokoll-die-genaue-website-hinter-jeder-adresse)
@@ -108,7 +110,13 @@ Aktualisieren: `git pull && bash install.sh`. Kommst du von IPWave, ziehen Einst
 | Was hat mein Datenvolumen verbraucht? | Menü → **Verkehrsbericht** |
 | Warum ist das Internet langsam? | Menü → **Verbindungsbericht** und **Tempobericht** |
 | Warum ist der Computer heiß oder langsam? | Menü → **System und Prozesse** |
-| Wie wird er kühler und leiser? | **System und Prozesse** → **Prozessorgrenze** |
+| Wie wird er kühler und leiser? | **System und Prozesse** → **Energie** |
+| Was hat ihn gestern um 15 Uhr erhitzt? | **System und Prozesse** → **Temperatur**, dann auf den Punkt im Diagramm klicken |
+| Hat sich etwas Neues in den Autostart gesetzt? | Menü → **Sicherheitsüberwachung** |
+| Wer hat Kamera oder Mikrofon benutzt? | **Sicherheitsüberwachung** → **Kamera und Mikrofon** |
+| Fällt mein Laufwerk aus oder wird es voll? | **System und Prozesse** → **Laufwerke** |
+| Warum startet der Computer so langsam? | **System und Prozesse** → **Start** |
+| Was war diese Woche los? | Menü → **Wochenübersicht** |
 | Wie gut bin ich geschützt? | Menü → **Sicherheit** |
 | Wie stoppe ich eine Adresse, eine Website oder ein Programm? | Rechtsklick in der Verbindungsliste oder Menü → **Blockieren** |
 | Was bedeutet das alles für mich? | Das Robotersymbol: **Mit KI verbinden** |
@@ -265,7 +273,7 @@ Das SysNet-Fenster selbst läuft **nicht** als Root, denn ein einziger Fehler in
 - **Akku**: Restzeit beim jetzigen Verbrauch, Leistung, Zyklen und **Zustand**, also wie viel Prozent der ursprünglichen Ladung er noch fasst. Ab 80 % gut, unter 60 % verschlissen. Windows liefert nur Prozent und Restzeit. Meldet ein Akku nach vielen Zyklen noch Neuzustand, glaubt SysNet das nicht und schreibt **Zustand unklar**. Nutze ihn einmal von voll bis unter 20 % (mit laufendem SysNet, mindestens 50 Punkte): Es misst die gelieferte Energie und zeigt den echten Zustand.
 - **Prozesse**: suchen, per Spaltenklick sortieren, nach Programm gruppieren. Ein Doppelklick zeigt, was es ist, per Rechtsklick lässt sich das Programm fürs Internet sperren. **Prozess beenden** fragt höflich, **Sofort beenden** wartet nicht. Für Prozesse des Systems ist dein Passwort nötig; was der Rechner zum Laufen braucht, beendet SysNet nicht.
 - **Temperaturalarm**: Bleibt der Prozessor 15 Sekunden lang bei 90 °C oder mehr, nennt eine Meldung das Programm mit der meisten Last. Grenze ändern oder ausschalten: Rechtsklick → **Einstellungen** → **Temperaturalarm**. Es warnt auch, wenn der Prozessor diese Grenze nie erreicht, aber 10 Minuten lang im Schnitt bei 80 °C (10 unter der Grenze) oder mehr bleibt. Windows verrät die Temperatur nicht.
-- Reiter **Temperaturbericht**: durchschnittliche, höchste und niedrigste Temperatur für 24 Stunden, Woche, Monat und Jahr, die Zeit bei 80 °C oder mehr, ein Diagramm und wie lange der Rechner bei welcher Temperatur lief. Gemessen wird nur, solange SysNet läuft; Standby und ausgeschaltete Zeit zählen nicht. Bis 80 °C ist für Laptop-Prozessoren unbedenklich.
+- Reiter **Temperatur**: durchschnittliche, höchste und niedrigste Temperatur für 24 Stunden, Woche, Monat und Jahr, die Zeit bei 80 °C oder mehr, ein Diagramm und wie lange der Rechner bei welcher Temperatur lief. Gemessen wird nur, solange SysNet läuft; Standby und ausgeschaltete Zeit zählen nicht. Bis 80 °C ist für Laptop-Prozessoren unbedenklich.
 
 ![Temperaturbericht](assets/heat.de.png)
 
@@ -277,7 +285,7 @@ Das SysNet-Fenster selbst läuft **nicht** als Root, denn ein einziger Fehler in
 
 **Wofür ist das gut?** Du siehst, ob der Rechner wirklich zu tun hatte, als er heiß war. Heiß im Leerlauf spricht für Staub oder einen verdeckten Lüfter, heiß unter Last für ein Programm.
 
-**So benutzt du es.** Öffne den Reiter **CPU-Auslastung** und wähle 24 Stunden, Woche, Monat oder Jahr. Das Diagramm zeigt Durchschnitt, niedrigsten und höchsten Wert, die Balken darunter, wie lange er bei welcher Auslastung lief. **Bericht kopieren** liefert einen Text, **Bericht speichern…** eine CSV- oder JSON-Datei; beide enthalten Auslastung und Temperatur der gewählten Zeit. Gemessen wird nur, solange SysNet läuft, und erst ab Version 3.3.
+**So benutzt du es.** Öffne den Reiter **CPU** und wähle 24 Stunden, Woche, Monat oder Jahr. Das Diagramm zeigt Durchschnitt, niedrigsten und höchsten Wert, die Balken darunter, wie lange er bei welcher Auslastung lief. **Bericht kopieren** liefert einen Text, **Bericht speichern…** eine CSV- oder JSON-Datei; beide enthalten Auslastung und Temperatur der gewählten Zeit. Gemessen wird nur, solange SysNet läuft, und erst ab Version 3.3.
 
 ### Prozessorgrenze
 
@@ -287,13 +295,80 @@ Das SysNet-Fenster selbst läuft **nicht** als Root, denn ein einziger Fehler in
 
 **Wofür ist das gut?** Weniger Hitze, ein leiserer Lüfter und mehr Akkulaufzeit, denn die höchsten Geschwindigkeiten kosten am meisten Strom. Surfen, Videos und Schreiben fühlen sich fast gleich an; Spiele, Videoexport und große Berechnungen dauern länger.
 
-**So benutzt du es.** Öffne den Reiter **Prozessorgrenze**, senke oder erhöhe den Wert mit **−**, **+**, dem Schieber oder einem der vier Knöpfe und klick auf **Anwenden**. Für einen zu heißen Laptop sind 70 % ein guter Anfang. **Grenze aufheben** führt zurück zu 100 %.
+**So benutzt du es.** Öffne den Reiter **Energie**, senke oder erhöhe den Wert mit **−**, **+**, dem Schieber oder einem der vier Knöpfe und klick auf **Anwenden**. Für einen zu heißen Laptop sind 70 % ein guter Anfang. **Grenze aufheben** führt zurück zu 100 %.
 
 - **Sie bleibt.** SysNet setzt sie nach jedem Start neu, auch bei geschlossenem Panel, und sieht einmal pro Minute nach, weil Energiedienste sie ändern können. Solange eine Grenze an ist, wird deshalb auch ein von Hand im Terminal gesetzter Wert zurückgestellt.
 - Unter Linux mit Intel-Prozessor tut sie dasselbe wie `echo 70 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct`; der Befehl allein ist nach einem Neustart weg. Andere Prozessoren werden über `scaling_max_freq` begrenzt. Linux fragt nach deinem Passwort.
 - Unter Windows ändert sie den „Maximalen Leistungszustand des Prozessors“ im aktiven Energiesparplan.
 - Virtuelle Maschinen lassen es meist nicht zu; die Seite sagt das dann.
 - Unter Linux verschwindet die Grenze beim Deinstallieren. Unter Windows klick vorher auf **Grenze aufheben**.
+
+**Automatisch.** Mit dem Haken bei **Automatisch** gilt im Akkubetrieb eine andere Grenze als am Netz. Unter Linux kommt eine dritte dazu, sobald der Prozessor 90 °C erreicht, und endet, wenn er auf 75 °C abgekühlt ist. Ein kleiner Dienst von SysNet sieht alle 3 Sekunden nach; er hat keinen Netzzugang.
+
+### Akkuschutz
+
+**Was ist das?** Das Laden endet bei 60, 70, 80 oder 90 %.
+
+**Wofür ist das gut?** Ein Lithiumakku altert am schnellsten, wenn er ständig voll und warm ist. Für einen Laptop, der meist am Netz hängt, sind 80 % ein guter Wert. Wähl vor einer langen Reise **Voll laden**.
+
+**So benutzt du es.** Auf dem Reiter **Energie** unter der Prozessorgrenze. Es bleibt nach einem Neustart. Der Laptop muss es unterstützen (viele ThinkPads, ASUS und andere tun das); sonst sagt es die Seite. Unter Windows kann das nur das Programm des Herstellers.
+
+### Welches Programm war es?
+
+Alle 30 Sekunden notiert SysNet, wie viel jedes Programm zu tun hat. Klick auf einen Punkt im Diagramm von Temperatur, CPU, RAM oder Lüfter: Rechts stehen die Programme dieses Moments. Ohne Klick siehst du die der ganzen Zeit. Die Aufzeichnung reicht 90 Tage zurück und enthält nur Programmnamen.
+
+### Arbeitsspeicher und Lüfter
+
+![Arbeitsspeicher](assets/memory.de.png)
+![Lüfter](assets/fan.de.png)
+
+- **RAM** zeigt, wie voll der Speicher war und welche Programme am meisten davon hielten. Oft über 90 % heißt, dass der Rechner auslagern muss und langsam wird.
+- **Lüfter** zeigt die Drehzahl. SysNet sieht nur zu und steuert den Lüfter nie. Ist der Prozessor heiß und der Lüfter steht, sagt es das. Manche Laptops und Windows verraten die Drehzahl nicht.
+
+### Laufwerke
+
+![Laufwerke](assets/disks.de.png)
+
+**Was ist das?** Was die Laufwerke über ihren eigenen Zustand sagen (SMART) und wie schnell sie voll werden.
+
+**Wofür ist das gut?** Um ein Backup zu machen, bevor ein Laufwerk ausfällt. Meldet eines seinen Ausfall, kommt eine Benachrichtigung.
+
+**So benutzt du es.** Öffne den Reiter **Laufwerke**. „Verbrauchte Lebensdauer“ ist bei SSDs die Schätzung des Herstellers. Nach 5 Tagen Aufzeichnung schätzt SysNet, wann das Laufwerk voll ist. Ein Laufwerk kann auch ohne Warnung ausfallen, ein Backup lohnt sich also immer.
+
+### Start des Computers
+
+![Start des Computers](assets/start.de.png)
+
+**Was ist das?** Wie lange der letzte Start dauerte, welcher Dienst wie lange brauchte und welche Programme mit der Anmeldung starten.
+
+**So benutzt du es.** Öffne den Reiter **Start**. Wähl einen Dienst und klick auf **Nicht mehr starten**. SysNet bietet das nur für eine feste Liste von Diensten an, die niemand zum Arbeiten, Anmelden oder Surfen braucht, etwa `NetworkManager-wait-online`, und erklärt jeden. Programme bei der Anmeldung schaltest du in der unteren Tabelle ab. Beides lässt sich dort wieder einschalten. Windows zeigt die Startdauer nur Administratoren.
+
+## Sicherheitsüberwachung: Autostarts, Kamera, USB, Anmeldungen
+
+![Sicherheitsüberwachung](assets/autostarts.de.png)
+
+**Was ist das?** Vier Listen, die festhalten, was Angreifer hinterlassen. Der erste Blick lernt nur; danach meldet SysNet Neues. Jede Art lässt sich einzeln abschalten.
+
+**Wofür ist das gut?** Um zu bemerken, was ein Virenscanner nicht sagt: ein neuer Cronjob, eine fremde Tastatur, ein Programm am Mikrofon.
+
+**So benutzt du es.** Rechtsklick → **Sicherheitsüberwachung**.
+
+- **Startet von selbst** (Persistenz): Autostart-Dateien, systemd-Dienste und -Timer, Cron, Shell-Dateien wie `.bashrc`, SSH-Schlüssel, `ld.so.preload`, Kernelmodule, udev, PAM und einmal am Tag SUID-Programme. Unter Windows: Run-Schlüssel, Autostart-Ordner, Dienste, geplante Aufgaben und Winlogon. Jede Zeile trägt ihre Nummer aus [MITRE ATT&CK](https://attack.mitre.org/). **Auffällig** markiert Befehle wie `curl … | sh` oder Dateien in `/tmp`; das ist ein Hinweis, kein Beweis. Was zu einem installierten Paket gehört, löst keine Meldung aus. Klick auf **Kenne ich**, wenn ein Eintrag von dir ist.
+- **Kamera und Mikrofon**: welches Programm sie wann und wie lange benutzt hat. SysNet sieht und hört nie, was aufgenommen wird.
+- **USB**: welches Gerät wann angesteckt wurde. Bei einem neuen Gerät, das sich wie eine Tastatur verhält, warnt es, denn ein Stick kann sich als eine ausgeben und Befehle tippen (BadUSB).
+- **Anmeldungen**: falsche Passwörter (Anmeldebildschirm, `sudo`, SSH) und Anmeldungen über SSH. Eine Meldung kommt nach 5 falschen Passwörtern in 10 Minuten oder einer SSH-Anmeldung von einer neuen Adresse. Nur unter Linux.
+
+![Kamera und Mikrofon](assets/camera.de.png)
+![USB](assets/usb.de.png)
+![Anmeldungen](assets/logins.de.png)
+
+Nach USB und Kamera sieht es alle 5 Sekunden, nach Autostarts und Anmeldungen alle 5 Minuten (Windows: 15). Was dazwischen kommt und geht, kann ihm entgehen.
+
+## Wochenübersicht
+
+![Wochenübersicht](assets/week.de.png)
+
+Temperatur, Auslastung, Daten, neue Programme, Ereignisse und Sicherheitspunkte der letzten 7 Tage auf einer Seite, oben das, was einen Blick wert ist. Rechtsklick → **Wochenübersicht**. Einmal pro Woche meldet SysNet, dass sie fertig ist. Du kannst sie kopieren oder als Webseite speichern, die nichts aus dem Internet lädt.
 
 ## Sicherheit: Bewertung, Kill-Switch, neue Programme, Heimnetz
 
@@ -452,7 +527,7 @@ Datenverkehr alle 0,5 s · Ping alle 2 s · Netz- und VPN-Wechsel alle 1,5 s · 
 
 ## Datenschutz
 
-Kein Konto, keine Telemetrie. Gespeichert werden der Verbindungsverlauf mit Zeit, Programm, Adresse und Menge (90 Tage, nur für dich lesbar), die Mengen je Tag, App und Adresse für den Verkehrsbericht (90 Tage, nur für dich lesbar), die am letzten Tag gemeldeten Adressen und die KI-Berichte, falls du sie nutzt. Verlauf, Summen und Temperaturen (13 Monate) bleiben auf deinem Rechner in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Du kannst sie im Verlaufs- und im Verkehrsfenster löschen oder „Verlauf speichern“ ausschalten. Die Liste der Sperren liegt in `/var/lib/sysnet` und ist für alle Benutzer des Rechners lesbar. Auch die Listen der Programme, die online waren, und der Geräte im Heimnetz bleiben bei dir. Die KI erfährt nichts über Geräte im Heimnetz.
+Kein Konto, keine Telemetrie. Gespeichert werden der Verbindungsverlauf mit Zeit, Programm, Adresse und Menge (90 Tage, nur für dich lesbar), die Mengen je Tag, App und Adresse für den Verkehrsbericht (90 Tage, nur für dich lesbar), die am letzten Tag gemeldeten Adressen und die KI-Berichte, falls du sie nutzt. Verlauf, Summen und Temperaturen (13 Monate) bleiben auf deinem Rechner in `~/.local/share/sysnet-data` (Windows: `%LOCALAPPDATA%\sysnet-data`). Du kannst sie im Verlaufs- und im Verkehrsfenster löschen oder „Verlauf speichern“ ausschalten. Die Liste der Sperren liegt in `/var/lib/sysnet` und ist für alle Benutzer des Rechners lesbar. Auch die Listen der Programme, die online waren, und der Geräte im Heimnetz bleiben bei dir. Die KI erfährt nichts über Geräte im Heimnetz. Auch die Aufzeichnungen über Auslastung und Programme, Autostarts, USB-Geräte, Kamera, Mikrofon und Anmeldungen bleiben auf diesem Rechner (Ereignisse bis zu 400 Tage). Welche USB-Geräte, Kameras, Mikrofone oder Anmeldungen es gab, erfährt die KI nicht.
 
 Diese Dienste sehen deine IP, wie jede Website:
 
@@ -480,6 +555,7 @@ Diese Dienste sehen deine IP, wie jede Website:
 - Windows 11 kann den WLAN-Namen verbergen, wenn der Standortzugriff aus ist.
 - Der Speedtest misst den Weg zum nächsten Cloudflare-Server. Andere Tests nutzen andere Server und liefern andere Werte. SysNet gehört nicht zu Cloudflare.
 - IPv6 wird nur angezeigt, wenn es keine öffentliche IPv4 gibt.
+- Die Sicherheitsüberwachung sieht keine Programme anderer Benutzer an der Kamera, und Schadsoftware mit Root-Rechten kann sich vor ihr verstecken.
 
 ## Wie SysNet sich selbst schützt
 

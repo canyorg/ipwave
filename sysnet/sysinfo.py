@@ -66,6 +66,15 @@ def temperatures(sensors: dict, ids: list[int]) -> tuple[float | None, list[floa
     return None, [None] * len(ids)
 
 
+def fan_speed() -> float | None:
+    """Only looked at, never changed. Many laptops and Windows do not reveal it."""
+    try:
+        found = [f.current for fans in psutil.sensors_fans().values() for f in fans if 0 <= f.current < 20000]
+    except (AttributeError, OSError, ValueError):
+        return None
+    return max(found, default=None)
+
+
 # --------------------------------------------------------------- battery
 
 @dataclass
@@ -370,6 +379,7 @@ class Look:
     disks: list[Disk] = field(default_factory=list)
     battery: Battery | None = None
     processes: list[Process] | None = None       # only while somebody looks at them
+    fan: float | None = None             # turns per minute of the fastest one
 
 
 class Reader:
@@ -392,6 +402,7 @@ class Reader:
             sensors = psutil.sensors_temperatures()
         except (AttributeError, OSError):
             sensors = {}
+        out.fan = fan_speed()
         out.temp, out.core_temps = temperatures(sensors, self._ids or list(range(len(now))))
         try:
             f = psutil.cpu_freq()

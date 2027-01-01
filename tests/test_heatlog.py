@@ -57,12 +57,13 @@ def test_use_of_the_processor_and_both_as_a_file(tmp_path):
     (total, parts), warm = load.report(1, 600), heat.report(1, 600)
     assert (total.seconds, total.mean, total.low, total.high) == (1200, 50, 0, 100) and total.spent == [600, 0, 0, 0, 0, 600]
     assert (tmp_path / "load").stat().st_mode & 0o077 == 0 or heatlog.os.name == "nt"
-    rows = list(csv.DictReader(io.StringIO(heatlog.to_csv(warm[1], parts))))
-    assert len(rows) == len(parts) and rows[0]["cpu_average_percent"] and rows[0]["temperature_highest_c"] == "70" and rows[-1]["temperature_highest_c"] == ""
-    data = json.loads(heatlog.to_json(warm, (total, parts), 1, processor="i7"))
+    rows = list(csv.DictReader(io.StringIO(heatlog.to_csv([parts, warm[1], [], []]))))
+    assert len(rows) == len(parts) and rows[0]["cpu_average_percent"] and rows[0]["fan_average_rpm"] == "" and rows[0]["temperature_highest_c"] == "70" and rows[-1]["temperature_highest_c"] == ""
+    nothing = (heatlog.Part(), [])
+    data = json.loads(heatlog.to_json([(total, parts), warm, nothing, nothing], 1, processor="i7"))
     assert data["processor"] == "i7" and data["cpu_percent"]["hours_in_range"]["90 or more"] == 0.17 and data["points"][-1]["temperature_c"] is None
-    assert json.loads(heatlog.to_json((heatlog.Part(), []), (heatlog.Part(), []), 1))["cpu_percent"] is None
-    assert heatlog.to_csv([], []).count("\n") == 1
+    assert json.loads(heatlog.to_json([nothing] * 4, 1))["cpu_percent"] is None
+    assert heatlog.to_csv([[]] * 4).count("\n") == 1
 
 
 def test_long_heat_ignores_short_dips():

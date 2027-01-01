@@ -15,6 +15,8 @@ from pathlib import Path
 SLOT = 600                              # seconds per entry
 EDGES = (50, 60, 70, 80, 90)            # °C; the time spent between them
 LOAD_EDGES = (10, 25, 50, 75, 90)       # percent of the whole processor
+MEMORY_EDGES = (25, 50, 70, 80, 90)     # percent of the whole memory
+FAN_EDGES = (1, 2000, 3000, 4000, 5000) # turns per minute
 KEEP = 13                               # months
 
 
@@ -24,7 +26,7 @@ class Part:
     start: float = 0.0
     seconds: float = 0.0
     degrees: float = 0.0                # degree seconds, or percent seconds
-    low: float = 999.0
+    low: float = float("inf")
     high: float = 0.0
     spent: list = field(default_factory=lambda: [0.0] * (len(EDGES) + 1))
 
@@ -141,31 +143,42 @@ def load_log(folder: Path, clock=time.time) -> HeatLog:
     return HeatLog(folder, clock, "load", LOAD_EDGES)
 
 
+def memory_log(folder: Path, clock=time.time) -> HeatLog:
+    return HeatLog(folder, clock, "memory", MEMORY_EDGES)
+
+
+def fan_log(folder: Path, clock=time.time) -> HeatLog:
+    return HeatLog(folder, clock, "fan", FAN_EDGES)
+
+
 # ------------------------------------------------------------- the report as a file
 
 def _stamp(moment: float) -> str:
     return datetime.fromtimestamp(moment).strftime("%Y-%m-%d %H:%M")
 
 
-def joined(heat: list[Part], load: list[Part]) -> list[tuple[float, Part | None, Part | None]]:
-    """(start, temperature, use), oldest first; one of them may be missing"""
-    a, b = {p.start: p for p in heat}, {p.start: p for p in load}
-    return [(start, a.get(start), b.get(start)) for start in sorted(a | b)]
+FIELDS = (("cpu", "percent", LOAD_EDGES), ("temperature", "c", EDGES), ("memory", "percent", MEMORY_EDGES), ("fan", "rpm", FAN_EDGES))
 
 
-def to_csv(heat: list[Part], load: list[Part]) -> str:
+def joined(records: list[list[Part]]) -> list[tuple[float, list[Part | None]]]:
+    """(start, one part per record or None), oldest first"""
+    by_start = [{p.start: p for p in parts} for parts in records]
+    return [(start, [d.get(start) for d in by_start]) for start in sorted(set().union(*by_start))]
+
+
+def to_csv(records: list[list[Part]]) -> str:
+    """records in the order of FIELDS"""
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
-    w.writerow(["time", "minutes_measured", "cpu_average_percent", "cpu_highest_percent", "cpu_lowest_percent",
-                "temperature_average_c", "temperature_highest_c", "temperature_lowest_c"])
-    for start, h, c in joined(heat, load):
-        cells = [x for p in (c, h) for x in ((round(p.mean, 1), round(p.high, 1), round(p.low, 1)) if p else ("", "", ""))]
-        w.writerow([_stamp(start), round(max(p.seconds for p in (h, c) if p) / 60, 1), *cells])
+    w.writerow(["time", "minutes_measured"] + [f"{name}_{what}_{unit}" for name, unit, _ in FIELDS for what in ("average", "highest", "lowest")])
+    for start, row in joined(records):
+        cells = [x for p in row for x in ((round(p.mean, 1), round(p.high, 1), round(p.low, 1)) if p else ("", "", ""))]
+        w.writerow([_stamp(start), round(max(p.seconds for p in row if p) / 60, 1), *cells])
     return out.getvalue()
 
 
-def to_json(heat: tuple[Part, list[Part]], load: tuple[Part, list[Part]], days: int, **facts) -> str:
-    """facts: what else belongs into the report, like the name of the processor"""
+def to_json(reports: list[tuple[Part, list[Part]]], days: int, **facts) -> str:
+    """reports in the order of FIELDS; facts: what else belongs into the file, like the name of the processor"""
     def card(p: Part | None, edges=()) -> dict | None:
         if not p or not p.seconds:
             return None
@@ -174,7 +187,8 @@ def to_json(heat: tuple[Part, list[Part]], load: tuple[Part, list[Part]], days: 
             names = [f"below {edges[0]}", *(f"{a} to {b}" for a, b in zip(edges, edges[1:])), f"{edges[-1]} or more"]
             out |= {"hours_measured": round(p.seconds / 3600, 2), "hours_in_range": {n: round(s / 3600, 2) for n, s in zip(names, p.spent)}}
         return out
+    names = [f"{name}_{unit}" for name, unit, _ in FIELDS]
     return json.dumps({"made_by": "SysNet Monitoring", **facts, "days": days,
-                       "cpu_percent": card(load[0], LOAD_EDGES), "temperature_c": card(heat[0], EDGES),
-                       "points": [{"time": _stamp(start), "cpu_percent": card(c), "temperature_c": card(h)}
-                                  for start, h, c in joined(heat[1], load[1])]}, indent=2, ensure_ascii=False)
+                       **{n: card(total, f[2]) for n, f, (total, _) in zip(names, FIELDS, reports)},
+                       "points": [{"time": _stamp(start), **{n: card(p) for n, p in zip(names, row)}}
+                                  for start, row in joined([parts for _, parts in reports])]}, indent=2, ensure_ascii=False)

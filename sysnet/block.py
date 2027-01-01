@@ -99,6 +99,37 @@ RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 [Install]
 WantedBy=multi-user.target
 """
+POWER_SERVICE = """[Unit]
+Description=SysNet: processor limit on battery, when plugged in and when hot
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block power
+Restart=on-failure
+RestartSec=10
+LogLevelMax=notice
+UMask=0022
+# Root only to write one file in /sys; it needs no network and no other right.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=none
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+"""
 SOCKET = Path("/run/sysnet/view.sock")
 GROUP = "sysnet-blocked"                    # control group of blocked programs
 FREE = "sysnet-free"                        # for programs whose own group is gone when the block ends
@@ -106,7 +137,13 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
-NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None}
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": []}
+LEAST_CHARGE = 50                           # percent; the battery stops charging at 50 to 95
+HOT, COOL = 90, 75                          # °C: from here the lower limit counts, and up to there it stays
+# What may be switched off at the start. None of it is needed to work, to log in or to go online.
+OPTIONAL = ("NetworkManager-wait-online.service", "ModemManager.service", "cups.service", "avahi-daemon.service", "bluetooth.service",
+            "abrtd.service", "abrt-journal-core.service", "docker.service", "libvirtd.service", "switcheroo-control.service",
+            "plocate-updatedb.timer", "dnf-makecache.timer", "fwupd-refresh.timer")
 SLOWEST = 20                                # percent; below that a computer can hardly be used
 
 
@@ -121,9 +158,14 @@ def parse_program(path: str) -> str:
     return path
 
 
+def is_auto(x) -> bool:
+    return isinstance(x, dict) and all(type(x.get(k)) is int and SLOWEST <= x[k] <= 100 for k in ("battery", "plugged", "hot"))
+
+
 def read_options(file: Path | None = None) -> dict:
     """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}],
-    "cpu": highest speed of the processor in percent or None}, each part checked again"""
+    "cpu": highest speed of the processor in percent or None, "auto": {"battery", "plugged", "hot"} in its place or None,
+    "charge": where the battery stops charging or None, "off": services not started}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
@@ -131,7 +173,10 @@ def read_options(file: Path | None = None) -> dict:
                 "kill": [a for a in raw.get("kill", []) if ADAPTER.fullmatch(str(a))],
                 "apps": [{"path": parse_program(a["path"]), "until": None if a["until"] is None else float(a["until"])}
                          for a in raw.get("apps", [])],
-                "cpu": cpu if type(cpu := raw.get("cpu")) is int and SLOWEST <= cpu < 100 else None}
+                "cpu": cpu if type(cpu := raw.get("cpu")) is int and SLOWEST <= cpu < 100 else None,
+                "auto": {k: auto[k] for k in ("battery", "plugged", "hot")} if is_auto(auto := raw.get("auto")) else None,
+                "charge": stop if type(stop := raw.get("charge")) is int and LEAST_CHARGE <= stop <= 95 else None,
+                "off": [n for n in raw.get("off") or [] if n in OPTIONAL]}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return dict(NOTHING)
 
@@ -365,7 +410,7 @@ def set_hosts(blocks: list[dict]):
 def set_timer(on: bool):
     units = ROOT / "etc/systemd/system"
     options = read_options()
-    if on or options["kill"] or options["apps"] or options["cpu"]:
+    if on or options["kill"] or options["apps"] or options["cpu"] or options["charge"]:
         put(helper_file(), Path(__file__).read_bytes(), 0o755)
         put(units / "sysnet-block.service", SERVICE.encode(), 0o644)
         put(units / "sysnet-block.timer", TIMER.encode(), 0o644)
@@ -468,29 +513,42 @@ def set_apps(new: list[dict], replace: set[str]):
 
 
 def set_options(old: dict, new: dict):
-    """Kill switch, blocked programs, full view and processor limit; all of it or back to how it was."""
+    """Everything besides the blocked addresses; all of it or back to how it was."""
     units = ROOT / "etc/systemd/system"
-    only_cpu = {**old, "cpu": 0} == {**new, "cpu": 0} and old["cpu"] != new["cpu"]
+    other = old != new and all(old[k] == new[k] for k in ("view", "apps", "kill"))      # no matter of the view service
 
     def carry_out(o: dict):
         serve = o["view"] is not None or bool(o["apps"])
+        try:
+            same = helper_file().read_bytes() == Path(__file__).read_bytes()
+        except OSError:
+            same = False
         if o["apps"]:
             check_apps()
         if o["kill"] or shutil.which("nft"):
             tool("nft", "-f", "-", text=kill_rules(o["kill"]))
-        if old["cpu"] or new["cpu"]:
-            set_cpu(o["cpu"] or 100)
-        if o["kill"] or o["apps"] or o["cpu"] or o["view"] is not None:
+        if (old["cpu"], old["auto"]) != (new["cpu"], new["auto"]):
+            able = any(cpu_files())
+            if not able and (o["cpu"] or o["auto"]):
+                raise Failed(NO_LIMIT)
+            if o["auto"] is None:
+                set_power(False)
+                if able:                              # not in another computer with the same disk
+                    set_cpu(o["cpu"] or 100)
+        if old["charge"] != new["charge"] and (o["charge"] or charge_files()):
+            set_charge(o["charge"] or 100)
+        for name in sorted({*old["off"], *new["off"]} if old["off"] != new["off"] else ()):
+            tool("systemctl", "disable" if name in o["off"] else "enable", name, check=name in o["off"])      # it may be uninstalled by now
+        if any(o[k] for k in o if k != "view") or o["view"] is not None:
+            put(helper_file(), Path(__file__).read_bytes(), 0o755)
             put(options_file(), json.dumps(o).encode(), 0o644)
         else:
             options_file().unlink(missing_ok=True)
         blocks = active(read_blocks())
-        try:
-            same = helper_file().read_bytes() == Path(__file__).read_bytes() and (units / "sysnet-view.service").exists()
-        except OSError:
-            same = False
         set_timer(bool(blocks))
-        if serve and only_cpu and same:
+        if o["auto"] and not (same and old["auto"] == new["auto"]):
+            set_power(True)
+        if serve and other and same and (units / "sysnet-view.service").exists():
             pass                                  # the service has nothing to do with it and keeps running
         elif serve:
             put(helper_file(), Path(__file__).read_bytes(), 0o755)
@@ -513,6 +571,9 @@ def set_options(old: dict, new: dict):
         except (Failed, OSError):
             pass
         raise Failed(str(e)) from None
+
+
+NO_LIMIT = "the speed of this processor cannot be limited here"
 
 
 def cpu_files() -> tuple[Path | None, list[Path]]:
@@ -551,7 +612,116 @@ def set_cpu(percent: int):
                 least = 0
             (p / "scaling_max_freq").write_text(str(max(least, top * percent // 100)))
     else:
-        raise Failed("the speed of this processor cannot be limited here")
+        raise Failed(NO_LIMIT)
+
+
+def charge_files() -> list[Path]:
+    """The batteries of the laptop that can stop earlier"""
+    return sorted(p for p in (ROOT / "sys/class/power_supply").glob("BAT*") if (p / "charge_control_end_threshold").exists())
+
+
+def charge_now() -> int | None:
+    """Where charging stops right now; None: cannot be set here"""
+    try:
+        return max((int((p / "charge_control_end_threshold").read_text()) for p in charge_files()), default=None)
+    except (OSError, ValueError):
+        return None
+
+
+def set_charge(stop: int):
+    batteries = charge_files()
+    if not batteries:
+        raise Failed("this laptop cannot stop charging earlier")
+    for p in batteries:
+        start = p / "charge_control_start_threshold"
+        if start.exists():                        # it must never be above the end, so it goes down first
+            try:
+                start.write_text("0")
+            except OSError:
+                pass
+        (p / "charge_control_end_threshold").write_text(str(stop))
+        if start.exists():
+            try:
+                start.write_text(str(stop - 5 if stop < 100 else 0))      # charging begins again a little lower
+            except OSError:
+                pass
+
+
+def plugged_in() -> bool:
+    found, draining = [], False
+    for p in (ROOT / "sys/class/power_supply").glob("*"):
+        try:
+            kind = (p / "type").read_text().strip()
+            if (p / "scope").exists() and (p / "scope").read_text().strip() == "Device":
+                continue                          # a mouse or a headset
+            if kind == "Battery":
+                draining |= (p / "status").read_text().strip() == "Discharging"
+            else:
+                found.append((p / "online").read_text().strip() == "1")
+        except OSError:
+            continue
+    return any(found) if found else not draining
+
+
+def cpu_heat() -> float | None:
+    for p in sorted((ROOT / "sys/class/hwmon").glob("hwmon*")):
+        try:
+            if (p / "name").read_text().strip() in ("coretemp", "k10temp", "zenpower"):
+                return int((p / "temp1_input").read_text()) / 1000
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+class Profile:
+    """Which limit counts now? Heat wins; it must have lasted a moment, and the computer must really cool down again."""
+    LASTED, AT_LEAST = 2, 60                      # looks, seconds
+
+    def __init__(self, auto: dict):
+        self.auto, self.looks, self.since = auto, 0, None
+
+    def target(self, plugged: bool, heat: float | None, now: float) -> int:
+        self.looks = self.looks + 1 if heat is not None and heat >= HOT else 0
+        if self.looks >= self.LASTED:
+            self.since = now if self.since is None else self.since
+        elif self.since is not None and now - self.since >= self.AT_LEAST and (heat is None or heat <= COOL):
+            self.since = None
+        usual = self.auto["plugged" if plugged else "battery"]
+        return min(usual, self.auto["hot"]) if self.since is not None else usual
+
+
+def set_power(on: bool):
+    unit = ROOT / "etc/systemd/system/sysnet-power.service"
+    if on:
+        put(helper_file(), Path(__file__).read_bytes(), 0o755)
+        put(unit, POWER_SERVICE.encode(), 0o644)
+        tool("systemctl", "daemon-reload")
+        tool("systemctl", "enable", "sysnet-power.service")
+        tool("systemctl", "restart", "sysnet-power.service")
+    elif unit.exists():
+        tool("systemctl", "disable", "--now", "sysnet-power.service", check=False)
+        unit.unlink(missing_ok=True)
+        tool("systemctl", "daemon-reload", check=False)
+
+
+def power() -> int:
+    """Runs as a service while the automatic limit is on."""
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    auto = read_options()["auto"]
+    if not auto:
+        return 0
+    profile, last = Profile(auto), None
+    while True:
+        want, now = profile.target(plugged_in(), cpu_heat(), time.monotonic()), cpu_now()
+        if want != last or (now is not None and abs(now - want) > 2):       # other programs may change it too
+            try:
+                set_cpu(want)
+                last = want
+            except (Failed, OSError) as e:
+                print(e, file=sys.stderr)
+                return 1
+        time.sleep(3)
 
 
 def firewall_on():
@@ -661,7 +831,7 @@ def command(args: list[str]):
     if args == ["apply"]:
         ips = any(b["kind"] == "ip" for b in blocks)
         options = read_options()
-        if blocks != old or not (blocks or options["kill"] or options["cpu"]):
+        if blocks != old or not (blocks or options["kill"] or options["cpu"] or options["charge"]):
             change(old, blocks)
         else:                     # after a restart, or when another program removed them
             if ips and not tool("nft", "list", "table", "inet", "sysnet", check=False):
@@ -676,6 +846,11 @@ def command(args: list[str]):
             try:
                 set_cpu(options["cpu"])
             except (Failed, OSError) as e:        # the addresses above matter more
+                print(e, file=sys.stderr)
+        if options["charge"] and charge_now() != options["charge"]:
+            try:
+                set_charge(options["charge"])
+            except (Failed, OSError) as e:
                 print(e, file=sys.stderr)
     elif args == ["migrate"]:
         migrate()
@@ -712,10 +887,35 @@ def command(args: list[str]):
             raise Failed(f"only {SLOWEST} to 100 percent")
         options = read_options()
         limit = percent if percent < 100 else None
-        if limit is None and options["cpu"] is None:
+        if limit is None and options["cpu"] is None and options["auto"] is None:
             set_cpu(100)                          # lowered by something else
         else:
-            set_options(options, {**options, "cpu": limit})
+            set_options(options, {**options, "cpu": limit, "auto": None})
+    elif args == ["auto", "off"]:
+        options = read_options()
+        set_options(options, {**options, "auto": None})
+    elif len(args) == 4 and args[0] == "auto" and all(re.fullmatch(r"[1-9][0-9]{1,2}", a) for a in args[1:]):
+        auto = dict(zip(("battery", "plugged", "hot"), map(int, args[1:])))
+        if not is_auto(auto):
+            raise Failed(f"only {SLOWEST} to 100 percent")
+        options = read_options()
+        set_options(options, {**options, "auto": auto, "cpu": None})
+    elif len(args) == 2 and args[0] == "charge" and re.fullmatch(r"off|[1-9][0-9]", args[1]):
+        stop = None if args[1] == "off" else int(args[1])
+        if stop and not LEAST_CHARGE <= stop <= 95:
+            raise Failed(f"only {LEAST_CHARGE} to 95 percent")
+        options = read_options()
+        if stop is None and options["charge"] is None:
+            set_charge(100)
+        else:
+            set_options(options, {**options, "charge": stop})
+    elif len(args) == 3 and args[0] == "boot" and args[1] in ("on", "off") and args[2] in OPTIONAL:
+        options = read_options()
+        off = [n for n in options["off"] if n != args[2]] + ([args[2]] if args[1] == "off" else [])
+        if off == options["off"]:                 # switched off by somebody else
+            tool("systemctl", "disable" if args[1] == "off" else "enable", args[2])
+        else:
+            set_options(options, {**options, "off": off})
     elif len(args) >= 3 and args[0] == "add" and args[-1].isdigit() and int(args[-1]) <= LONGEST:
         until = time.time() + int(args[-1]) if int(args[-1]) else None
         apps, args = [parse_program(a) for a in args[1:-1] if is_program(a)], [a for a in args if not is_program(a)]
@@ -735,7 +935,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | reset")
 
 
 # --------------------------------------------------- the service behind the full view
@@ -1111,6 +1311,8 @@ def main() -> int:
         return 1
     if sys.argv[1:] == ["serve"]:
         return serve()
+    if sys.argv[1:] == ["power"]:
+        return power()
     with open("/run/sysnet-block.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)        # the timer may run at the same moment
         try:
