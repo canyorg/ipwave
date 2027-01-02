@@ -389,9 +389,9 @@ class Work:
         extra = []
         if self.p["place"] == SSH:
             w = self.p["where"]                                    # restic's own way to call ssh, with our careful options
-            extra = ["-o", "sftp.command=" + " ".join([quoted(find("ssh")), *self.ssh_options(), "-p", str(w["port"]), "-l", w["user"], w["host"], "-s", "sftp"])]
+            extra = ["-o", option("sftp.command=" + " ".join([quoted(find("ssh")), *self.ssh_options(), "-p", str(w["port"]), "-l", w["user"], w["host"], "-s", "sftp"]))]
         if self.p["place"] == DRIVE:
-            extra = ["-o", "rclone.program=" + quoted(find("rclone"))]
+            extra = ["-o", option("rclone.program=" + quoted(find("rclone")))]
         return call([find("restic"), *extra, *args], {"RESTIC_REPOSITORY": self.repository(), "RESTIC_PASSWORD": self.password, "RESTIC_CACHE_DIR": str(cache), "RCLONE_CONFIG": str(rclone_file(self.folder)), "RESTIC_PROGRESS_FPS": "1"},
                     timeout=timeout, cancel=self.cancel, each=each)
 
@@ -792,6 +792,11 @@ class Work:
 def quoted(program: str) -> str:
     """For an option of restic that holds a command line; a backslash has a meaning of its own there"""
     return '"' + program.replace("\\", "/") + '"' if WIN else program
+
+
+def option(text: str) -> str:
+    """restic splits its options like a line of a table, so one with quotes needs quotes of its own"""
+    return '"' + text.replace('"', '""') + '"' if '"' in text or "," in text else text
 
 
 def last(text: str) -> str:

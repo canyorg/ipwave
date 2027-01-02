@@ -71,7 +71,7 @@ class Machine:
         self.s.sendall(text.encode() + b"\n")
 
     def tail(self, n=1800) -> str:
-        return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|[^\x20-\x7e\n]", "", self.log.decode("utf-8", "replace"))[-n:]
+        return re.sub(r" {5,}", "\n", re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|[^\x20-\x7e\n]", "", self.log.decode("utf-8", "replace")))[-n:]
 
     def ssh(self, command: str, user="anna", timeout=120, check=True) -> str:
         r = subprocess.run(["ssh", "-i", KEY, "-p", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", f"{user}@127.0.0.1", command], capture_output=True, text=True, timeout=timeout)
@@ -141,6 +141,10 @@ def main():
     new, fresh = HERE / "new.qcow2", variables("second.fd")               # another computer: an empty disk and an empty firmware
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", new, "14G"], check=True)
     m = Machine(new, "-drive", f"if=none,id=stick,format=raw,readonly=on,file={iso}", "-device", "qemu-xhci", "-device", "usb-storage,drive=stick,bootindex=0", variables=fresh)      # as a USB stick, the way people do it
+    if not m.until("executed automatically", 120):
+        raise RuntimeError("no start menu\n" + m.tail())
+    say("the start menu:", m.tail(2500))
+    m.s.sendall(b"\r")                            # the entry that is highlighted, like a user who presses Enter
     if not m.until(r"login: ", 300):
         raise RuntimeError("the ISO does not start\n" + m.tail())
     say("the ISO starts from a USB stick")
