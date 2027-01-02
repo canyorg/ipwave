@@ -141,7 +141,7 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
-NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}, "hard": {}, "image": None}
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}, "hard": {}, "image": None, "snap": False}
 # Settings for a faster internet. "net" holds each one that is on, together with what was there before.
 TUNING = ("wifi", "buffers", "bbr", "mtu")
 # Settings of the kernel that make an attack harder: {group: {file below /proc/sys: (value to set, values that are good as they are)}}
@@ -199,7 +199,8 @@ def read_options(file: Path | None = None) -> dict:
     "cpu": highest speed of the processor in percent or None, "auto": {"battery", "plugged", "hot"} in its place or None,
     "charge": where the battery stops charging or None, "off": services not started,
     "net": {setting for the internet: what was there before}, "hard": {group: {file: value before}},
-    "image": {"every": how often an image of the system is made, "home": with the users' files?, "user": who gets it} or None}, each part checked again"""
+    "image": {"every": how often an image of the system is made, "home": with the users' files?, "user": who gets it} or None,
+    "snap": is the system remembered every day?}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
@@ -213,7 +214,8 @@ def read_options(file: Path | None = None) -> dict:
                 "off": [n for n in raw.get("off") or [] if n in OPTIONAL],
                 "net": {n: raw["net"][n] for n in TUNING if n in (raw.get("net") or {}) and is_before(n, raw["net"][n])},
                 "hard": {g: raw["hard"][g] for g in HARD if g in (raw.get("hard") or {}) and is_hard(g, raw["hard"][g])},
-                "image": {k: image[k] for k in ("every", "home", "user")} if is_image(image := raw.get("image")) else None}
+                "image": {k: image[k] for k in ("every", "home", "user")} if is_image(image := raw.get("image")) else None,
+                "snap": raw.get("snap") is True}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return dict(NOTHING)
 
@@ -590,6 +592,8 @@ def set_options(old: dict, new: dict):
                 hard_off(group, {**new["hard"], **old["hard"]}[group])
         if old["image"] != new["image"]:
             set_image(o["image"])
+        if old["snap"] != new["snap"]:
+            set_snap(o["snap"])
         for name in sorted({*old["off"], *new["off"]} if old["off"] != new["off"] else ()):
             tool("systemctl", "disable" if name in o["off"] else "enable", name, check=name in o["off"])      # it may be uninstalled by now
         if any(o[k] for k in o if k != "view") or o["view"] is not None:
@@ -860,7 +864,7 @@ def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, s
     def listed(paths):
         return " ".join("'" + p.rstrip("/") + "/*'" for p in paths)
     lines = ["OUTPUT=ISO", "OUTPUT_URL=null", "BACKUP=NETFS", "BACKUP_URL=iso:///backup", f"ISO_DIR='{work}/iso'", f"ISO_PREFIX='system-{host}'", "ISO_FILE_SIZE_LIMIT=0",
-             f"BACKUP_PROG_EXCLUDE+=( {listed(leave)} '/swapfile' '/swap.img' )", f"BACKUP_PROG_INCLUDE+=( {listed(w for w in inside if o['home'] or w != '/home')} )", "USER_INPUT_TIMEOUT=30"]
+             f"BACKUP_PROG_EXCLUDE+=( {listed(leave)} '/swapfile' '/swap.img' '/boot/loader/entries/*-0-sysnet-*.conf' )", f"BACKUP_PROG_INCLUDE+=( {listed(w for w in inside if o['home'] or w != '/home')} )", "USER_INPUT_TIMEOUT=30"]
     if shim:
         lines.append(f"SECURE_BOOT_BOOTLOADER='{shim}'")
     return "\n".join(lines) + "\n"
@@ -887,7 +891,7 @@ def image_run() -> int:
         return 0
     base = image_folder()
     work, out = base / "work", base / "out"
-    base.mkdir(mode=0o755, exist_ok=True)
+    own_volume(base)
     try:
         if not shutil.which("rear"):
             raise Failed("rear is missing")
@@ -934,6 +938,415 @@ def image_run() -> int:
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ------------------------------------------- back to the system of an earlier day
+#
+# With btrfs the whole system lies in one "volume", and a snapshot of a volume takes a second and no space at first.
+# Every day one is made and put aside, where only root can reach it. Going back: the volume of today is put aside as
+# well, and a copy of the old one takes its place at the next start. /home is a volume of its own and stays as it is.
+
+SNAPS = "sysnet-snapshots"
+SNAP_ID = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d")
+SNAP_KEEP = {"daily": 7, "weekly": 4, "monthly": 3}
+SNAP_MARGIN = 20 * 10**9                          # bytes that have to stay free; on small disks a tenth
+SNAP_SERVICE = """[Unit]
+Description=SysNet Monitoring: remember the system of today
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block snap run
+Nice=10
+"""
+SNAP_TIMER = """[Unit]
+Description=SysNet Monitoring: remember the system once a day
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def snap_file() -> Path:
+    return ROOT / "var/lib/sysnet/snapshots.json"
+
+
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def root_volume(mountinfo: str | None = None, fstab: str | None = None) -> tuple[str, str, str]:
+    """(device, volume that the system starts from, volume that it runs from). Failed when this system cannot go back."""
+    device = runs = starts = ""
+    for line in (mountinfo if mountinfo is not None else Path("/proc/self/mountinfo").read_text(errors="replace")).splitlines():
+        f = line.split(" ")
+        if len(f) > 9 and f[4] == "/" and "-" in f and f[f.index("-") + 1] == "btrfs":
+            device, runs = f[f.index("-") + 2], f[3].strip("/")
+    if not device:
+        raise Failed("this needs a system on btrfs, as Fedora sets it up")
+    for line in (fstab if fstab is not None else Path("/etc/fstab").read_text(errors="replace")).splitlines():
+        f = line.split()
+        if len(f) > 3 and not f[0].startswith("#") and f[1] == "/" and (m := re.search(r"(?:^|,)subvol=/?([^,]+)", f[3])):
+            starts = m[1].strip("/")
+    starts = starts or runs
+    if ".snapshots" in runs or not re.fullmatch(r"[\w@.-]+", starts) or starts in (".", "..", SNAPS):
+        raise Failed("the volumes of this system are set up differently (" + (runs or "none")[:80] + ")")
+    return device, starts, runs
+
+
+def boot_apart() -> bool:
+    """Is /boot somewhere else than the system? Then the kernels do not go back by themselves."""
+    return any(w == "/boot" for w, _, _ in mounts())
+
+
+def snap_able() -> str:
+    """"" when this system can go back, otherwise why not"""
+    try:
+        root_volume()
+    except (Failed, OSError) as e:
+        return str(e)
+    if not shutil.which("btrfs", path="/usr/sbin:/usr/bin:/sbin"):
+        return "btrfs-progs is missing"
+    if boot_apart() and not shutil.which("grubby", path="/usr/sbin:/usr/bin:/sbin"):
+        return "/boot is on a partition of its own, and grubby is missing"
+    return ""
+
+
+class Top:
+    """The top of the disk, where all volumes lie side by side; mounted only while it is needed, and only for root"""
+
+    def __init__(self):
+        self.device, self.starts, self.runs = root_volume()
+        self.at = Path("/run/sysnet-top")
+
+    def __enter__(self):
+        self.at.mkdir(mode=0o700, exist_ok=True)
+        tool("mount", "-t", "btrfs", "-o", "subvolid=5", self.device, str(self.at))
+        self.base = self.at / SNAPS
+        try:
+            self.base.mkdir(mode=0o700, exist_ok=True)
+            os.chmod(self.base, 0o700)
+        except OSError:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        tool("umount", str(self.at), check=False) or tool("umount", "-l", str(self.at), check=False)
+
+    def rows(self) -> list[dict]:
+        try:
+            raw = json.loads((self.base / "list.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = []
+        known = {r["id"]: r for r in raw if isinstance(r, dict) and SNAP_ID.fullmatch(str(r.get("id")))} if isinstance(raw, list) else {}
+        out = []
+        for p in self.base.iterdir():             # what is really there counts
+            if SNAP_ID.fullmatch(p.name) and is_volume(p):
+                r = known.get(p.name, {})
+                out.append({"id": p.name, "at": int(time.mktime(time.strptime(p.name, "%Y-%m-%d_%H-%M-%S"))), "why": r.get("why") if r.get("why") in ("auto", "hand", "update", "back") else "hand",
+                            "kernel": r["kernel"] if re.fullmatch(r"[\w.+~-]{1,100}", str(r.get("kernel") or "")) else ""})
+        return sorted(out, key=lambda r: r["id"], reverse=True)
+
+    def write(self, rows: list[dict], state="", pending=""):
+        put(self.base / "list.json", json.dumps(rows).encode(), 0o600)
+        put(snap_file(), json.dumps({"at": round(time.time()), "rows": rows, "state": state, "pending": pending, "boot": boot_id() if pending else "", "runs": self.runs, "starts": self.starts}).encode(), 0o644)
+
+    def free(self) -> tuple[int, int]:
+        """(free bytes, bytes that have to stay free)"""
+        s = os.statvfs(self.at)
+        return s.f_bavail * s.f_frsize, min(SNAP_MARGIN, s.f_blocks * s.f_frsize // 10)
+
+
+def is_volume(p: Path) -> bool:
+    try:
+        return not p.is_symlink() and p.is_dir() and p.stat().st_ino == 256
+    except OSError:
+        return False
+
+
+def volumes_in(top: Path, volume: Path) -> list[str]:
+    """Paths of the volumes inside this one"""
+    out = subprocess.run(["btrfs", "subvolume", "list", "-o", str(volume)], capture_output=True, text=True, errors="replace").stdout
+    here = str(volume.relative_to(top)) + "/"
+    return sorted(p.removeprefix(here) for line in out.splitlines() if (p := line.partition(" path ")[2]).startswith(here))
+
+
+def drop_volume(top: Path, volume: Path):
+    for inner in volumes_in(top, volume):
+        drop_volume(top, volume / inner)
+    tool("btrfs", "subvolume", "delete", str(volume))
+
+
+def snap_stay(rows: list[dict]) -> set[str]:
+    """Which ones stay: of the daily ones the newest of 7 days, 4 weeks and 3 months, and the last 3 from before an update and from before going back; those made by hand until they are deleted"""
+    stay, auto = {r["id"] for r in rows if r["why"] == "hand"}, sorted((r for r in rows if r["why"] == "auto"), key=lambda r: r["at"], reverse=True)
+    for name, shape in (("daily", "%Y-%m-%d"), ("weekly", "%G-%V"), ("monthly", "%Y-%m")):
+        seen: dict[str, str] = {}
+        for r in auto:
+            seen.setdefault(time.strftime(shape, time.localtime(r["at"])), r["id"])
+        stay |= set(list(seen.values())[:SNAP_KEEP[name]])
+    for why in ("update", "back"):
+        stay |= {r["id"] for r in sorted((r for r in rows if r["why"] == why), key=lambda r: r["at"], reverse=True)[:3]}
+    return stay
+
+
+def boot_files(kernel: str, folder: Path) -> list[Path]:
+    return [p for p in folder.iterdir() if p.is_file() and kernel in p.name] if kernel and folder.is_dir() else []
+
+
+def boot_entry(kernel: str) -> Path | None:
+    """What the start menu knows about this kernel"""
+    for p in sorted((ROOT / "boot/loader/entries").glob("*.conf")):
+        if re.search(rf"^linux\s+\S*vmlinuz-{re.escape(kernel)}\s*$", p.read_text(errors="replace"), re.M) and "sysnet" not in p.name:
+            return p
+    return None
+
+
+def keep_kernel(top: Top, kernel: str):
+    """The kernel that fits a snapshot is deleted from /boot after a few updates, so a copy is kept beside the snapshots"""
+    if not kernel or not boot_apart():
+        return
+    there = top.base / "boot" / kernel
+    there.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for p in [*boot_files(kernel, ROOT / "boot"), *([e] if (e := boot_entry(kernel)) else [])]:
+        copy = there / p.name
+        if not copy.exists() or copy.stat().st_size != p.stat().st_size or copy.stat().st_mtime < p.stat().st_mtime:
+            shutil.copy2(p, copy)
+
+
+def bring_kernel(top: Top, kernel: str):
+    """Puts the kernel back into /boot if it is gone"""
+    there, boot = top.base / "boot" / kernel, ROOT / "boot"
+    if (boot / f"vmlinuz-{kernel}").exists() and boot_entry(kernel):
+        return
+    files = [p for p in there.iterdir()] if kernel and there.is_dir() else []
+    if not any(p.name == f"vmlinuz-{kernel}" for p in files) or not any(p.name.endswith(".conf") for p in files):
+        raise Failed(f"the kernel {kernel or '?'} of that day is not there any more")
+    missing = [p for p in files if not (boot / ("loader/entries" if p.name.endswith(".conf") else "") / p.name).exists()]
+    s = os.statvfs(boot)
+    if s.f_bavail * s.f_frsize < sum(p.stat().st_size for p in missing) + 20 * 10**6:
+        raise Failed("there is too little space in /boot for the kernel of that day")
+    for p in missing:
+        shutil.copy2(p, boot / ("loader/entries" if p.name.endswith(".conf") else "") / p.name)
+    tool("restorecon", "-R", str(boot), check=False) if shutil.which("restorecon") else None
+
+
+def menu_entries(top: Top, rows: list[dict]):
+    """For the day when the system does not start: the newest, last week's and last month's in the start menu, each with a volume that can be written to"""
+    folder, now = ROOT / "boot/loader/entries", time.time()
+    picked: list[dict] = []
+    for days in (0, 6.5, 27):
+        r = next((r for r in rows if r["why"] in ("auto", "hand", "update") and (not days or now - r["at"] >= days * 86400)), None)
+        if r and r not in picked:
+            picked.append(r)
+    wanted = {}
+    for r in picked if folder.is_dir() else []:
+        entry = boot_entry(r["kernel"]) if r["kernel"] else None
+        if not entry or not (ROOT / "boot" / f"vmlinuz-{r['kernel']}").exists():
+            continue
+        text, n = re.subn(rf"(rootflags=(?:[^\s,]+,)*subvol=)/?{re.escape(top.starts)}(?=[\s,]|$)", rf"\g<1>{SNAPS}/start-{r['id']}", entry.read_text(errors="replace"), flags=re.M)
+        if n:
+            text = re.sub(r"^title\s.*$", "title SysNet: system of " + r["id"][:16].replace("_", " ").replace("-", ":").replace(":", "-", 2), text, flags=re.M)
+            text = re.sub(r"^version\s.*$", "version 0-sysnet", text, flags=re.M)
+            machine = entry.name.partition("-")[0]
+            wanted[f"{machine}-0-sysnet-{r['id']}.conf"] = (r["id"], text)      # sorts below all real kernels, so it never becomes the one that starts by itself
+    keep = {f"start-{i}" for i, _ in wanted.values()}
+    for p in folder.glob("*-0-sysnet-*.conf") if folder.is_dir() else []:
+        if p.name not in wanted:
+            p.unlink()
+    for p in top.base.glob("start-*"):
+        if p.name not in keep and is_volume(p) and top.runs != f"{SNAPS}/{p.name}":
+            drop_volume(top.at, p)
+    for name, (i, text) in wanted.items():
+        if not (top.base / f"start-{i}").exists():
+            tool("btrfs", "subvolume", "snapshot", str(top.base / i), str(top.base / f"start-{i}"))
+        put(folder / name, text.encode(), 0o644)
+
+
+def snap_tidy(top: Top, rows: list[dict], stay: set[str]) -> list[dict]:
+    left = []
+    for r in rows:
+        if r["id"] in stay or top.runs == f"{SNAPS}/{r['id']}":
+            left.append(r)
+        else:
+            drop_volume(top.at, top.base / r["id"])
+    for p in (top.base / "boot").iterdir() if (top.base / "boot").is_dir() else ():
+        if p.name not in {r["kernel"] for r in left}:
+            shutil.rmtree(p, ignore_errors=True)
+    return left
+
+
+def make_room(top: Top, rows: list[dict]) -> tuple[list[dict], bool]:
+    """Old ones go when the disk gets full; the newest stays"""
+    while True:
+        free, least = top.free()
+        if free >= least:
+            return rows, True
+        old = [r for r in rows[1:] if top.runs != f"{SNAPS}/{r['id']}"]
+        if not old:
+            return rows, False
+        rows = snap_tidy(top, rows, {r["id"] for r in rows} - {old[-1]["id"]})
+        menu_entries(top, rows)                   # its writable copy would hold the space as well
+        try:
+            subprocess.run(["btrfs", "filesystem", "sync", str(top.at)], capture_output=True, timeout=300)
+            subprocess.run(["btrfs", "subvolume", "sync", "-s", "1", str(top.at)], capture_output=True, timeout=900)       # the space comes back only after a while
+        except subprocess.TimeoutExpired:
+            return rows, False
+
+
+def snapshot(why: str):
+    with Top() as top:
+        rows = top.rows()
+        if top.runs != top.starts:                # started from an old one, or about to go back: today's system is not the one that runs
+            top.write(rows, "elsewhere")
+            if why != "auto":
+                raise Failed("please restart first")
+            return
+        rows, room = make_room(top, rows)
+        if not room:
+            top.write(rows, "space")
+            if why == "hand":
+                raise Failed("the disk is too full")
+            return
+        i = time.strftime("%Y-%m-%d_%H-%M-%S")
+        if (top.base / i).exists():
+            return
+        tool("btrfs", "subvolume", "snapshot", "-r", str(top.at / top.starts), str(top.base / i))
+        kernel = os.uname().release
+        if not (top.base / i / "usr/lib/modules" / kernel).is_dir():
+            kernel = ""
+        keep_kernel(top, kernel)
+        rows = [{"id": i, "at": round(time.time()), "why": why, "kernel": kernel}, *rows]
+        rows = snap_tidy(top, rows, snap_stay(rows) | {i})
+        top.write(rows)
+        menu_entries(top, rows)
+
+
+def go_back(i: str):
+    """The system of that day starts next time. The one of today is put aside, so this can be undone the same way."""
+    with Top() as top:
+        rows = top.rows()
+        row = next((r for r in rows if r["id"] == i), None)
+        if not row:
+            raise Failed("this one is not there any more")
+        apart, now, old = boot_apart(), time.strftime("%Y-%m-%d_%H-%M-%S"), top.at / top.starts
+        if (top.base / now).exists():
+            raise Failed("please wait a second")
+        if apart:
+            bring_kernel(top, row["kernel"])
+        today = os.uname().release if top.runs == top.starts else next((r["kernel"] for r in rows if r["kernel"]), "")
+        keep_kernel(top, today)
+        aside, before = top.base / now, output("grubby", "--default-kernel").strip() if apart else ""
+        if apart:
+            tool("grubby", "--set-default", f"/boot/vmlinuz-{row['kernel']}")
+        try:
+            os.rename(old, aside)
+            try:
+                tool("btrfs", "subvolume", "snapshot", str(top.base / i), str(old))
+            except Failed:
+                os.rename(aside, old)
+                raise
+        except (Failed, OSError):
+            if before:
+                tool("grubby", "--set-default", before, check=False)
+            raise
+        for inner in volumes_in(top.at, aside):   # volumes inside the system, such as the images of SysNet, belong to both days
+            new = old / inner
+            if not new.parent.is_dir():
+                continue
+            try:
+                if new.is_dir():
+                    new.rmdir()                   # a snapshot holds an empty folder in their place
+                os.rename(aside / inner, new)
+            except OSError:
+                new.mkdir(exist_ok=True)
+        rows = [{"id": now, "at": round(time.time()), "why": "back", "kernel": today}, *rows]
+        top.write(rows, "", i)
+        shutil.copy2(snap_file(), old / "var/lib/sysnet/snapshots.json") if (old / "var/lib/sysnet").is_dir() else None
+        menu_entries(top, rows)
+        os.sync()
+
+
+def drop_snap(i: str):
+    with Top() as top:
+        rows = top.rows()
+        if top.runs == f"{SNAPS}/{i}" or not any(r["id"] == i for r in rows):
+            raise Failed("this one is in use" if top.runs == f"{SNAPS}/{i}" else "this one is not there any more")
+        rows = snap_tidy(top, rows, {r["id"] for r in rows} - {i})
+        top.write(rows)
+        menu_entries(top, rows)
+
+
+def drop_snaps():
+    """All of them, and every trace"""
+    try:
+        root_volume()
+    except (Failed, OSError):
+        return
+    if not shutil.which("btrfs"):
+        return
+    with Top() as top:
+        rows = snap_tidy(top, top.rows(), set())
+        menu_entries(top, [])
+        if rows:
+            top.write(rows)
+            return
+        shutil.rmtree(top.base / "boot", ignore_errors=True)
+        (top.base / "list.json").unlink(missing_ok=True)
+        try:
+            top.base.rmdir()
+        except OSError:
+            pass
+    snap_file().unlink(missing_ok=True)
+
+
+def set_snap(on: bool):
+    units = ROOT / "etc/systemd/system"
+    if on:
+        if why := snap_able():
+            raise Failed(why)
+        put(helper_file(), Path(__file__).read_bytes(), 0o755)
+        put(units / "sysnet-snapshot.service", SNAP_SERVICE.encode(), 0o644)
+        put(units / "sysnet-snapshot.timer", SNAP_TIMER.encode(), 0o644)
+        tool("systemctl", "daemon-reload")
+        tool("systemctl", "enable", "--now", "sysnet-snapshot.timer")
+    elif (units / "sysnet-snapshot.timer").exists():
+        tool("systemctl", "disable", "--now", "sysnet-snapshot.timer", check=False)
+        for name in ("sysnet-snapshot.timer", "sysnet-snapshot.service"):
+            (units / name).unlink(missing_ok=True)
+        tool("systemctl", "daemon-reload", check=False)
+
+
+def own_volume(path: Path):
+    """A folder that no snapshot remembers: a deleted image would take its space for months otherwise"""
+    def plain():
+        path.mkdir(mode=0o755, parents=True, exist_ok=True)
+    try:
+        kind = next((k for w, k, _ in sorted(mounts(), key=lambda m: -len(m[0])) if str(path).startswith(w.rstrip("/") + "/")), "")
+    except OSError:
+        kind = ""
+    if kind != "btrfs" or not shutil.which("btrfs") or is_volume(path):
+        return plain()
+    fresh = path.with_name(path.name + ".new")
+    if is_volume(fresh):
+        shutil.rmtree(fresh, ignore_errors=True)
+    if not tool("btrfs", "subvolume", "create", str(fresh), check=False):
+        return plain()
+    os.chmod(fresh, 0o755)
+    if path.is_dir():
+        if subprocess.run(["cp", "-a", "--reflink=auto", f"{path}/.", str(fresh)], capture_output=True).returncode:
+            shutil.rmtree(fresh, ignore_errors=True)
+            return
+        shutil.rmtree(path)
+    os.rename(fresh, path)
 
 
 NO_LIMIT = "the speed of this processor cannot be limited here"
@@ -1236,6 +1649,7 @@ def command(args: list[str]):
         set_options(options, dict(NOTHING))
         set_power(False)                          # also when the list of options was lost
         drop_image()
+        drop_snaps()
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
         user = None if args[1] == "off" else int(args[1])
@@ -1278,6 +1692,25 @@ def command(args: list[str]):
             set_options(options, {**options, "charge": stop})
     elif len(args) >= 2 and args[0] == "net":
         set_net([] if args[1:] == ["off"] else args[1:])
+    elif args in (["snap", "on"], ["snap", "off"]):
+        options = read_options()
+        set_options(options, {**options, "snap": args[1] == "on"})
+        if args[1] == "on":
+            if image_folder().is_dir():
+                own_volume(image_folder())
+            snapshot("auto")                      # the first one at once
+    elif args == ["snap", "run"]:
+        if read_options()["snap"]:
+            snapshot("auto")
+    elif args == ["snap", "now"]:
+        snapshot("hand")
+    elif args == ["snap", "clean"]:
+        options = read_options()
+        if options["snap"]:
+            set_options(options, {**options, "snap": False})
+        drop_snaps()
+    elif len(args) == 3 and args[:2] in (["snap", "back"], ["snap", "drop"]) and SNAP_ID.fullmatch(args[2]):
+        (go_back if args[1] == "back" else drop_snap)(args[2])
     elif args == ["image", "off"]:
         options = read_options()
         set_options(options, {**options, "image": None})
@@ -1326,7 +1759,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | image daily|weekly|monthly|hand home|nohome UID [now] | image now|off|clean | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | image daily|weekly|monthly|hand home|nohome UID [now] | image now|off|clean | snap on|off|now|clean | snap back|drop DAY | reset")
 
 
 # --------------------------------------------------- the service behind the full view
@@ -2137,6 +2570,14 @@ def update(args: list[str]) -> int:
     if args not in ([], ["security"]) or not name or (args and name != "dnf"):
         print("usage: sysnet-block update [security]", file=sys.stderr)
         return 1
+    if read_options()["snap"]:                    # the day before an update is the one that people want back
+        try:
+            import fcntl
+            with open("/run/sysnet-block.lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                snapshot("update")
+        except (Failed, OSError) as e:
+            print(f"no snapshot before the update: {e}", file=sys.stderr)
     return as_unit([("apt-get", "update"), UPDATERS[name]] if name == "apt-get" else [(*UPDATERS[name], *(["--security"] if args else []))])
 
 

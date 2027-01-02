@@ -20,6 +20,7 @@ from .powerpage import button
 from .probe import LINUX, WIN
 from .protectwindow import amount, chosen, label
 from .qsafe import QMessageBox, plain, popup
+from .snappage import SnapPage
 
 READY = (("image", {"what": backup.IMAGE, "way": backup.SINGLE, "place": backup.HERE if LINUX else backup.USB, "every": "weekly", "secret": False, "keep": {"daily": 0, "weekly": 2, "monthly": 1}, "three": True}),
          ("all", {"what": backup.ALL, "way": backup.SMART, "place": backup.USB, "every": "daily"}),
@@ -642,7 +643,7 @@ class BackupWindow(QDialog):
         self.setWindowTitle("SysNet Monitoring — " + T["bk_menu"])
         self.resize(1000, 560)
         self.tabs = QTabWidget()
-        self.plans, self.back = self.pages = PlanPage(panel), BackPage(panel)
+        self.plans, self.back, self.snaps = self.pages = PlanPage(panel), BackPage(panel), SnapPage(panel)
         for name, page in zip(T["bk_tabs"].split("|"), self.pages):
             self.tabs.addTab(page, name)
         self.tabs.setCurrentIndex(tab)

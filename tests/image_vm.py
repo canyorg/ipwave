@@ -120,6 +120,21 @@ def main():
     subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "sysnet/block.py", "anna@127.0.0.1:/tmp/block.py"], check=True)
     block = "sudo /usr/bin/python3 -I /tmp/block.py "
     m.ssh(block + "install image", timeout=900)
+    if SECURE:                                    # a system that has gone back in time once is a copy itself; its image must work all the same
+        m.ssh(block + "snap on")
+        m.ssh("sleep 2")
+        m.ssh(block + "snap back $(sudo ls /var/lib/sysnet/ >/dev/null; python3 -c 'import json; print(json.load(open(\"/var/lib/sysnet/snapshots.json\"))[\"rows\"][0][\"id\"])')")
+        first = m.ssh("cat /proc/sys/kernel/random/boot_id")
+        m.ssh("sudo systemctl reboot", check=False, timeout=30)
+        for _ in range(100):
+            m.until("$^", 3)
+            try:
+                if (now := m.ssh("cat /proc/sys/kernel/random/boot_id", check=False, timeout=15)) and now != first:
+                    break
+            except subprocess.TimeoutExpired:
+                continue
+        say("gone back once:", m.ssh("findmnt -rno SOURCE /; sudo btrfs subvolume list /"))
+        subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "sysnet/block.py", "anna@127.0.0.1:/tmp/block.py"], check=True)
     if not SECURE:                                # a home folder that is too big: with it there is no room, without it the image is made all the same
         m.ssh("head -c 7500M /dev/urandom > ~/film.mkv; sync", timeout=600)
         m.ssh(block + "image weekly home $(id -u) now")

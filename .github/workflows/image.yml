@@ -2,7 +2,7 @@ name: image
 on:
   push:
     branches: [main]
-    paths: [sysnet/block.py, tests/image_vm.py, .github/workflows/image.yml]
+    paths: [sysnet/block.py, tests/image_vm.py, tests/snap_vm.py, .github/workflows/image.yml]
   workflow_dispatch:
 
 permissions:
@@ -21,3 +21,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils ovmf cloud-image-utils
       - name: A real Fedora makes its image, and comes back from it on an empty disk
         run: python3 tests/image_vm.py ${{ matrix.firmware }}
+
+  back:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils ovmf cloud-image-utils
+      - name: A real Fedora is broken and goes back to the day before
+        run: python3 tests/snap_vm.py

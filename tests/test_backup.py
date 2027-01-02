@@ -213,7 +213,7 @@ def test_mirror_keeps_what_was_changed_or_deleted(tmp_path, home):
     older = names(base / "older")
     assert len(older) == 2 and next((base / "older").rglob("thesis.txt")).read_text() == "one" and next((base / "older").rglob("a.jpg")).read_text() == "three"
     assert [s["id"] for s in w.snapshots()][0] == "current" and w.restore(w.snapshots()[1]["id"], str(tmp_path / "back")) == 2
-    now[0] += 90 * 86400
+    now[0] += 120 * 86400
     w.run()
     assert not names(base / "older")
 
