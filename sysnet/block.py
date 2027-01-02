@@ -880,8 +880,8 @@ def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, s
         # To Relax-and-Recover a volume that began as a snapshot is not worth keeping. After going back in time the whole
         # system is one, and the image would not start. So it is told that these are ordinary volumes, and that the old days are none.
         known = "|".join(n.replace(".", "[.]") for n in names)
-        lines += ["btrfs() {", '  case "$1 $2 $3" in', f"""    "subvolume list -as") command btrfs "$@" | grep -Ev ' path (<FS_TREE>/)?({known})$' ;;""",
-                  f"""    "subvolume list -a") command btrfs "$@" | grep -Fv '{SNAPS}' ;;""", '    *) command btrfs "$@" ;;', "  esac", "}"]
+        lines += ["btrfs() {", '  case "$1 $2 $3 $4 " in', f"""    "subvolume list -as "*|"subvolume list -a -s "*|"subvolume list -s "*) command btrfs "$@" | grep -Ev ' path (<FS_TREE>/)?({known})$' ;;""",
+                  f"""    "subvolume list "*) command btrfs "$@" | grep -Fv '{SNAPS}' ;;""", '    *) command btrfs "$@" ;;', "  esac", "}"]
     if shim:
         lines.append(f"SECURE_BOOT_BOOTLOADER='{shim}'")
     return "\n".join(lines) + "\n"

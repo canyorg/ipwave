@@ -819,4 +819,4 @@ def test_the_image_of_a_system_that_went_back_keeps_its_volumes(tmp_path):
     (tmp_path / "btrfs").write_text("#!/bin/sh\necho 'ID 262 gen 4 otime 2027 path root'\necho 'ID 263 gen 4 otime 2027 path <FS_TREE>/sysnet-snapshots/2027-01-02_12-00-00'\necho 'ID 264 path root/var/lib/sysnet-image'\n")
     (tmp_path / "btrfs").chmod(0o755)
     ask = lambda how: subprocess.run(["bash", "-c", text + f"\nbtrfs subvolume list {how} /"], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True, text=True).stdout      # noqa: E731
-    assert "path root\n" not in ask("-as") and "sysnet-snapshots" in ask("-as") and "path root\n" in ask("-a") and "sysnet-snapshots" not in ask("-a")
+    assert ask("-as") == ask("-a -s") == ask("-s") and "path root\n" not in ask("-as") and "sysnet-snapshots" in ask("-as") and "path root\n" in ask("-a") and "sysnet-snapshots" not in ask("-a")
