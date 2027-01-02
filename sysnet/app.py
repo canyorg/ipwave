@@ -1052,11 +1052,18 @@ class Panel(QWidget):
                 if self.tells("backup"):
                     self.alert(x["name"] or T["bk_menu"], T["bk_e_" + x["error"]].format(detail=x["detail"]), report="backup")
         if not p:
+            self.ask_for_a_copy()
             return
         battery = psutil.sensors_battery()
-        if battery and battery.power_plugged is False and battery.percent < 40 or p["place"] in (backup.SSH, backup.DRIVE) and metered():
+        if battery and battery.power_plugged is False and battery.percent < 40 or p["place"] in (backup.SSH, backup.DRIVE, backup.PROTON) and metered():
             return
         self.start_backup(p["id"])
+
+    def ask_for_a_copy(self):
+        """A backup that lies only on this computer dies with it: said every two weeks until there is a second place"""
+        if self.plans.summary()[0] == "here" and self.tells("backup") and time.time() - self.cfg.value("backup_copy_told", 0.0, float) > 14 * 86400:
+            self.cfg.setValue("backup_copy_told", time.time())
+            self.alert(T["bk_copy_title"], T["bk_copy_text"], report="backup")
 
     def start_backup(self, id: str):
         if self.plans.now:
@@ -1106,19 +1113,24 @@ class Panel(QWidget):
         return p
 
     def drop_backup(self, id: str):
+        last_image = (self.plans.get(id) or {}).get("what") == backup.IMAGE and not any(p["what"] == backup.IMAGE for p in self.plans.listed() if p["id"] != id)
         self.plans.remove(id)
         self.analyst.keys.set("backup-" + id, "")
-        self.fit_image()
+        if last_image and conns.LINUX and (block.read_options()["image"] or block.image_folder().exists()):
+            self.root_step("image", "clean", after=lambda ok: self.show_backup_state())
+        else:
+            self.fit_image()
         self.check_health()
 
     def fit_image(self):
         """Linux: the root part makes the image; its timer has to match the plan"""
         if not conns.LINUX or not block.supported():
             return
-        p = next((x for x in self.plans.listed() if x["what"] == backup.IMAGE and x["on"]), None)
-        now, want = block.read_options()["image"], {"every": p["every"], "home": p["home"], "user": os.getuid()} if p else None
+        plans = [x for x in self.plans.listed() if x["what"] == backup.IMAGE and x["on"]]       # one image for all of them, as often as the most eager plan wants it
+        now = block.read_options()["image"]
+        want = {"every": min((x["every"] for x in plans), key=list(backup.RHYTHMS).index), "home": any(x["home"] for x in plans), "user": os.getuid()} if plans else None
         if now != want and not (want and not shutil.which("rear", path="/usr/sbin:/usr/bin:/sbin")):
-            self.root_step("image", *((want["every"], "home" if want["home"] else "nohome", str(want["user"])) if want else ("off",)), after=lambda ok: self.show_backup_state())
+            self.root_step("image", *((want["every"], "home" if want["home"] else "nohome", str(want["user"]), *(() if backup.newest_image() or want["every"] == "hand" else ("now",))) if want else ("off",)), after=lambda ok: self.show_backup_state())
 
     def show_backup(self, tab=0):
         from .backupwindow import BackupWindow
@@ -1137,7 +1149,7 @@ class Panel(QWidget):
         return [("protection", "off" if not (o["downloads"] or o["active"]) else "good" if ready else "mid", T["gd_on"] + f" ({s.engine.name})" if ready and (o["downloads"] or o["active"]) else T["gd_half"] if o["downloads"] or o["active"] else T["gd_off"]),
                 ("respond", "good" if o["respond"] else "off", T["gd_on" if o["respond"] else "gd_off"]),
                 ("virustotal", "good" if self.vt_key and o["ask"] else "off", (T["gd_docs"] if o["documents"] else T["gd_nodocs"] if o["programs"] else T["gd_print"]) if self.vt_key and o["ask"] else T["gd_off"]),
-                ("backup", {"good": "good", "late": "mid", "bad": "bad", "off": "off"}[state], T["gd_off"] if state == "off" else T["gd_" + state] + (f", {datetime.fromtimestamp(p['done']):%d.%m. %H:%M}" if p.get("done") else ""))]
+                ("backup", {"good": "good", "here": "mid", "late": "mid", "bad": "bad", "off": "off"}[state], T["gd_off"] if state == "off" else T["gd_" + state] + (f", {datetime.fromtimestamp(p['done']):%d.%m. %H:%M}" if p.get("done") else ""))]
 
     def guard_checks(self) -> list[health.Check]:
         """The same as points of the security score"""

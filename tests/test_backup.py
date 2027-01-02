@@ -63,7 +63,7 @@ def same(back):
 def test_broken_plans_are_left_out(tmp_path):
     rnd = random.Random(2)
     junk = [None, 5, -1, "x", [], {}, True, 1e400, "a" * 5000, "smart", "ssh", "\x00\u202e", "../..", ["/a\nb", 5, "/ok"], {"host": "-oProxyCommand=x", "user": "a;b", "path": "$(id)", "port": 99999, "folder": "../../x", "uuid": "../x"}]
-    rows = [{"what": "chosen", "place": "ssh", "id": "../x"}, 5, {"what": "x"}, *({"what": rnd.choice(["image", "all", "chosen"]), "place": rnd.choice(["usb", "ssh", "drive", "folder"]), **{k: rnd.choice(junk) for k in ("id", "name", "way", "paths", "skip", "home", "secret", "every", "keep", "limit", "where", "on", "done", "tried", "error")}} for _ in range(300))]
+    rows = [{"what": "chosen", "place": "ssh", "id": "../x"}, 5, {"what": "x"}, *({"what": rnd.choice(["image", "all", "chosen"]), "place": rnd.choice(["usb", "ssh", "drive", "folder", "proton", "here"]), **{k: rnd.choice(junk) for k in ("id", "name", "way", "paths", "skip", "home", "secret", "every", "keep", "limit", "where", "on", "done", "tried", "error")}} for _ in range(300))]
     (tmp_path / "backup.json").write_text(json.dumps(rows))
     plans = Plans(tmp_path)
     assert plans.data and plans.data[0]["id"] != "../x"
@@ -339,7 +339,15 @@ def test_image_timer_comes_and_goes(tmp_path, monkeypatch):
     block.command(["image", "now"])
     assert ("systemctl", "start", "--no-block", "sysnet-image.service") in ran
     block.command(["image", "off"])
-    assert not list(units.glob("*")) and not (tmp_path / "var/lib/sysnet-image").exists() and not block.helper_file().exists()
+    assert not list(units.glob("*")) and (tmp_path / "var/lib/sysnet-image/out").exists() and not block.helper_file().exists()      # the finished image may be the only backup
+    block.command(["image", "clean"])
+    assert not (tmp_path / "var/lib/sysnet-image").exists()
+    ran.clear()
+    block.command(["image", "daily", "nohome", "1000", "now"])
+    assert ("systemctl", "start", "--no-block", "sysnet-image.service") in ran
+    (tmp_path / "var/lib/sysnet-image/out").mkdir(parents=True)
+    block.command(["reset"])
+    assert not (tmp_path / "var/lib/sysnet-image").exists() and not list(units.glob("*"))
     for bad in (["image", "hourly", "home", "0"], ["image", "daily", "x", "0"], ["image", "daily", "home", "-1"], ["image", "daily", "home", "99999999999"], ["image", "now"]):
         with pytest.raises(block.Failed):
             block.command(bad)
@@ -464,12 +472,12 @@ def test_every_choice_shows_only_its_own_fields(panel, monkeypatch):
         A.T.set(lang)
         d = W.PlanDialog(panel)
         for what in backup.WHAT:
-            for place in backup.PLACES:
+            for place in backup.PLACES[0 if what == "image" and LINUX else 1:]:
                 for way in backup.WAYS:
                     for box, value in ((d.what, what), (d.place, place), (d.way, way)):
                         box.setCurrentIndex(box.findData(value))
                     p = d.collect()
-                    assert p["what"] == what and p["place"] == place and (p["way"] == way or way == "mirror")
+                    assert p["what"] == what and p["place"] == place and (p["way"] == way or way == "mirror" or p["way"] == "single" and place == "here")
                     assert d.form.isRowVisible(d.rows["host"]) == (place == "ssh") and d.form.isRowVisible(d.rows["paths"]) == (what == "chosen")
         page = W.PlanPage(panel)
         for error in ("", "offline", "unplugged", "odd one"):
@@ -485,7 +493,7 @@ def test_the_image_asks_the_root_part(panel, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name, path=None: "/usr/sbin/" + name)
     p = panel.save_backup({"what": "image", "way": "single", "place": "usb", "on": True, "every": "weekly", "secret": False, "where": {"uuid": "1234-ABCD"}})
     if backup.LINUX:
-        assert asked == [("image", "weekly", "home", str(os.getuid()))]
+        assert asked == [("image", "weekly", "home", str(os.getuid()), "now")]
     else:
         assert not asked
     assert p["keep"]
@@ -495,3 +503,308 @@ def test_ransomware_pauses_the_backups(panel):
     panel.save_backup({"what": "all", "place": "usb", "on": True, "where": {"uuid": "1234-ABCD"}}, PASSWORD)
     panel.plans.paused = time.time()
     assert panel.plans.next() is None
+
+
+# ------------------------------------------ only here, and Proton Drive
+
+@LINUX_ONLY
+def test_an_image_that_stays_here_asks_for_a_second_place(tmp_path, monkeypatch, home):
+    monkeypatch.setattr(block, "ROOT", tmp_path)
+    monkeypatch.setattr(backup, "missing", lambda p: [])
+    out = tmp_path / "var/lib/sysnet-image/out"
+    out.mkdir(parents=True)
+    plans = Plans(tmp_path / "data")
+    p = plans.put(tidy({"on": True, "what": "image", "place": "here", "every": "weekly"}))
+    assert p["way"] == "single" and not p["secret"] and not backup.outside(p) and tidy({"what": "all", "place": "here"}) is None
+    assert plans.next() is None and plans.summary()[0] == "late"                # the root part has not made one yet
+    image = out / "system-pc-2027-01-02.iso"
+    image.write_bytes(b"ISO" * 1000)
+    assert plans.next()["id"] == p["id"]
+    r = plans.run(p["id"], "")
+    assert not r["error"] and r["size"] == 3000 and plans.summary()[0] == "here" and plans.next() is None
+    image.unlink()
+    (out / "system-pc-2027-01-03.iso").write_bytes(b"NEW" * 1000)               # a day later, before the week is over
+    assert plans.next()["id"] == p["id"]
+    plans.run(p["id"], "")
+    w = Work(plans.get(p["id"]), tmp_path / "data")
+    assert [x["name"] for x in w.snapshots()] == ["system-pc-2027-01-03.iso"]
+    assert w.restore("system-pc-2027-01-03.iso", str(tmp_path)) == 1 and next(tmp_path.glob("SysNet-*/*.iso")).read_bytes() == b"NEW" * 1000
+    with pytest.raises(Trouble):
+        w.restore("../../etc/passwd", str(tmp_path))
+    disk = [{"uuid": "1234-ABCD"}]
+    far = plans.put(plan(tmp_path, what="image", way="single", secret=False, every="monthly"))
+    assert backup.outside(far) and plans.next(lambda: disk)["id"] == far["id"]
+    plans.run(far["id"], "", lambda *a: Work(*a, find_disks=lambda: [{"uuid": "1234-ABCD", "label": "S", "mount": str(tmp_path / "disk")}]))
+    assert plans.summary()[0] == "good"
+    (out / "system-pc-2027-01-03.iso").write_bytes(b"ABC" * 1000)
+    plans.run(p["id"], "")
+    assert plans.next(lambda: disk) is None, [(x["place"], x["source"], x["done"], x["error"], backup.newest_image().stat().st_mtime_ns) for x in plans.listed()]      # monthly means monthly
+    plans.put({**plans.get(far["id"]), "wish": True})                            # unless somebody pressed the button
+    assert plans.next(lambda: disk)["id"] == far["id"]
+
+
+def test_a_folder_on_the_same_disk_is_not_outside():
+    p = tidy({"what": "all", "place": "folder", "where": {"path": str(Path.home() / "backup")}})
+    assert not backup.outside(p) and backup.outside({**p, "place": "ssh"})
+
+
+FAKE_PROTON = """#!/usr/bin/env python3
+import json, os, shutil, sys
+base, a = {base!r}, sys.argv[1:]
+assert a[-1] == "--json" or a[0] == "auth"
+if a[0] == "auth":
+    open(base + "/session", "w").write("x"); print("Authentication successful"); raise SystemExit
+if not os.path.exists(base + "/session"):
+    print("Error: You need to login first", file=sys.stderr); raise SystemExit(1)
+def real(p):
+    parts = [x for x in p.split("/") if x]
+    d = os.path.join(base, parts[0])
+    for x in parts[1:]:
+        d = os.path.join(d, next((n for n in os.listdir(d) if "vol~" + n.encode().hex() == x), x) if os.path.isdir(d) else x)
+    return d
+def item(d, n):
+    f = os.path.join(d, n)
+    return {{"uid": "vol~" + n.encode().hex(), "name": {{"ok": True, "value": n}}, "type": "folder" if os.path.isdir(f) else "file", "activeRevision": {{"claimedSize": os.path.getsize(f)}}}}
+os.makedirs(base + "/my-files", exist_ok=True); os.makedirs(base + "/trash", exist_ok=True)
+_, what, *rest = a[:-1]
+if what == "list":
+    print(json.dumps([item(real(rest[0]), n) for n in os.listdir(real(rest[0]))]))
+elif what == "create-folder":
+    os.mkdir(os.path.join(real(rest[0]), rest[1])); print("{{}}")
+elif what == "upload":
+    if os.path.exists(base + "/full"):
+        print(json.dumps({{"transferredItems": 0, "failedItems": 1, "failures": [{{"name": rest[0], "error": "Error: Insufficient storage"}}]}})); raise SystemExit(1)
+    assert not os.path.islink(rest[0]); shutil.copy(rest[0], real(rest[1])); print(json.dumps({{"transferredItems": 1, "failedItems": 0, "failures": []}}))
+elif what == "trash":
+    os.rename(real(rest[0]), os.path.join(base, "trash", os.path.basename(real(rest[0])))); print(json.dumps([{{"uid": "x", "ok": True}}]))
+elif what == "delete":
+    assert rest[0].startswith("/trash/"); os.unlink(real(rest[0])); print(json.dumps([{{"uid": "x", "ok": True}}]))
+elif what == "download":
+    shutil.copy(real(rest[0]), rest[1]); print(json.dumps({{"transferredItems": 1, "failedItems": 0, "failures": []}}))
+"""
+
+
+@pytest.fixture
+def cloud(tmp_path, monkeypatch):
+    """A program that answers the way Proton describes its own"""
+    (tmp_path / "proton").mkdir()
+    (tmp_path / "data").mkdir()
+    tool = tmp_path / "proton-drive"
+    tool.write_text(FAKE_PROTON.format(base=str(tmp_path / "proton")))
+    tool.chmod(0o755)
+    monkeypatch.setattr(backup, "proton", lambda: str(tool))
+    return tmp_path / "proton"
+
+
+@LINUX_ONLY
+def test_proton_drive(tmp_path, home, cloud):
+    p, now = tidy({"what": "all", "way": "single", "place": "proton", "secret": False, "skip": ["*.tmp", "node_modules"], "keep": {"daily": 2, "weekly": 0, "monthly": 0}}), [datetime(2027, 1, 2, 12).timestamp()]
+    w = Work(p, tmp_path / "data", clock=lambda: now[0])
+    with pytest.raises(Trouble) as e:
+        w.run()
+    assert e.value.key == "proton" and not backup.proton_ready(tmp_path / "data")
+    backup.connect_proton(tmp_path / "data")
+    assert backup.proton_ready(tmp_path / "data")
+    (cloud / "my-files/SysNet-Backup").mkdir(parents=True)
+    (cloud / "my-files/SysNet-Backup/holiday.jpg").write_text("not ours")
+    for _ in range(4):
+        r = w.run()
+        now[0] += 86400
+    there = names(cloud / "my-files")
+    assert len(there) == 3 and "SysNet-Backup/holiday.jpg" in there and not names(cloud / "trash") and r["files"] == 3, there
+    assert not names(tmp_path / "data/backup-work")
+    w.restore(w.snapshots()[0]["id"], str(tmp_path / "back"))
+    same(tmp_path / "back")
+    (cloud / "full").write_text("")
+    with pytest.raises(Trouble) as e:
+        w.run()
+    assert e.value.key == "full" and not names(tmp_path / "data/backup-work")
+
+
+@LINUX_ONLY
+def test_the_image_goes_to_proton_without_a_second_copy_on_the_disk(tmp_path, home, cloud, monkeypatch):
+    monkeypatch.setattr(block, "ROOT", tmp_path)
+    monkeypatch.setattr(backup, "missing", lambda p: [])
+    out = tmp_path / "var/lib/sysnet-image/out"
+    out.mkdir(parents=True)
+    (out / "system-pc-2027-01-02.iso").write_bytes(b"ISO" * 1000)
+    backup.connect_proton(tmp_path / "data")
+    w = Work(tidy({"what": "image", "way": "single", "place": "proton", "secret": False, "where": {"folder": "a/b"}}), tmp_path / "data")
+    w.run()
+    assert len(names(cloud / "my-files")) == 1 and names(cloud / "my-files")[0].startswith("a/b/") and os.listdir(out) == ["system-pc-2027-01-02.iso"]
+    assert not (tmp_path / "data/backup-work").exists() or not names(tmp_path / "data/backup-work")
+
+
+def test_a_wrong_program_from_proton_is_thrown_away(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(backup, "proton_folder", lambda: tmp_path / "p")
+    monkeypatch.setattr(backup, "find", lambda name: "")
+    monkeypatch.setattr(backup, "proton_file", lambda: ("https://proton.me/x", backup.hashlib.sha512(b"good").hexdigest()))
+    monkeypatch.setattr(backup.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"evil"))
+    with pytest.raises(Trouble, match="damaged_program"):
+        backup.fetch_proton()
+    assert not names(tmp_path / "p") and not backup.proton()
+    monkeypatch.setattr(backup.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"good"))
+    there = backup.fetch_proton()
+    assert backup.proton() == there
+    time.sleep(0.02)
+    Path(there).write_bytes(b"swapped by something else")
+    assert not backup.proton()
+
+
+@LINUX_ONLY
+def test_the_window_asks_for_a_copy_outside(panel, tmp_path, monkeypatch):
+    from sysnet import app as A
+    from sysnet import backupwindow as W
+    monkeypatch.setattr(block, "ROOT", tmp_path)
+    monkeypatch.setattr(backup, "missing", lambda p: [])
+    monkeypatch.setattr(backup, "newest_image", lambda folder=None: None)
+    d = W.PlanDialog(panel, dict(W.READY)["image"])
+    assert d.place.currentData() == "here" and d.said.text() == A.T["bk_only_here"] and not d.form.isRowVisible(d.rows["secret"])
+    for place, secret in (("drive", True), ("proton", False), ("ssh", True)):    # encrypted wherever somebody could read along
+        d.place.setCurrentIndex(d.place.findData(place))
+        assert d.secret.isChecked() is secret and d.collect()["place"] == place
+    d.place.setCurrentIndex(d.place.findData("here"))
+    d.what.setCurrentIndex(d.what.findData("all"))
+    assert d.place.currentData() == "usb"                                        # only the image can stay here
+    p = panel.save_backup({**dict(W.READY)["image"], "on": True, "done": time.time(), "name": "x"})
+    page = W.PlanPage(panel)
+    page.refresh()
+    assert not page.copy.isHidden() and dict((n, s) for n, s, _ in panel.guards())["backup"] == "mid"
+    told = []
+    monkeypatch.setattr(panel, "alert", lambda *a, **k: told.append(a))
+    panel.ask_for_a_copy()
+    panel.ask_for_a_copy()
+    assert len(told) == 1                                                        # once, and again in two weeks
+    got = []
+    monkeypatch.setattr(page, "ask", got.append)
+    for place in ("usb", "drive", "proton"):
+        page.second(place)
+    assert [(tidy(x)["what"], tidy(x)["place"], tidy(x)["secret"]) for x in got] == [("image", "usb", False), ("image", "drive", True), ("image", "proton", False)]
+    panel.save_backup({**got[0], "on": True, "done": time.time(), "where": {"uuid": "1234-ABCD"}})
+    page.refresh()
+    assert page.copy.isHidden() and dict((n, s) for n, s, _ in panel.guards())["backup"] == "good"
+    asked.clear()
+    (tmp_path / "var/lib/sysnet-image").mkdir(parents=True)
+    panel.drop_backup(p["id"])
+    assert not any("clean" in a for a in asked)                                  # the other plan still needs images
+    panel.drop_backup(panel.plans.listed()[0]["id"])
+    assert ("image", "clean") in asked
+
+
+@LINUX_ONLY
+def test_the_size_of_the_system_leaves_the_users_files_out(tmp_path, monkeypatch):
+    """/home on the same disk as the system: with 400 GB of films the image of the system alone must still be possible"""
+    monkeypatch.setattr(block, "ROOT", tmp_path)
+    (tmp_path / "usr").mkdir()
+    (tmp_path / "usr/big").write_bytes(os.urandom(3_000_000))
+    (tmp_path / "var/lib/sysnet-image/out").mkdir(parents=True)
+    (tmp_path / "var/lib/sysnet-image/out/old.iso").write_bytes(os.urandom(5_000_000))
+    assert 3_000_000 <= block.system_size([str(tmp_path)]) < 3_500_000
+    seen = []
+    real = subprocess.run
+    monkeypatch.setattr(block.subprocess, "run", lambda cmd, **k: (seen.append(cmd), real(cmd, **k))[1])
+    block.system_size([str(tmp_path)])
+    assert "--exclude=/home" in seen[0] and "-scx" in seen[0]
+    monkeypatch.setattr(block.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, "", "du: no such file"))
+    with pytest.raises(block.Failed):
+        block.system_size(["/nowhere"])
+
+
+# ------------------------------- three copies, the hour, by hand, the bridge
+
+def test_three_copies_reach_far_enough_back():
+    """Every day for half a year: never more than three, and after the first weeks always one that is at least a week old"""
+    kept, oldest, day = [], [], datetime(2027, 1, 2, 13)
+    for n in range(200):
+        now = (day + timedelta(days=n)).timestamp()
+        kept = sorted(backup.three([*kept, now]))
+        ages = [round((now - t) / 86400) for t in kept]
+        assert len(kept) <= 3 and ages[-1] == 0
+        if n > 40:
+            assert len(kept) == 3 and ages[1] <= 7 and 7 <= ages[0] <= 38, (n, ages)
+            oldest.append(ages[0])
+    assert max(oldest) >= 30
+    assert backup.three([]) == set() and len(backup.three(range(0, 90 * 86400, 86400))) == 3
+
+
+def test_a_plan_keeps_to_its_hour():
+    p = tidy({"on": True, "what": "all", "place": "usb", "every": "daily", "at": 13, "where": {"uuid": "1234-ABCD"}})
+    at = lambda *x: datetime(2027, 1, *x).timestamp()                            # noqa: E731
+    p["done"] = at(2, 13, 5)
+    assert not backup.due(p, at(2, 23)) and not backup.due(p, at(3, 12, 59)) and backup.due(p, at(3, 13, 0)) and backup.due(p, at(4, 9))      # the computer was off at one: as soon as it runs
+    p["done"] = at(3, 9)                                                         # made up for in the morning
+    assert backup.due(p, at(3, 13, 1))
+    p.update(every="weekly", done=at(2, 13, 20))
+    assert not backup.due(p, at(8, 13, 1)) and backup.due(p, at(9, 13, 1))
+    assert tidy({**p, "at": 24})["at"] == -1 and tidy({**p, "at": "x"})["at"] == -1
+
+
+def test_a_plan_by_hand_waits_for_the_button(tmp_path, monkeypatch):
+    plans = Plans(tmp_path)
+    p = plans.put({**plan(tmp_path), "every": "hand"})
+    assert plans.next(lambda: [{"uuid": "1234-ABCD"}]) is None and not plans.get(p["id"])["error"]
+    assert not backup.late({**p, "began": 1, "done": 1}, time.time())
+    monkeypatch.setattr(block, "ROOT", tmp_path)
+    ran = []
+    monkeypatch.setattr(block, "tool", lambda *a, **k: ran.append(a))
+    monkeypatch.setattr(block, "change", lambda *a: None)
+    block.command(["image", "daily", "home", "1000"])
+    units = tmp_path / "etc/systemd/system"
+    assert (units / "sysnet-image.timer").exists()
+    block.command(["image", "hand", "home", "1000"])
+    assert (units / "sysnet-image.service").exists() and not (units / "sysnet-image.timer").exists()
+    block.command(["image", "now"])
+    block.command(["image", "off"])
+    assert not list(units.glob("sysnet-image*"))
+
+
+@RESTIC
+@LINUX_ONLY
+def test_smart_backup_at_proton(tmp_path, home, cloud):
+    """restic, through the bridge, into the program of Proton: only changes, old versions, encrypted, nothing left on this computer"""
+    backup.connect_proton(tmp_path / "data")
+    p = tidy({"what": "all", "way": "smart", "place": "proton", "skip": ["*.tmp", "node_modules"], "three": True})
+    assert p["way"] == "smart"
+    (home / "Pictures/film").write_bytes(os.urandom(3_000_000))
+    with Work(p, tmp_path / "data", PASSWORD) as w:
+        r = w.run()
+        assert r["files"] == 5 and r["size"] > 3_000_000
+        there = names(cloud / "my-files")
+        assert any("/data/" in n for n in there) and not any("/locks/" in n for n in there) and not any(b"thesis.txt" in (cloud / "my-files" / n).read_bytes() for n in there)
+        before = sum((cloud / "my-files" / n).stat().st_size for n in there)
+        (home / "Documents/thesis.txt").write_text("encrypted by something bad")
+        for _ in range(4):
+            r = w.run()
+        assert sum(f.stat().st_size for f in (cloud / "my-files").rglob("*") if f.is_file()) < before + 200_000          # five backups, hardly larger than one
+        snaps = w.snapshots()
+        assert len(snaps) == 3 and not names(cloud / "trash")
+        w.restore(snaps[-1]["id"], str(tmp_path / "back"))
+        assert next((tmp_path / "back").rglob("thesis.txt")).read_text() == "one"                                          # from before it happened
+        tmp, address = w._bridge.tmp, w._bridge.server.server_address
+        import urllib.error
+        import urllib.request
+        for url in ("/data/", "/config", "/../../etc/passwd"):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(f"http://127.0.0.1:{address[1]}{url}", timeout=5)
+            assert e.value.code == 401                                            # other programs on this computer get nothing
+    assert not tmp.exists() and not names(tmp_path / "data/backup-work")
+    with pytest.raises(Trouble, match="password"), Work(p, tmp_path / "data", "something else") as w:
+        w.run()
+    (cloud / "full").write_text("")
+    (home / "Pictures/film2").write_bytes(os.urandom(1_000_000))
+    began = time.time()
+    with pytest.raises(Trouble, match="full"), Work(p, tmp_path / "data", PASSWORD) as w:
+        w.run()
+    assert time.time() - began < 60                                              # and not after a quarter of an hour
+
+
+def test_the_dialog_knows_three_copies_and_the_hour(panel, tmp_path):
+    from sysnet import backupwindow as W
+    d = W.PlanDialog(panel, {"what": "all", "place": "usb", "secret": False})
+    d.three.setChecked(True)
+    d.at.setCurrentIndex(d.at.findData(13))
+    p = d.collect()
+    assert p["three"] and p["at"] == 13 and not d.form.isRowVisible(d.rows["keep"]) and d.form.isRowVisible(d.rows["at"])
+    d.every.setCurrentIndex(d.every.findData("hand"))
+    assert not d.form.isRowVisible(d.rows["at"]) and d.collect()["every"] == "hand"

@@ -624,7 +624,7 @@ What belongs to an installed package causes no notification, unless the file was
 
 | What | What you get |
 |---|---|
-| **1. Image of the whole system** | Linux: one ISO that starts from a USB stick and brings everything back, also on an empty disk. Windows: the system image of Windows itself. |
+| **1. Image of the whole system** | Linux: one ISO that starts from a USB stick and brings everything back, also on an empty disk. The first one starts as soon as you save the plan. Windows: the system image of Windows itself. |
 | **2. All my files** | your home folder, without caches and the trash |
 | **3. Chosen folders** | only what you add |
 
@@ -636,13 +636,16 @@ What belongs to an installed package causes no notification, unless the file was
 
 | Where to | Good to know |
 |---|---|
+| **Only on this computer** | for the system image on Linux: always the newest one. SysNet then shows a yellow note and reminds you every two weeks until there is a copy outside. |
 | **USB disk** | SysNet recognises the disk. If it is missing when the time has come, SysNet asks you to plug it in and starts by itself. |
 | **Server over SSH** | with your SSH key, no password. **Test the connection** shows the fingerprint of the server and asks you once. |
 | **Google Drive** | you allow it in the browser. SysNet can see only the files that it made there itself. |
+| **Proton Drive** | with [Proton's own program](https://developer.proton.me/drive-cli), which SysNet fetches after asking you. You sign in in the browser. Proton encrypts on your computer and cannot read the files. |
 | **Another folder** | a network drive, a second disk |
 
-- **How often:** all the time (every 15 minutes), daily, weekly or monthly.
-- **Keep:** 7 daily, 4 weekly and 2 monthly backups at first; so you can go back to last month. **At most** sets a limit in GB, the oldest ones go first.
+- **How often:** all the time (every 15 minutes), daily, weekly or monthly, if you like at a fixed hour, or only by hand. The system image is made around 12:30. If the computer is off at that time, the backup follows as soon as it runs.
+- **Keep:** 7 daily, 4 weekly and 2 monthly backups at first. Or **three copies**: the newest, one that is up to a week old, and one that is up to five weeks old; the oldest is always at least a week old, once there has been time for it. **At most** sets a limit in GB, the oldest ones go first.
+- **How much space?** With **Smart**, ten versions need hardly more than one, because only changes are stored. With **One file each time**, every copy counts in full.
 - **Encryption** is your choice. It happens on your computer, before anything leaves it. Write the password down and keep it somewhere else: **without it nobody can bring the files back.**
 - **Getting files back:** tab **Get files back**, choose a day and a folder. Nothing is ever overwritten.
 
@@ -671,6 +674,10 @@ Without encryption the ISO holds everything that the system knows, password hash
 
 - A disk that is always plugged in can be encrypted by ransomware too. Keep a second plan for a disk that you plug in once a week.
 - When the ransomware trap of SysNet fires, all backups stop until you allow them again, so that good copies are not replaced.
+- **Malware that is found weeks later:** go back to a copy from before it came. Bring back the system from that image and your documents from that day; do not bring back programs that you do not trust. The older your oldest copy, the better: keep at least one month.
+- **An encrypted disk does not encrypt the backup.** It protects the computer while it is switched off. What is copied from it is readable again, so switch on **Encrypt** for Google Drive, a server and a USB disk that leaves the house. Proton Drive is the exception, it encrypts by itself.
+- **Little space on the computer?** Make two plans: the image without your personal files, and **All my files** to a USB disk with **Smart**. The second one needs hardly any space here, and after the first time it sends only what changed.
+- Images are large. Free accounts are often too small for them; a USB disk is the simplest place, formatted with exFAT or ext4, because FAT32 takes no file above 4 GB.
 - Google Drive is reached with [rclone](https://rclone.org/drive/). Without an ID of your own you share the one of rclone, which Google slows down strongly from April 2027. Making your own is free and is explained at [rclone.org](https://rclone.org/drive/#making-your-own-client-id).
 - Backups over the internet wait while you are on a metered connection, and all of them while the battery is below 40%.
 - Once a month a small part of a smart backup is read again and checked.
@@ -974,6 +981,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | servers of your distribution, of Flatpak, `winget` or Microsoft | which updates are waiting, once a day |
 | `www.virustotal.com` | only with your key: fingerprint of new files, and unknown programs if you allow it |
 | Google (`googleapis.com`), your own server | only if you make a backup plan for it |
+| `proton.me` and Proton's servers | only if you connect Proton Drive |
 | `api.anthropic.com` or `api.openai.com` | only if you connect an AI |
 
 </details>
@@ -981,7 +989,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 ## Limits
 
 - It is an antivirus with borrowed scanners, no security suite: no driver in the kernel, no web filter, no virus lab. Malware with root rights can hide from it completely. Leave Microsoft Defender switched on.
-- Backups run only while SysNet is open and the computer is awake. The system image of Linux has a timer of its own. Google Drive was not tested with every kind of account, and the system image of Windows only as far as an automatic test can go.
+- Backups run only while SysNet is open and the computer is awake. The system image of Linux has a timer of its own. Google Drive and Proton Drive were not tested with real accounts, and the system image of Windows only as far as an automatic test can go.
 - Something that comes and goes between two looks can be missed. Connections are read every 3 to 10 seconds, USB and camera every 5 seconds, autostarts and logins every 5 minutes (Windows: 15).
 - Programs of other users at the camera are not seen, and programs describe themselves to the sound service. SysNet checks the running file where it can.
 - A VPN on the router, or IPsec without its own adapter, is not recognised.

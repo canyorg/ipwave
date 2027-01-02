@@ -316,7 +316,7 @@ def backup_shots(w: A.Panel, end: str):
     w.plans.data = [backup.tidy({"on": on, "name": A.T["bk_r_" + name].split(" (")[0] if name in ("image", "all", "chosen", "sync") else name, "what": what, "way": way, "place": place, "every": every, "secret": secret, "paths": ["/home/anna/Documents"], "done": now - hours * 3600 if hours else 0,
                                 "tried": now, "size": size, "error": error, "detail": "BACKUP 2" if error else "", "began": now, "where": where})
                     for on, name, what, way, place, every, secret, hours, size, error, where in (
-                        (True, "image", "image", "single", "usb", "weekly", False, 30, 38.4e9, "", usb), (True, "all", "all", "smart", "usb", "daily", True, 3, 71.2e9, "", usb),
+                        (True, "image", "image", "single", "here", "weekly", False, 30, 38.4e9, "", {}), (True, "image", "image", "single", "usb", "weekly", False, 29, 38.4e9, "", usb), (True, "all", "all", "smart", "usb", "daily", True, 3, 71.2e9, "", usb),
                         (True, "chosen", "chosen", "smart", "drive", "daily", True, 5, 4.1e9, "", {}), (True, "www", "chosen", "single", "ssh", "weekly", True, 50, 1.2e9, "", {"host": "backup.example.org", "user": "anna"}),
                         (True, "sync", "chosen", "mirror", "usb", "always", False, 200, 9.7e9, "unplugged", {"uuid": "9999-ABCD", "label": "BACKUP 2"}))]
     x = BackupWindow(w)
@@ -326,13 +326,13 @@ def backup_shots(w: A.Panel, end: str):
     qt.processEvents()
     grab(x).save(str(OUT / f"backup{end}.png"))
     x.close()
-    d = PlanDialog(w, {**w.plans.data[0], "secret": True}, "")
+    d = PlanDialog(w, {**w.plans.data[1], "secret": True}, "")
     d.resize(800, 760)
     d.show()
     qt.processEvents()
     grab(d).save(str(OUT / f"backup-plan{end}.png"))
     d.close()
-    d = PlanDialog(w, w.plans.data[3], "abcd-efgh")
+    d = PlanDialog(w, w.plans.data[4], "abcd-efgh")
     d.resize(800, 800)
     d.show()
     qt.processEvents()
@@ -440,7 +440,7 @@ def panel(lang: str) -> A.Panel:
 
 
 A.block.supported = lambda: True
-A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"}, "hard": {},
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"}, "hard": {}, "image": {"every": "weekly", "home": True, "user": 1000},
                                 "auto": {"battery": 60, "plugged": 100, "hot": 60}}
 A.block.cpu_now = lambda: 60
 A.block.charge_now = lambda: 80

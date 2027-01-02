@@ -624,7 +624,7 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 | Ne | Ne elde edersin |
 |---|---|
-| **1. Tüm sistemin imajı** | Linux: USB bellekten açılan ve boş diskte bile her şeyi geri getiren tek bir ISO. Windows: Windows'un kendi sistem görüntüsü. |
+| **1. Tüm sistemin imajı** | Linux: USB bellekten açılan ve boş diskte bile her şeyi geri getiren tek bir ISO. İlki planı kaydedince hemen başlar. Windows: Windows'un kendi sistem görüntüsü. |
 | **2. Tüm dosyalarım** | ev klasörün; önbellekler ve çöp kutusu hariç |
 | **3. Seçtiğim klasörler** | yalnızca eklediklerin |
 
@@ -636,13 +636,16 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 | Nereye | Bilmen gereken |
 |---|---|
+| **Yalnızca bu bilgisayar** | Linux'ta sistem imajı için: her zaman en yenisi durur. SysNet dışarıda bir kopya olana kadar sarı not gösterir ve iki haftada bir hatırlatır. |
 | **USB disk** | SysNet diski tanır. Zamanı geldiğinde takılı değilse takmanı ister ve kendiliğinden başlar. |
 | **SSH ile sunucu** | şifreyle değil SSH anahtarınla. **Bağlantıyı dene** sunucunun parmak izini gösterir ve bir kez sorar. |
 | **Google Drive** | tarayıcıda izin verirsin. SysNet orada yalnızca kendi oluşturduğu dosyaları görebilir. |
+| **Proton Drive** | [Proton'un kendi programıyla](https://developer.proton.me/drive-cli); SysNet sana sorup indirir. Girişi tarayıcıda yaparsın. Proton dosyaları senin bilgisayarında şifreler ve okuyamaz. |
 | **Başka klasör** | ağ diski, ikinci disk |
 
-- **Ne sıklıkta:** sürekli (15 dakikada bir), günlük, haftalık veya aylık.
-- **Sakla:** başta 7 günlük, 4 haftalık ve 2 aylık yedek; yani geçen aya dönebilirsin. **En çok** ile GB sınırı koyarsın, önce en eskiler silinir.
+- **Ne sıklıkta:** sürekli (15 dakikada bir), günlük, haftalık veya aylık; istersen belli bir saatte ya da yalnızca elle. Sistem imajı 12:30 civarında alınır. Bilgisayar o saatte kapalıysa yedek, açılınca alınır.
+- **Sakla:** başta 7 günlük, 4 haftalık ve 2 aylık yedek. Ya da **3 kopya**: en yeni, en çok bir haftalık ve en çok beş haftalık; yeterince zaman geçince en eskisi her zaman en az bir haftalıktır. **En çok** ile GB sınırı koyarsın, önce en eskiler silinir.
+- **Ne kadar yer?** **Akıllı** yöntemde on sürüm bir sürümden pek fazla yer tutmaz, çünkü yalnızca değişenler saklanır. **Her seferinde tek dosya** yönteminde her kopya tam yer kaplar.
 - **Şifreleme** senin seçimin. Dosyalar bilgisayarından çıkmadan önce şifrelenir. Şifreyi bir yere yaz ve başka yerde sakla: **onsuz dosyaları kimse geri getiremez.**
 - **Geri alma:** **Geri yükle** sekmesinde bir gün ve bir klasör seç. Hiçbir şeyin üzerine yazılmaz.
 
@@ -671,6 +674,10 @@ ISO, [Relax-and-Recover](https://relax-and-recover.org) ile yapılır. Bu bölü
 
 - Sürekli takılı duran diski fidye yazılımı da şifreleyebilir. Haftada bir taktığın ikinci bir disk için de plan yap.
 - SysNet'in fidye yazılımı tuzağı alarm verince, iyi kopyalar bozulmasın diye sen izin verene kadar bütün yedeklemeler durur.
+- **Haftalar sonra fark edilen zararlı:** o gelmeden önceki kopyaya dön. Sistemi o imajdan, belgelerini o günden geri al; güvenmediğin programları geri alma. En eski kopyan ne kadar eskiyse o kadar iyi: en az bir ay sakla.
+- **Disk şifrelemesi yedeği şifrelemez.** Bilgisayar kapalıyken diski korur. Oradan kopyalanan dosya yeniden okunabilir hâldedir; bu yüzden Google Drive, sunucu ve evden çıkan USB disk için **şifrele** seçeneğini aç. Proton Drive istisnadır, kendisi şifreler.
+- **Bilgisayarda yer az mı?** İki plan yap: kişisel dosyaların olmadan imaj ve **Akıllı** yöntemle USB diske **Tüm dosyalarım**. İkincisi burada neredeyse hiç yer istemez ve ilk seferden sonra yalnızca değişenleri gönderir.
+- İmajlar büyüktür. Ücretsiz hesaplar çoğu zaman yetmez; en kolay yer exFAT veya ext4 biçimli bir USB disktir, çünkü FAT32 4 GB'tan büyük dosya almaz.
 - Google Drive'a [rclone](https://rclone.org/drive/) ile bağlanılır. Kendi ID'n yoksa rclone'un ortak ID'si kullanılır; Google onu Nisan 2027'den itibaren çok yavaşlatacak. Kendi ID'ni almak ücretsizdir, [rclone.org](https://rclone.org/drive/#making-your-own-client-id) anlatıyor.
 - Kotalı bağlantıdayken internet üzerinden yedekleme bekler; pil %40'ın altındayken hepsi bekler.
 - Akıllı yedeğin küçük bir bölümü ayda bir yeniden okunup kontrol edilir.
@@ -974,6 +981,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | dağıtımının, Flatpak'ın, `winget`'in veya Microsoft'un sunucuları | bekleyen güncellemeler, günde bir |
 | `www.virustotal.com` | yalnızca anahtarınla: yeni dosyaların parmak izi ve izin verirsen bilinmeyen programlar |
 | Google (`googleapis.com`), kendi sunucun | yalnızca onun için yedekleme planı yaparsan |
+| `proton.me` ve Proton sunucuları | yalnızca Proton Drive'a bağlanırsan |
 | `api.anthropic.com` veya `api.openai.com` | yalnızca yapay zekâ bağlarsan |
 
 </details>
@@ -981,7 +989,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 ## Sınırlar
 
 - Ödünç tarayıcılarla çalışan bir antivirüstür, tam bir güvenlik paketi değildir: çekirdek sürücüsü, web filtresi ve virüs laboratuvarı yoktur. Root yetkili zararlı yazılım ondan tamamen gizlenebilir. Microsoft Defender'ı açık bırak.
-- Yedekleme yalnızca SysNet açıkken ve bilgisayar uyanıkken çalışır. Linux'taki sistem imajının kendi zamanlayıcısı vardır. Google Drive her hesap türüyle denenmedi; Windows sistem görüntüsü de yalnızca otomatik testin yetişebildiği kadar denendi.
+- Yedekleme yalnızca SysNet açıkken ve bilgisayar uyanıkken çalışır. Linux'taki sistem imajının kendi zamanlayıcısı vardır. Google Drive ve Proton Drive gerçek hesapla denenmedi; Windows sistem görüntüsü de yalnızca otomatik testin yetişebildiği kadar denendi.
 - İki bakış arasında gelip giden bir şey gözden kaçabilir. Bağlantılara 3-10 saniyede, USB ve kameraya 5 saniyede, otomatik başlayanlara ve girişlere 5 dakikada bir (Windows'ta 15) bakar.
 - Başka kullanıcıların kamerayı kullanan programları görünmez; programlar ses servisine kendilerini kendileri tanıtır. SysNet yapabildiği yerde çalışan dosyayı kontrol eder.
 - Router'daki VPN veya kendi bağdaştırıcısı olmayan IPsec tanınmaz.

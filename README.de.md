@@ -624,7 +624,7 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 | Was | Was du bekommst |
 |---|---|
-| **1. Abbild des ganzen Systems** | Linux: eine ISO, die von einem USB-Stick startet und alles zurückbringt, auch auf einer leeren Platte. Windows: das Systemabbild von Windows selbst. |
+| **1. Abbild des ganzen Systems** | Linux: eine ISO, die von einem USB-Stick startet und alles zurückbringt, auch auf einer leeren Platte. Die erste beginnt, sobald du den Plan speicherst. Windows: das Systemabbild von Windows selbst. |
 | **2. Alle meine Dateien** | dein persönlicher Ordner, ohne Zwischenspeicher und Papierkorb |
 | **3. Ausgewählte Ordner** | nur was du hinzufügst |
 
@@ -636,13 +636,16 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 | Wohin | Gut zu wissen |
 |---|---|
+| **Nur auf diesem Computer** | für das Systemabbild unter Linux: immer das neueste. SysNet zeigt dann einen gelben Hinweis und erinnert alle zwei Wochen, bis es eine Kopie außerhalb gibt. |
 | **USB-Platte** | SysNet erkennt die Platte wieder. Fehlt sie, wenn es Zeit ist, bittet es dich, sie anzustecken, und startet dann von selbst. |
 | **Server über SSH** | mit deinem SSH-Schlüssel, ohne Passwort. **Verbindung testen** zeigt den Fingerabdruck des Servers und fragt dich einmal. |
 | **Google Drive** | du erlaubst es im Browser. SysNet sieht dort nur die Dateien, die es selbst angelegt hat. |
+| **Proton Drive** | mit dem [Programm von Proton selbst](https://developer.proton.me/drive-cli), das SysNet nach einer Frage holt. Du meldest dich im Browser an. Proton verschlüsselt auf deinem Computer und kann die Dateien nicht lesen. |
 | **Anderer Ordner** | ein Netzlaufwerk, eine zweite Platte |
 
-- **Wie oft:** laufend (alle 15 Minuten), täglich, wöchentlich oder monatlich.
-- **Behalten:** anfangs 7 tägliche, 4 wöchentliche und 2 monatliche Backups; so kommst du bis zum letzten Monat zurück. **Höchstens** setzt eine Grenze in GB, die ältesten gehen zuerst.
+- **Wie oft:** laufend (alle 15 Minuten), täglich, wöchentlich oder monatlich, auf Wunsch zu einer festen Stunde, oder nur von Hand. Das Systemabbild entsteht gegen 12:30. Ist der Computer dann aus, folgt das Backup, sobald er läuft.
+- **Behalten:** anfangs 7 tägliche, 4 wöchentliche und 2 monatliche Backups. Oder **drei Kopien**: die neueste, eine bis zu einer Woche alte und eine bis zu fünf Wochen alte; nach der Anlaufzeit ist die älteste immer mindestens eine Woche alt. **Höchstens** setzt eine Grenze in GB, die ältesten gehen zuerst.
+- **Wie viel Platz?** Mit **Schlau** brauchen zehn Versionen kaum mehr als eine, weil nur Änderungen gespeichert werden. Mit **Jedes Mal eine Datei** zählt jede Kopie voll.
 - **Verschlüsselung** ist deine Wahl. Sie passiert auf deinem Computer, bevor etwas ihn verlässt. Schreib das Passwort auf und bewahre es woanders auf: **Ohne es bringt niemand die Dateien zurück.**
 - **Dateien zurückholen:** Reiter **Zurückholen**, Tag und Ordner wählen. Nie wird etwas überschrieben.
 
@@ -671,6 +674,10 @@ Ohne Verschlüsselung enthält die ISO alles, was das System weiß, auch Passwor
 
 - Eine Platte, die immer angesteckt ist, kann ein Erpressungstrojaner mit verschlüsseln. Lege einen zweiten Plan für eine Platte an, die du einmal pro Woche ansteckst.
 - Schlägt die Falle von SysNet an, halten alle Backups an, bis du sie wieder erlaubst, damit gute Kopien nicht ersetzt werden.
+- **Schadsoftware, die erst nach Wochen auffällt:** Geh zu einer Kopie von vorher zurück. Hol das System aus diesem Abbild und deine Dokumente von diesem Tag; Programme, denen du nicht traust, hol nicht zurück. Je älter deine älteste Kopie, desto besser: mindestens einen Monat behalten.
+- **Eine verschlüsselte Platte verschlüsselt das Backup nicht.** Sie schützt den ausgeschalteten Computer. Was von ihr kopiert wird, ist wieder lesbar; schalte deshalb **Verschlüsseln** ein für Google Drive, einen Server und eine USB-Platte, die das Haus verlässt. Proton Drive ist die Ausnahme, es verschlüsselt selbst.
+- **Wenig Platz auf dem Computer?** Lege zwei Pläne an: das Abbild ohne deine persönlichen Dateien, und **Alle meine Dateien** mit **Schlau** auf eine USB-Platte. Der zweite braucht hier kaum Platz und überträgt nach dem ersten Mal nur Änderungen.
+- Abbilder sind groß. Kostenlose Konten sind oft zu klein dafür; am einfachsten ist eine USB-Platte mit exFAT oder ext4, denn FAT32 nimmt keine Datei über 4 GB.
 - Google Drive wird mit [rclone](https://rclone.org/drive/) erreicht. Ohne eigene ID teilst du dir die von rclone, die Google ab April 2027 stark bremst. Eine eigene ist kostenlos und wird auf [rclone.org](https://rclone.org/drive/#making-your-own-client-id) erklärt.
 - Backups über das Internet warten bei einer getakteten Verbindung, und alle warten, solange der Akku unter 40 % ist.
 - Einmal im Monat wird ein kleiner Teil eines schlauen Backups wieder gelesen und geprüft.
@@ -974,6 +981,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | Server deiner Distribution, von Flatpak, `winget` oder Microsoft | welche Updates warten, einmal am Tag |
 | `www.virustotal.com` | nur mit deinem Schlüssel: Fingerabdruck neuer Dateien, und unbekannte Programme, wenn du es erlaubst |
 | Google (`googleapis.com`), dein eigener Server | nur wenn du dafür einen Backup-Plan anlegst |
+| `proton.me` und die Server von Proton | nur wenn du Proton Drive verbindest |
 | `api.anthropic.com` oder `api.openai.com` | nur wenn du eine KI verbindest |
 
 </details>
@@ -981,7 +989,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 ## Grenzen
 
 - Es ist ein Virenschutz mit geliehenen Scannern, keine komplette Sicherheits-Suite: kein Treiber im Kernel, kein Webfilter, kein Virenlabor. Schadsoftware mit Root-Rechten kann sich vollständig davor verstecken. Lass Microsoft Defender eingeschaltet.
-- Backups laufen nur, solange SysNet offen und der Computer wach ist. Das Systemabbild unter Linux hat einen eigenen Timer. Google Drive ist nicht mit jeder Art von Konto getestet, und das Systemabbild von Windows nur so weit, wie ein automatischer Test kommt.
+- Backups laufen nur, solange SysNet offen und der Computer wach ist. Das Systemabbild unter Linux hat einen eigenen Timer. Google Drive und Proton Drive sind nicht mit echten Konten getestet, und das Systemabbild von Windows nur so weit, wie ein automatischer Test kommt.
 - Was zwischen zwei Blicken kommt und geht, kann ihm entgehen. Verbindungen werden alle 3 bis 10 Sekunden gelesen, USB und Kamera alle 5 Sekunden, Autostarts und Anmeldungen alle 5 Minuten (Windows: 15).
 - Programme anderer Benutzer an der Kamera sind nicht sichtbar, und Programme beschreiben sich beim Tondienst selbst. SysNet prüft die laufende Datei, wo es kann.
 - Ein VPN auf dem Router oder IPsec ohne eigenen Adapter wird nicht erkannt.

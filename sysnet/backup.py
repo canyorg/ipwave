@@ -1,39 +1,44 @@
 """Backups: what, where to, how often and for how long. No Qt.
 
 Three ways: "smart" (the program restic: only what changed, encrypted), "single" (one zip, or one encrypted archive) and
-"mirror" (ordinary files on a disk, older versions beside them). Four places: a USB disk, a server over SSH, Google
-Drive (the program rclone), or a folder. Nothing happens before the user has made a backup plan and switched it on.
+"mirror" (ordinary files on a disk, older versions beside them). The places: a USB disk, a server over SSH, Google
+Drive (the program rclone), Proton Drive (Proton's own program), a folder, or, for the image, just this computer. Nothing happens before the user has made a backup plan and switched it on.
 """
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
 import socket
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
 import time
+import urllib.request
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import psutil
 
 from . import block
+from .bridge import Bridge
 from .probe import LINUX, NO_WINDOW, WIN, clean
 from .store import _JsonFile, is_number
 
 IMAGE, ALL, CHOSEN = "image", "all", "chosen"                      # the whole system, the home folder, some folders
 SMART, SINGLE, MIRROR = "smart", "single", "mirror"
-USB, SSH, DRIVE, FOLDER = "usb", "ssh", "drive", "folder"
-WHAT, WAYS, PLACES = (IMAGE, ALL, CHOSEN), (SMART, SINGLE, MIRROR), (USB, SSH, DRIVE, FOLDER)
-RHYTHMS = {"always": 900, "daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
+USB, SSH, DRIVE, PROTON, FOLDER, HERE = "usb", "ssh", "drive", "proton", "folder", "here"      # HERE: the image stays where it was made
+WHAT, WAYS, PLACES = (IMAGE, ALL, CHOSEN), (SMART, SINGLE, MIRROR), (HERE, USB, SSH, DRIVE, PROTON, FOLDER)
+RHYTHMS = {"always": 900, "daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400, "hand": float("inf")}      # hand: only when the user presses the button
 KEEP = {"daily": 7, "weekly": 4, "monthly": 2}                     # every day, every week, and this and the last month
 RETRY, PRUNE, CHECK = 1800, 86400, 30 * 86400
 OPEN = "sysnet"                                                    # the password of a smart backup without encryption: restic always wants one
@@ -41,7 +46,7 @@ HOST = re.compile(r"(?!-)[A-Za-z0-9.:_-]{1,200}")
 USER = re.compile(r"(?!-)[A-Za-z0-9._@\\-]{1,64}")
 FAR = re.compile(r"(?!-)[\w./~@+ -]{1,300}")                       # a path on a server: nothing that a shell or sftp could misunderstand
 UUID = re.compile(r"[0-9A-Za-z-]{4,64}")
-SKIP = (".cache", ".local/share/Trash", ".local/share/sysnet-data/checking", ".local/share/sysnet-data/quarantine", ".local/share/baloo", ".local/share/gvfs-metadata", ".thumbnails", ".npm/_cacache", ".cargo/registry", ".gradle/caches",
+SKIP = (".cache", ".local/share/sysnet-data/proton", ".local/share/Trash", ".local/share/sysnet-data/checking", ".local/share/sysnet-data/quarantine", ".local/share/baloo", ".local/share/gvfs-metadata", ".thumbnails", ".npm/_cacache", ".cargo/registry", ".gradle/caches",
         ".var/app/*/cache", "AppData/Local/Temp", "AppData/Local/Microsoft/Windows/INetCache", "AppData/Local/Microsoft/Windows/WebCache", "AppData/Local/Packages/*/AC/Temp", "AppData/Local/CrashDumps",
         "AppData/Local/sysnet-data/checking", "AppData/Local/sysnet-data/quarantine", "NTUSER.DAT*", "ntuser.dat.LOG*", "*/Cache/Cache_Data", "*/Code Cache", "*/GPUCache")
 KEYS = (".local/share/sysnet-data/keys.json", "AppData/Local/sysnet-data/keys.json")      # only into encrypted backups
@@ -75,15 +80,20 @@ def tidy(p: dict) -> dict | None:
     what, place, way = p["what"], p["place"], one_of(p.get("way"), WAYS, SMART)
     if way == MIRROR and (what == IMAGE or place not in (USB, FOLDER)):
         way = SMART
+    if place == HERE and (what != IMAGE or not LINUX):
+        return None
+    if place == HERE:
+        way = SINGLE
     out = {"id": p["id"] if isinstance(p.get("id"), str) and re.fullmatch(r"[0-9a-f]{12}", p["id"]) else secrets.token_hex(6), "name": text(p.get("name"), 60), "on": p.get("on") is True, "what": what, "way": way, "place": place,
            "paths": [x for x in p.get("paths") or [] if isinstance(x, str) and os.path.isabs(x) and "\n" not in x and len(x) < 2000][:200] if isinstance(p.get("paths"), list) else [],
            "skip": [text(x, 200) for x in p.get("skip") or [] if text(x)][:200] if isinstance(p.get("skip"), list) else [],
-           "home": p.get("home") is not False, "secret": p.get("secret") is not False and way != MIRROR, "every": one_of(p.get("every"), RHYTHMS, "daily"),
-           "keep": {k: number(keep.get(k), 0, 100, n) for k, n in KEEP.items()}, "limit": number(p.get("limit"), 0, 100_000, 0),
+           "home": p.get("home") is not False, "secret": p.get("secret") is not False and way != MIRROR and place != HERE, "every": one_of(p.get("every"), RHYTHMS, "daily"),
+           "keep": {k: number(keep.get(k), 0, 100, n) for k, n in KEEP.items()}, "three": p.get("three") is True and way != MIRROR and place != HERE, "at": number(p.get("at"), 0, 23, -1), "limit": number(p.get("limit"), 0, 100_000, 0),
            "where": {"uuid": text(where.get("uuid"), 64), "label": text(where.get("label"), 60), "folder": text(where.get("folder"), 200), "host": text(where.get("host"), 200), "user": text(where.get("user"), 64),
                      "port": number(where.get("port"), 1, 65535, 22), "path": text(where.get("path"), 300)}}
     if what == IMAGE and out["every"] == "always":
         out["every"] = "weekly"
+    out["wish"] = p.get("wish") is True                             # "back up now" was pressed: the next image goes out at once
     for k in ("tried", "done", "pruned", "checked", "size", "files", "began"):
         out[k] = p[k] if is_number(p.get(k)) and p[k] >= 0 else 0
     out["error"], out["detail"], out["source"] = text(p.get("error"), 30), text(p.get("detail"), 300), text(p.get("source"), 200)
@@ -101,7 +111,7 @@ def flaw(p: dict) -> str:
         return "ssh"
     if p["place"] == FOLDER and not os.path.isabs(w["path"]):
         return "folder"
-    if p["place"] in (USB, DRIVE) and w["folder"] and (not FAR.fullmatch(w["folder"]) or ".." in w["folder"].split("/") or w["folder"].startswith(("/", "~"))):
+    if p["place"] in (USB, DRIVE, PROTON) and w["folder"] and (not FAR.fullmatch(w["folder"]) or ".." in w["folder"].split("/") or w["folder"].startswith(("/", "~"))):
         return "folder"
     if p["way"] == SINGLE and p["secret"] and not LINUX:
         return "single_secret"
@@ -110,17 +120,63 @@ def flaw(p: dict) -> str:
     return ""
 
 
+def outside(p: dict) -> bool:
+    """Does a copy of this plan survive when the disk of this computer dies?"""
+    if p["place"] == FOLDER:
+        return device(p["where"]["path"]) not in {device(str(Path.home())), device(os.environ.get("SystemDrive", "C:") + "\\" if WIN else "/")}
+    return p["place"] != HERE
+
+
+def device(path: str) -> str:
+    """The disk that a path is on; on btrfs several folders are volumes of their own on the same one"""
+    best = ("", "")
+    path = os.path.normcase(os.path.realpath(path))
+    for d in psutil.disk_partitions(all=True):
+        m = os.path.normcase(d.mountpoint)
+        if len(m) > len(best[0]) and (path == m or path.startswith(m.rstrip("/\\") + os.sep)):
+            best = (m, d.device)
+    return best[1]
+
+
+def three(times: list[float]) -> set[float]:
+    """Three backups: the newest, one that is up to a week old and one that is up to five weeks old.
+
+    Counting by the calendar would leave, on the first of a month, nothing that is older than a few days. So the middle
+    one moves on only when it is a week old, and the oldest goes only when it is a month old; its place is then taken by
+    the one from a week ago. After the first weeks there is always one that is at least a week old."""
+    kept: list[float] = []
+    for t in sorted(set(times)):
+        kept.append(t)
+        if len(kept) > 3:
+            month, week, before, new = kept
+            kept.remove(before if new - week < 6.9 * 86400 else week if new - month < 29.5 * 86400 else month)
+    return set(kept)
+
+
+def slot(at: int, now: float) -> float:
+    """The last time that the clock showed this hour"""
+    d = datetime.fromtimestamp(now).replace(hour=at, minute=0, second=0, microsecond=0)
+    return (d if d.timestamp() <= now else d - timedelta(days=1)).timestamp()
+
+
 def due(p: dict, now: float) -> bool:
     if not p["on"] or flaw(p):
         return False
     if p["error"] and now - p["tried"] < RETRY and now >= p["tried"]:
         return False
+    if p["what"] == IMAGE and LINUX and (p["wish"] or p["place"] == HERE):
+        return True                                                # as soon as there is a new one
+    if p["every"] == "hand":
+        return False
+    if p["at"] >= 0 and p["every"] != "always" and not (p["what"] == IMAGE and LINUX):      # at its hour, or as soon as the computer runs again
+        last_time = slot(p["at"], now)
+        return p["done"] > now or p["done"] < last_time and (p["every"] == "daily" or last_time - p["done"] > RHYTHMS[p["every"]] - 43200)
     return not 0 <= now - p["done"] < RHYTHMS[p["every"]] * (0.97 if p["every"] != "always" else 1)
 
 
 def late(p: dict, now: float) -> bool:
     """Is the newest backup much older than it should be?"""
-    return p["on"] and now - (p["done"] or p["began"] or now) > max(2 * 86400, 2.5 * RHYTHMS[p["every"]])
+    return p["on"] and p["every"] != "hand" and now - (p["done"] or p["began"] or now) > max(2 * 86400, 2.5 * RHYTHMS[p["every"]])
 
 
 def survivors(times: list[float], keep: dict) -> set[float]:
@@ -147,18 +203,18 @@ def find(name: str) -> str:
 
 def missing(p: dict) -> list[str]:
     """Programs that this plan needs and that are not there"""
-    need = (["restic"] if p["way"] == SMART else []) + (["rclone"] if p["place"] == DRIVE else []) + (["ssh", "sftp"] if p["place"] == SSH else []) + (["gpg"] if p["way"] == SINGLE and p["secret"] else []) + \
+    need = (["restic"] if p["way"] == SMART else []) + (["rclone"] if p["place"] == DRIVE else []) + (["proton-drive"] if p["place"] == PROTON else []) + (["ssh", "sftp"] if p["place"] == SSH else []) + (["gpg"] if p["way"] == SINGLE and p["secret"] else []) + \
         (["rear"] if p["what"] == IMAGE and LINUX else [])
     if p["what"] == IMAGE and WIN:
         need = []
-    return [n for n in need if not (find(n) or n == "rear" and shutil.which("rear", path="/usr/sbin:/usr/bin:/sbin"))]
+    return [n for n in need if not (find(n) or n == "proton-drive" and proton() or n == "rear" and shutil.which("rear", path="/usr/sbin:/usr/bin:/sbin"))]
 
 
-def call(cmd: list[str], env=None, text="", timeout=120.0, cancel=None, each=None, feed=None) -> tuple[int, str, str]:
+def call(cmd: list[str], env=None, text="", timeout=120.0, cancel=None, each=None, feed=None, cwd=None) -> tuple[int, str, str]:
     """(exit code, output, errors). each(line): the output as it comes. feed(pipe): writes the input."""
     full = {**os.environ, **({} if WIN else {"LC_ALL": "C.UTF-8"}), **(env or {})}
     try:
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=full, **NO_WINDOW)
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=full, cwd=cwd, **NO_WINDOW)
     except OSError as e:
         return -1, "", str(e)
     over, errors, out = threading.Event(), [], []
@@ -256,6 +312,7 @@ class Work:
     def __init__(self, plan: dict, folder: Path, password="", cancel=None, tell=None, clock=time.time, find_disks=None):
         self.p, self.folder, self.password = plan, Path(folder), password if plan["secret"] else OPEN
         self.cancel, self._tell, self._clock, self._disks = cancel or threading.Event(), tell or (lambda percent, text: None), clock, find_disks or disks
+        self._bridge: Bridge | None = None
         self.unread, self.sizes = 0, {}
         self.tag = "sysnet-" + plan["id"]
 
@@ -354,6 +411,8 @@ class Work:
         self._tell(0, "")
         if self.p["what"] == IMAGE and WIN:
             return self.windows_image()
+        if self.p["place"] == HERE:                                # the root part has done the work
+            return {"size": os.path.getsize(self.sources()[0]), "files": 1, "unread": 0}
         return {SMART: self.smart, SINGLE: self.single, MIRROR: self.mirror}[self.p["way"]]()
 
     def windows_image(self) -> dict:
@@ -377,6 +436,10 @@ class Work:
         w = self.p["where"]
         if self.p["place"] in (USB, FOLDER):
             return os.path.join(self.near(), "smart-" + self.p["id"])
+        if self.p["place"] == PROTON:
+            if not self._bridge:
+                self._bridge = Bridge(ProtonStore(self, f"{self.far()}/smart-{self.p['id']}"), Trouble)
+            return self._bridge.address
         if self.p["place"] == DRIVE:
             return f"rclone:sysnet:{self.far()}/smart-{self.p['id']}"
         path = f"{self.far()}/smart-{self.p['id']}"
@@ -392,16 +455,36 @@ class Work:
             extra = ["-o", option("sftp.command=" + " ".join([quoted(find("ssh")), *self.ssh_options(), "-p", str(w["port"]), "-l", w["user"], w["host"], "-s", "sftp"]))]
         if self.p["place"] == DRIVE:
             extra = ["-o", option("rclone.program=" + quoted(find("rclone")))]
-        return call([find("restic"), *extra, *args], {"RESTIC_REPOSITORY": self.repository(), "RESTIC_PASSWORD": self.password, "RESTIC_CACHE_DIR": str(cache), "RCLONE_CONFIG": str(rclone_file(self.folder)), "RESTIC_PROGRESS_FPS": "1"},
-                    timeout=timeout, cancel=self.cancel, each=each)
+        where, cancel, more = self.repository(), self.cancel, {}
+        if self._bridge:
+            extra, more, cancel, self._bridge.error = ["-o", "rest.connections=2"], {"RESTIC_PACK_SIZE": "64"}, _Either(self), None
+        code, out, said = call([find("restic"), *extra, *args], {"RESTIC_REPOSITORY": where, **more, "RESTIC_PASSWORD": self.password, "RESTIC_CACHE_DIR": str(cache), "RCLONE_CONFIG": str(rclone_file(self.folder)), "RESTIC_PROGRESS_FPS": "1"},
+                    timeout=timeout, cancel=cancel, each=each)
+        if code and self._bridge and self._bridge.error and not self.cancel.is_set():
+            raise self._bridge.error if isinstance(self._bridge.error, Trouble) else Trouble("failed", str(self._bridge.error))
+        return code, out, said
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        if self._bridge:
+            self._bridge.close()
+            self._bridge = None
 
     def judge(self, code: int, said: str) -> Trouble:
         """What went wrong, in one of a few words"""
         low = said.lower()
         if self.cancel.is_set():
             return Trouble("stopped")
+        if self.p["place"] == PROTON and any(w in low for w in ("need to login", "need to log in", "session expired", "invalid refresh token", "not logged in")):
+            (self.folder / "proton.ok").unlink(missing_ok=True)
+            return Trouble("proton")
         for key, words in (("password", ("wrong password", "no key found")), ("hostkey", ("host key verification failed", "host identification has changed")), ("login", ("permission denied (", "too many authentication", "permission denied, please")),
-                           ("signin", ("find section in config", "invalid_grant", "token has been expired", "failed to get token", "empty token")), ("full", ("no space left", "not enough space", "disk full", "storagequotaexceeded", "quota exceeded")),
+                           ("signin", ("find section in config", "invalid_grant", "token has been expired", "failed to get token", "empty token")), ("full", ("no space left", "not enough space", "disk full", "storagequotaexceeded", "quota exceeded", "storage quota", "insufficient storage", "storage is full")),
                            ("locked", ("already locked",)), ("offline", ("could not resolve", "no route to host", "connection timed out", "connection refused", "network is unreachable", "no such host", "i/o timeout", "connection reset"))):
             if any(w in low for w in words):
                 return Trouble(key, last(said))
@@ -444,11 +527,22 @@ class Work:
         self.check_cancel()
         self._tell(99, "")
         prune = now - p["pruned"] > PRUNE
+        if p["three"]:
+            snaps = self.snapshots()
+            stay = three([s["at"] for s in snaps])
+            if gone := [s["id"] for s in snaps if s["at"] not in stay]:
+                code, _, said = self.restic("forget", *gone, *(["--prune"] if prune else []), timeout=86400)
+                if code:
+                    raise self.judge(code, said)
+            return self.after(found, now, prune)
         keep = [f"--keep-{k}={n}" for k, n in p["keep"].items() if n]
         code, _, said = self.restic("forget", "--tag", self.tag, "--group-by", "tags", "--keep-last", "1", *(["--keep-hourly", "24", "--keep-within", "3h"] if p["every"] == "always" else []), *keep, *(["--prune"] if prune else []), timeout=86400)
         if code:
             raise self.judge(code, said)
-        size = self.shrink()
+        return self.after(found, now, prune)
+
+    def after(self, found: dict, now: float, prune: bool) -> dict:
+        p, size = self.p, self.shrink()
         out = {"size": size, "files": int(found.get("total_files_processed") or 0), "unread": self.unread, "pruned": now if prune else p["pruned"], "checked": p["checked"]}
         if now - p["checked"] > CHECK:                             # once a month a part of the data is really read again
             code, _, said = self.restic("check", "--read-data-subset=3%", timeout=86400)
@@ -482,6 +576,9 @@ class Work:
     def snapshots(self) -> list[dict]:
         """[{"id", "at", "name"}], the newest first"""
         p = self.p
+        if p["place"] == HERE:
+            image = newest_image()
+            return [{"id": image.name, "at": image.stat().st_mtime, "name": image.name}] if image else []
         if p["way"] == SMART:
             code, out, said = self.restic("snapshots", "--json", "--tag", self.tag, "--no-lock", timeout=300)
             if code:
@@ -517,8 +614,9 @@ class Work:
         near = self.near() if p["place"] in (USB, FOLDER) else ""
         work = near or str(self.folder / "backup-work")
         os.makedirs(work, mode=0o700, exist_ok=True)
-        for old in Path(work).glob("*.part"):                      # left behind by a power cut
-            old.unlink(missing_ok=True)
+        for old in Path(work).iterdir():                           # left behind by a power cut
+            if old.name.endswith(".part") or not near and DONE.fullmatch(old.name):
+                old.unlink(missing_ok=True)
         part = os.path.join(work, name + ".part")
         plain_image = p["what"] == IMAGE and not p["secret"]
         try:
@@ -616,10 +714,73 @@ class Work:
                 if step := "/".join(folder.split("/")[:i]):
                     steps.append(f'-mkdir "{step}"')
             code, _, said = self.sftp(*steps, f'put "{here}" "{folder}/{name}.part"', f'rename "{folder}/{name}.part" "{folder}/{name}"', timeout=7 * 86400)
+        elif self.p["place"] == PROTON:
+            return self.send_proton(path, name)
         else:
             code, _, said = self.rclone("copyto", path, f"sysnet:{folder}/{name}", timeout=7 * 86400)
         if code:
             raise self.judge(code, said)
+
+    # -- Proton Drive, with Proton's own program
+
+    def proton(self, *args: str, timeout=600.0, cwd=None):
+        """Its answer, read from JSON; raises Trouble"""
+        code, out, said = call([proton(), *args, "--json"], {"PROTON_DRIVE_LOG_LEVEL": "WARNING"}, timeout=timeout, cancel=self.cancel, cwd=cwd)
+        try:
+            answer = json.loads(out) if out.strip() else None
+        except ValueError:
+            answer = None
+        if isinstance(answer, dict) and answer.get("failedItems"):
+            bad = answer.get("failures")
+            raise self.judge(1, str(bad[0].get("error")) if isinstance(bad, list) and bad and isinstance(bad[0], dict) else said)
+        if code or answer is None:
+            raise self.judge(code or 1, said or out)
+        return answer
+
+    def proton_list(self, folder: str) -> list[dict]:
+        """[{"uid", "name", "type", "size"}] of a folder"""
+        rows = self.proton("filesystem", "list", folder)
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            name = r.get("name") if isinstance(r, dict) else None
+            name = name.get("value") if isinstance(name, dict) and name.get("ok") else name
+            if isinstance(name, str) and isinstance(r.get("uid"), str) and re.fullmatch(r"[\w=+~.-]{5,300}", r["uid"]):
+                last_one = r.get("activeRevision") if isinstance(r.get("activeRevision"), dict) else {}
+                size = last_one.get("claimedSize", r.get("totalStorageSize"))
+                out.append({"uid": r["uid"], "name": name, "type": r.get("type"), "size": int(size) if is_number(size) and size >= 0 else 0})
+        return out
+
+    def proton_folder(self, make=False, at="") -> str:
+        """The folder of the backups; "" when it is not there"""
+        parts, at = (at or self.far()).split("/"), "/my-files"
+        for part in parts:
+            if not any(r["name"] == part and r["type"] == "folder" for r in self.proton_list(at)):
+                if not make:
+                    return ""
+                self.proton("filesystem", "create-folder", at, part)
+            at += "/" + part
+        return at
+
+    def send_proton(self, path: str, name: str):
+        """It takes the name from the file, so the file gets its final name first. A link is enough for the image, which is large."""
+        folder, size = self.proton_folder(make=True), os.path.getsize(path)
+        if path.endswith(".part"):
+            place = Path(path).parent
+            os.replace(path, place / name)
+        else:
+            place = Path(path).parent / "send"                     # beside the image, because links do not reach across volumes
+            shutil.rmtree(place, ignore_errors=True)
+            place.mkdir(mode=0o700)
+            os.link(path, place / name)
+        try:
+            self._tell(-1, "Proton Drive")
+            self.proton("filesystem", "upload", name, folder, "--file-conflict-strategy", "create-new-revision", "--skip-thumbnails", timeout=7 * 86400, cwd=str(place))
+            if not any(r["name"] == name and r["size"] in (0, size) for r in self.proton_list(folder)):
+                raise Trouble("failed", "Proton Drive: " + name)
+        finally:
+            (place / name).unlink(missing_ok=True)
+            if place.name == "send":
+                shutil.rmtree(place, ignore_errors=True)
 
     def singles(self) -> dict[str, float]:
         """{name: when} of this plan's files at the target"""
@@ -632,6 +793,9 @@ class Work:
             if code and "no such file" not in said.lower() and "not found" not in said.lower():
                 raise self.judge(code, said)
             rows = [(f[-1].rsplit("/", 1)[-1], int(f[4])) for line in out.splitlines() if len(f := line.split()) >= 9 and f[4].isdigit()]
+        elif self.p["place"] == PROTON:
+            folder = self.proton_folder()
+            rows = [(r["name"], r["size"]) for r in (self.proton_list(folder) if folder else []) if r["type"] == "file"]
         else:
             code, out, said = self.rclone("lsf", "--format", "sp", "--separator", "|", f"sysnet:{self.far()}")
             if code and "not found" not in said.lower():
@@ -649,7 +813,7 @@ class Work:
 
     def tidy_singles(self):
         found = self.singles()
-        stay = survivors(list(found.values()), self.p["keep"])
+        stay = three(list(found.values())) if self.p["three"] else survivors(list(found.values()), self.p["keep"])
         for name, at in sorted(found.items(), key=lambda x: x[1]):
             over = self.p["limit"] and sum(self.sizes.values()) > self.p["limit"] * 10**9 and at != max(found.values())
             if at not in stay or over:
@@ -661,6 +825,12 @@ class Work:
             Path(self.near(), name).unlink(missing_ok=True)
         elif self.p["place"] == SSH:
             self.sftp(f'rm "{self.far()}/{name}"')
+        elif self.p["place"] == PROTON:                            # by its number, so that never another file with this name goes
+            for r in self.proton_list(self.proton_folder()):
+                if r["name"] == name and r["type"] == "file":
+                    done = self.proton("filesystem", "trash", f"{self.proton_folder()}/{r['uid']}")
+                    if isinstance(done, list) and all(isinstance(x, dict) and x.get("ok") for x in done):
+                        self.proton("filesystem", "delete", f"/trash/{r['uid']}")          # the trash would count as used space
         else:
             self.rclone("deletefile", f"sysnet:{self.far()}/{name}")
 
@@ -747,11 +917,21 @@ class Work:
             base = os.path.join(self.near(), *(("current",) if id == "current" else ("older", os.path.basename(id))))
             shutil.copytree(base, where, dirs_exist_ok=True, symlinks=True)
         else:
+            if p["place"] == HERE:
+                image = newest_image()
+                if not image or image.name != id:
+                    raise Trouble("no_image")
+                shutil.copyfile(image, where / id)
+                return 1
             if not DONE.fullmatch(id):
                 raise Trouble("damaged")
             path = str(where / id)
             if p["place"] in (USB, FOLDER):
                 shutil.copyfile(os.path.join(self.near(), id), path)
+            elif p["place"] == PROTON:
+                self.proton("filesystem", "download", f"{self.proton_folder()}/{id}", str(where), timeout=7 * 86400)
+                if not os.path.isfile(path):
+                    raise Trouble("failed", id)
             else:
                 here = path.replace("\\", "/")
                 code, _, said = self.sftp(f'get "{self.far()}/{id}" "{here}"', timeout=7 * 86400) if p["place"] == SSH else self.rclone("copyto", f"sysnet:{self.far()}/{id}", path, timeout=7 * 86400)
@@ -807,6 +987,48 @@ def host_name() -> str:
     return re.sub(r"[^A-Za-z0-9-]", "", socket.gethostname().split(".")[0])[:30] or "computer"
 
 
+class _Either:
+    """Ends restic when the user wants it, and also when Proton says no: otherwise restic would go on trying for a quarter of an hour"""
+
+    def __init__(self, work):
+        self.work = work
+
+    def is_set(self) -> bool:
+        b = self.work._bridge
+        return self.work.cancel.is_set() or bool(b and isinstance(b.error, Trouble) and b.error.key in ("proton", "full", "stopped"))
+
+
+class ProtonStore:
+    """What the bridge needs: folders and files of one backup at Proton"""
+
+    def __init__(self, work, base: str):
+        self.work, self.base, self._made = work, base, set()
+
+    def _at(self, kind: str) -> str:
+        return f"{self.base}/{kind}" if kind else self.base
+
+    def listed(self, kind: str) -> dict[str, int]:
+        folder = self.work.proton_folder(at=self._at(kind))
+        return {r["name"]: r["size"] for r in self.work.proton_list(folder) if r["type"] == "file"} if folder else {}
+
+    def make(self, kind: str):
+        if kind not in self._made:
+            self.work.proton_folder(make=True, at=self._at(kind))
+            self._made.add(kind)
+
+    def put(self, path: Path, kind: str):
+        self.work.proton("filesystem", "upload", path.name, f"/my-files/{self._at(kind)}", "--file-conflict-strategy", "create-new-revision", "--skip-thumbnails", timeout=86400, cwd=str(path.parent))
+
+    def get(self, kind: str, name: str, target: Path):
+        self.work.proton("filesystem", "download", f"/my-files/{self._at(kind)}/{name}", str(target), timeout=86400)
+
+    def drop(self, kind: str, name: str):
+        """The name is the checksum of the content, so there is no second one like it, in the trash neither"""
+        done = self.work.proton("filesystem", "trash", f"/my-files/{self._at(kind)}/{name}")
+        if isinstance(done, list) and all(isinstance(x, dict) and x.get("ok") for x in done):
+            self.work.proton("filesystem", "delete", f"/trash/{name}")
+
+
 def newest_image(folder: Path | None = None) -> Path | None:
     """The finished image that the root part left for the user"""
     try:
@@ -826,6 +1048,91 @@ def image_news(folder: Path | None = None) -> dict:
 
 
 # --------------------------------------------------------- server and Drive
+
+PROTON_VERSION = "0.9.0"
+PROTON_FILES = {("linux", "x86_64"): ("linux-x64/proton-drive", "3533025ba69ae112b64e3e01fbcc1ad0688136a4043f6cf6a72886967d85fdcd9ec235479c2e113171614be5225bfba93427509a05ca5aa6071d924fa7e91ca8"),
+                ("linux", "aarch64"): ("linux-arm64/proton-drive", "c8d5a6b174e57f06d05cb5483400b9963faf58e743b6b33706bb73ecff718047ffce6b439994255b94b5b226b90d2e91bef7418ec96c1c3f5d8bf39b6cd01321"),
+                ("win32", "amd64"): ("windows-x64/proton-drive.exe", "c68f2725b21bd8eddf83b816a059beeab4f1d2f0bb459e6bb53d1b1b972ea971e9d9f191d9cb2aa41f6560c04936aa60f28bb6382191cb0e4e51dd41d36c8bed")}
+
+
+def proton_folder() -> Path:
+    base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_DATA_HOME")
+    return Path(base or Path.home() / ".local/share") / "sysnet-data" / "proton"
+
+
+def proton() -> str:
+    """Proton's own program: installed by the user, or the one that SysNet fetched, which is compared with its checksum before every start"""
+    if there := find("proton-drive"):
+        return there
+    there, want = proton_folder() / ("proton-drive.exe" if WIN else "proton-drive"), proton_file()[1]
+    try:
+        s = there.stat()
+        if _checked.get(str(there)) != (s.st_mtime_ns, s.st_size, s.st_ino):
+            if not want or hash_of(there) != want:
+                return ""
+            _checked[str(there)] = (s.st_mtime_ns, s.st_size, s.st_ino)
+        return str(there)
+    except OSError:
+        return ""
+
+
+_checked: dict = {}
+
+
+def proton_file() -> tuple[str, str]:
+    """(address, SHA-512) for this computer, or two empty texts"""
+    path, want = PROTON_FILES.get((sys.platform, platform.machine().lower()), ("", ""))
+    return f"https://proton.me/download/drive/cli/{PROTON_VERSION}/{path}" if path else "", want
+
+
+def hash_of(path: Path) -> str:
+    h = hashlib.sha512()
+    with open(path, "rb") as f:
+        while part := f.read(4 << 20):
+            h.update(part)
+    return h.hexdigest()
+
+
+def fetch_proton(cancel=None) -> str:
+    """Gets Proton's program from Proton. What does not have the known checksum is thrown away."""
+    address, want = proton_file()
+    if not address:
+        raise Trouble("tools", "proton-drive")
+    folder = proton_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    fresh, there = folder / "fresh", folder / ("proton-drive.exe" if WIN else "proton-drive")
+    fresh.unlink(missing_ok=True)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "sysnet-monitoring"}), timeout=60) as r, open(fresh, "xb") as f:      # nosec B310: the address is fixed
+            size = 0
+            while part := r.read(1 << 20):
+                size += len(part)
+                if size > 600 << 20 or cancel and cancel.is_set():
+                    raise Trouble("stopped")
+                f.write(part)
+        if hash_of(fresh) != want:
+            raise Trouble("damaged_program", "proton-drive")
+        os.chmod(fresh, 0o700)
+        os.replace(fresh, there)
+    except OSError as e:
+        raise Trouble("offline", str(e)) from None
+    finally:
+        fresh.unlink(missing_ok=True)
+    return str(there)
+
+
+def connect_proton(folder: Path, cancel=None):
+    """Proton's sign-in page opens in the browser. Its program keeps the session in the keyring; SysNet never sees the password."""
+    program = proton() or fetch_proton(cancel)
+    code, out, said = call([program, "auth", "login"], {"PROTON_DRIVE_LOG_LEVEL": "WARNING"}, timeout=300, cancel=cancel)
+    if code:
+        raise Trouble("stopped" if cancel and cancel.is_set() else "proton", last(said) or last(out))
+    (Path(folder) / "proton.ok").write_text("")
+
+
+def proton_ready(folder: Path) -> bool:
+    return bool(proton()) and (Path(folder) / "proton.ok").exists()
+
 
 def fingerprints(host: str, port: int) -> tuple[list[str], str]:
     """(fingerprints to compare, lines for known_hosts) of a server; raises Trouble"""
@@ -962,13 +1269,18 @@ class Plans(_JsonFile):
 
         def tell(percent, text):
             self.now = {"id": id, "percent": percent, "text": clean(text, 300)}
-        p["tried"] = round(self._clock())
+        p["tried"] = int(self._clock())
         source = ""
         try:
             if p["what"] == IMAGE and LINUX and (image := newest_image()):
                 source = image.name + str(image.stat().st_mtime_ns)
-            result = make(p, self.folder, password, self.cancel, tell, **more).run()
-            p.update(done=round(self._clock()), error="unread" if result.get("unread") else "", detail=str(result.get("unread") or ""), source=source, **{k: result[k] for k in ("size", "files", "pruned", "checked") if k in result})
+            work = make(p, self.folder, password, self.cancel, tell, **more)
+            try:
+                result = work.run()
+            finally:
+                if isinstance(work, Work):
+                    work.close()
+            p.update(done=int(self._clock()), wish=False, error="unread" if result.get("unread") else "", detail=str(result.get("unread") or ""), source=source, **{k: result[k] for k in ("size", "files", "pruned", "checked") if k in result})
         except Trouble as e:
             p.update(error=e.key, detail=e.detail)
         except Exception as e:                                     # one odd file system must not end the backups for good
@@ -978,11 +1290,11 @@ class Plans(_JsonFile):
         with self.lock:
             now = self.get(id)                                     # the user may have changed or removed it meanwhile
             if now:
-                self.put({**now, **{k: p[k] for k in ("tried", "done", "error", "detail", "source", "size", "files", "pruned", "checked")}})
+                self.put({**now, **{k: p[k] for k in ("tried", "done", "error", "detail", "source", "size", "files", "pruned", "checked", "wish")}})
         return p
 
     def summary(self) -> tuple[str, dict]:
-        """("off", "good", "late" or "bad", the plan that matters most) for the security window"""
+        """("off", "good", "here" (no copy outside this computer), "late" or "bad", the plan that matters most) for the security window"""
         plans, now = [p for p in self.listed() if p["on"]], self._clock()
         if not plans:
             return "off", {}
@@ -992,7 +1304,10 @@ class Plans(_JsonFile):
         for p in plans:
             if p["error"] not in ("", "unread", "unplugged", "stopped", "click"):
                 return "bad", p
-        return ("good" if any(p["done"] for p in plans) else "late"), max(plans, key=lambda p: p["done"])
+        best = max(plans, key=lambda p: p["done"])
+        if not best["done"]:
+            return "late", best
+        return ("good" if any(outside(p) for p in plans) else "here"), best
 
 
 def new_password() -> str:

@@ -120,10 +120,28 @@ def main():
     subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "sysnet/block.py", "anna@127.0.0.1:/tmp/block.py"], check=True)
     block = "sudo /usr/bin/python3 -I /tmp/block.py "
     m.ssh(block + "install image", timeout=900)
-    m.ssh(block + "image weekly home $(id -u)")
+    if not SECURE:                                # a home folder that is too big: with it there is no room, without it the image is made all the same
+        m.ssh("head -c 7500M /dev/urandom > ~/film.mkv; sync", timeout=600)
+        m.ssh(block + "image weekly home $(id -u) now")
+        for _ in range(60):
+            time.sleep(2)
+            news = json.loads(m.ssh("cat /var/lib/sysnet-image/state.json", check=False) or "{}")
+            if news.get("state") not in (None, "running"):
+                break
+        assert news.get("state") == "space", news
+        m.ssh(block + "image weekly nohome $(id -u) now")
+        for _ in range(300):
+            time.sleep(3)
+            news = json.loads(m.ssh("cat /var/lib/sysnet-image/state.json", check=False) or "{}")
+            if news.get("state") not in (None, "running", "space"):
+                break
+        assert news.get("state") == "done", news
+        say("only the system, beside a big home folder:", news)
+        m.ssh("rm ~/film.mkv; sync; sudo btrfs filesystem sync / || true")
+        m.ssh(block + "image clean")
+    m.ssh(block + "image weekly home $(id -u) now")
     say(m.ssh("systemctl list-timers sysnet-image.timer --no-pager | head -2"))
     began = time.time()
-    m.ssh(block + "image now")
     state = {}
     while time.time() - began < 1500:
         time.sleep(5)
@@ -137,6 +155,8 @@ def main():
     subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "anna@127.0.0.1:/var/lib/sysnet-image/out/" + state["name"], iso], check=True)
     before = m.ssh("sudo sha256sum /etc/passwd /etc/shadow /etc/proof.conf | sha256sum; rpm -qa | sort | sha256sum")
     m.ssh(block + "image off")
+    assert m.ssh("ls /var/lib/sysnet-image/out"), "the image is gone with its timer"
+    m.ssh(block + "image clean")
     assert not m.ssh("ls /etc/systemd/system/sysnet-image.timer /var/lib/sysnet-image 2>/dev/null", check=False), "switched off, but something stays"
     m.off()
 

@@ -778,7 +778,7 @@ def set_hard(groups: list[str]):
 
 # ---------------------------------------------- an image of the whole system
 
-EVERY = {"daily": "*-*-* 12:30:00", "weekly": "Sun *-*-* 12:30:00", "monthly": "*-*-01 12:30:00"}
+EVERY = {"daily": "*-*-* 12:30:00", "weekly": "Sun *-*-* 12:30:00", "monthly": "*-*-01 12:30:00", "hand": ""}      # hand: only when the user asks for one
 IMAGE_SERVICE = """[Unit]
 Description=SysNet Monitoring: a bootable image of this system
 
@@ -812,18 +812,29 @@ def set_image(o: dict | None):
     if o:
         put(helper_file(), Path(__file__).read_bytes(), 0o755)
         put(units / "sysnet-image.service", IMAGE_SERVICE.encode(), 0o644)
+        if not EVERY[o["every"]]:
+            if (units / "sysnet-image.timer").exists():
+                tool("systemctl", "disable", "--now", "sysnet-image.timer", check=False)
+                (units / "sysnet-image.timer").unlink(missing_ok=True)
+            tool("systemctl", "daemon-reload")
+            return
         put(units / "sysnet-image.timer", IMAGE_TIMER.format(when=EVERY[o["every"]]).encode(), 0o644)
         tool("systemctl", "daemon-reload")
         tool("systemctl", "enable", "--now", "sysnet-image.timer")
         tool("systemctl", "restart", "sysnet-image.timer")
-    elif (units / "sysnet-image.timer").exists():
+    elif (units / "sysnet-image.service").exists():
         tool("systemctl", "disable", "--now", "sysnet-image.timer", check=False)
         tool("systemctl", "stop", "sysnet-image.service", check=False)
         for name in ("sysnet-image.timer", "sysnet-image.service"):
             (units / name).unlink(missing_ok=True)
         tool("systemctl", "daemon-reload", check=False)
-        if image_folder().is_dir() and not image_folder().is_symlink():
-            shutil.rmtree(image_folder(), ignore_errors=True)
+        shutil.rmtree(image_folder() / "work", ignore_errors=True)            # half an image; the finished one stays, it may be the only backup
+
+
+def drop_image():
+    """Deletes the finished image as well"""
+    if image_folder().is_dir() and not image_folder().is_symlink():
+        shutil.rmtree(image_folder(), ignore_errors=True)
 
 
 def mounts(text: str | None = None) -> list[tuple[str, str, str]]:
@@ -855,6 +866,16 @@ def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, s
     return "\n".join(lines) + "\n"
 
 
+def system_size(places: list[str]) -> int:
+    """Bytes on these disks without the users' files. The disk itself cannot say that: /home is often on the same one."""
+    out = [f"--exclude={p}" for p in ("/home", str(image_folder()), "/var/tmp", "/tmp", "/swapfile", "/swap.img")]
+    r = subprocess.run(["du", "-scx", "--block-size=1", *out, *places], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+    try:                                          # files that vanish meanwhile make du complain, the sum is there all the same
+        return int(r.stdout.splitlines()[-1].split()[0])
+    except (IndexError, ValueError):
+        raise Failed("du: " + (r.stderr.strip().splitlines() or ["no answer"])[-1][:200]) from None
+
+
 def image_state(**what):
     put(image_folder() / "state.json", json.dumps({"at": round(time.time()), **what}).encode(), 0o644)
 
@@ -873,7 +894,7 @@ def image_run() -> int:
         mounted = mounts()
         root = next((d for w, _, d in mounted if w == "/"), "")
         places = {os.stat(w).st_dev: w for w, kind, d in mounted if (w in ("/", "/boot", "/boot/efi") or w == "/home" and o["home"]) and not (kind == "btrfs" and d == root and w != "/")}
-        used = sum((s := os.statvfs(w)).f_frsize * (s.f_blocks - s.f_bfree) for w in places.values())
+        used = sum((s := os.statvfs(w)).f_frsize * (s.f_blocks - s.f_bfree) for w in places.values()) if o["home"] else system_size([w for w in places.values()])
         free = min((s := os.statvfs(p)).f_frsize * s.f_bavail for p in (base, "/var/tmp"))
         need = int(used * 1.1)                       # packed to about half, and for a moment it is there twice
         image_state(state="running", used=used)
@@ -1214,6 +1235,7 @@ def command(args: list[str]):
             options["net"] = {**options["net"], "wifi": "on"}
         set_options(options, dict(NOTHING))
         set_power(False)                          # also when the list of options was lost
+        drop_image()
     elif len(args) == 2 and args[0] == "view":
         options = read_options()
         user = None if args[1] == "off" else int(args[1])
@@ -1259,16 +1281,23 @@ def command(args: list[str]):
     elif args == ["image", "off"]:
         options = read_options()
         set_options(options, {**options, "image": None})
+    elif args == ["image", "clean"]:
+        options = read_options()
+        if options["image"]:
+            set_options(options, {**options, "image": None})
+        drop_image()
     elif args == ["image", "now"]:
         if not read_options()["image"]:
             raise Failed("images are switched off")
         tool("systemctl", "start", "--no-block", "sysnet-image.service")
-    elif len(args) == 4 and args[0] == "image" and args[1] in EVERY and args[2] in ("home", "nohome") and re.fullmatch(r"[0-9]{1,10}", args[3]):
+    elif len(args) in (4, 5) and args[4:] in ([], ["now"]) and args[0] == "image" and args[1] in EVERY and args[2] in ("home", "nohome") and re.fullmatch(r"[0-9]{1,10}", args[3]):
         options = read_options()
         new = {"every": args[1], "home": args[2] == "home", "user": int(args[3])}
         if not is_image(new):
             raise Failed("bad user")
         set_options(options, {**options, "image": new})
+        if args[4:]:                              # the first one at once, with one password for both
+            tool("systemctl", "start", "--no-block", "sysnet-image.service")
     elif len(args) >= 2 and args[0] == "harden":
         set_hard([] if args[1:] == ["off"] else args[1:])
     elif len(args) == 3 and args[0] == "boot" and args[1] in ("on", "off") and args[2] in OPTIONAL:
@@ -1297,7 +1326,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | image daily|weekly|monthly home|nohome UID | image now|off | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | image daily|weekly|monthly|hand home|nohome UID [now] | image now|off|clean | reset")
 
 
 # --------------------------------------------------- the service behind the full view

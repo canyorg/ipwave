@@ -45,6 +45,8 @@ jobs:
           sudo apt-get install -y openssh-server gnupg > /dev/null
           echo "::notice::$(restic version | cut -c1-40) / $(rclone version | head -1)"
       - run: pytest -q -s
+      - name: Proton's own program, as SysNet gets it
+        run: python tests/proton.py
       - run: xvfb-run -a sysnet --smoke-test
       - name: Block and unblock for real
         run: |
@@ -277,6 +279,8 @@ jobs:
         continue-on-error: true
       - run: python -c "from sysnet import backup; print('::notice::programs for backups', backup.find('restic'), backup.find('rclone'), backup.find('ssh'), 'disks', backup.disks())"
       - run: pytest -q -s
+      - name: Proton's own program, as SysNet gets it
+        run: python tests/proton.py
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real
         run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
