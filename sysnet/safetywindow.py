@@ -10,10 +10,10 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMenu, Q
                                QWidget)
 
 from . import app as A
-from . import block, conns, health, lan, net
+from . import block, conns, health, lan, net, updates
 from .conns import Flow
 from .i18n import T
-from .qsafe import plain, popup
+from .qsafe import QMessageBox, plain, popup
 
 COLORS = {health.GOOD: A.GOOD, health.MID: A.MAYBE, health.BAD: A.WARN, health.UNKNOWN: A.DIM}
 
@@ -53,7 +53,7 @@ class SafetyWindow(QDialog):
         self.checks: list[health.Check] = []
         self.shown: list = []
         self.devices: list[lan.Device] = []
-        for name, make in zip(T["safety_tabs"].split("|"), (self._score_tab, self._program_tab, self._lan_tab)):
+        for name, make in zip([*T["safety_tabs"].split("|"), T["u_tab"]], (self._score_tab, self._program_tab, self._lan_tab, self._update_tab)):
             self.tabs.addTab(make(), name)
         self.tabs.setCurrentIndex(tab)
         box = QVBoxLayout(self)
@@ -68,10 +68,89 @@ class SafetyWindow(QDialog):
         self.fill_checks()
         self.fill_programs()
         self.fill_devices()
+        self.fill_updates()
 
     def closeEvent(self, e):
         self._tick.stop()
         super().closeEvent(e)
+
+    # -- updates
+
+    def _update_tab(self) -> QWidget:
+        page, note = QWidget(), QLabel(T["u_note"])
+        note.setWordWrap(True)
+        self.update_head, self.sysnet_head = QLabel(), QLabel()
+        for w in (self.update_head, self.sysnet_head):
+            w.setWordWrap(True)
+            w.setTextFormat(Qt.TextFormat.PlainText)
+        self.update_again = button(T["check_again"], lambda: self.panel.look_for_updates(by_hand=True))
+        self.get_sysnet = button(T["u_get"], lambda: A.QDesktopServices.openUrl(A.QUrl(updates.RELEASES)))
+        self.update_table = A.HistoryWindow._table(T["u_cols"], stretch=0)
+        self.update_table.setSelectionMode(A.QTableWidget.SelectionMode.ExtendedSelection)
+        self.update_table.itemSelectionChanged.connect(self.name_updates)
+        self.install_all, self.install_safe = button(T["u_all"], lambda: self.install("all")), button(T["u_safe"], lambda: self.install("security"))
+        self.install_chosen, self.install_flatpak = button(T["u_chosen"], lambda: self.install("chosen")), button(T["u_flatpak"], lambda: self.install("flatpak"))
+        self.open_windows = button(T["u_windows"], lambda: A.QDesktopServices.openUrl(A.QUrl("ms-settings:windowsupdate")))
+        self.update_command = button(T["copy_cmd"], lambda: QGuiApplication.clipboard().setText(self.panel.waiting.command if self.panel.waiting else ""))
+        box, top, own, low = QVBoxLayout(page), QHBoxLayout(), QHBoxLayout(), QHBoxLayout()
+        box.addWidget(note)
+        top.addWidget(self.update_head, 1)
+        top.addWidget(self.update_again)
+        own.addWidget(self.sysnet_head, 1)
+        own.addWidget(self.get_sysnet)
+        box.addLayout(top)
+        box.addLayout(own)
+        box.addWidget(self.update_table, 1)
+        for w in (self.install_all, self.install_safe, self.install_chosen, self.install_flatpak, self.open_windows, self.update_command):
+            low.addWidget(w)
+        low.addStretch()
+        box.addLayout(low)
+        return page
+
+    def fill_updates(self):
+        p, w = self.panel, self.panel.waiting
+        items = w.items if w else []
+        say = T["u_busy"] if p.installing else T["score_wait"] if p.updates_busy or not w else p.update_note or (
+            T["u_head"].format(n=len(items), s=w.security) if items else T["u_none"] if w.asked else T["u_silent"])
+        self.update_head.setText(say)
+        color = A.MAYBE if p.installing else A.WARN if w and w.security else A.GOOD if w and w.asked and not items else A.TEXT
+        self.update_head.setStyleSheet(f"color: {color.name()}; font-size: 14px; font-weight: 600;")
+        for x in (self.sysnet_head, self.get_sysnet):
+            x.setVisible(bool(w and w.newer))
+        self.sysnet_head.setText(T["u_sysnet"].format(v=w.newer) if w and w.newer else "")
+        rows = [[u.name, u.old or "—", u.new or "—", T["u_security" if u.security else "u_normal"], u.where if u.where != "system" else w.tool or "system"] for u in items]
+        A.HistoryWindow._rows(self.update_table, rows)
+        for y, u in enumerate(items):
+            if u.security:
+                self.update_table.item(y, 3).setForeground(A.WARN)
+        where = {u.where for u in items}
+        self.install_all.setVisible("system" in where and bool(w.tool) or "winget" in where)
+        self.install_safe.setVisible("system" in where and w.tool == "dnf" and w.security > 0)
+        self.install_chosen.setVisible("winget" in where)
+        self.install_flatpak.setVisible("flatpak" in where)
+        self.open_windows.setVisible("windows" in where)
+        self.update_command.setVisible("system" in where and bool(w.command))
+        self.update_again.setEnabled(not p.updates_busy and not p.installing)
+        self.name_updates()
+
+    def name_updates(self):
+        free = not self.panel.installing and not self.panel.block_busy
+        for b in (self.install_all, self.install_safe, self.install_flatpak):
+            b.setEnabled(free)
+        self.install_chosen.setEnabled(free and bool(self.chosen_updates()))
+
+    def chosen_updates(self) -> list[updates.Update]:
+        items = self.panel.waiting.items if self.panel.waiting else []
+        return [items[i.row()] for i in self.update_table.selectionModel().selectedRows() if i.row() < len(items) and items[i.row()].where == "winget"]
+
+    def install(self, what: str):
+        w = self.panel.waiting
+        if not w:
+            return
+        programs = self.chosen_updates() if what == "chosen" else [u for u in w.items if u.where == "winget"] if what == "all" and w.tool == "winget" else []
+        text = T["u_ask"] + (f"\n\n{T['u_terms']}\n" + "\n".join(u.name for u in programs[:25]) + ("\n…" if len(programs) > 25 else "") if programs else "")
+        if QMessageBox.question(self, "SysNet Monitoring", text) == QMessageBox.StandardButton.Yes:
+            self.panel.install_updates("winget" if programs else what, [u.id for u in programs])
 
     # -- score
 
@@ -157,8 +236,8 @@ class SafetyWindow(QDialog):
         c = self.selected_check()
         if not c or not c.action:
             return
-        if c.action == "programs":
-            self.tabs.setCurrentIndex(1)
+        if c.action in ("programs", "updates"):
+            self.tabs.setCurrentIndex(1 if c.action == "programs" else 3)
         else:
             self.panel.fix(c.action, self)
 

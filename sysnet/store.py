@@ -143,6 +143,9 @@ class Reports(_JsonFile):
                 and rows("problems", "title") and all(is_number(p.get("severity")) and texts(p, "why", "evidence", "technique", "confidence")
                                                       and all(isinstance(x, str) for n in ("fix", "verify") for x in (p.get(n) or [])) for p in e["problems"])
                 and rows("reviewed", "app", "destination", "verdict", "note") and rows("actions", "kind", "target", "reason", "confidence", "done")
+                and rows("improvements", "title", "why") and all(isinstance(x, str) for p in e.get("improvements", []) for x in (p.get("how") or []))
+                and (e.get("grade") is None or is_number(e["grade"])) and texts(e, "grade_why")
+                and isinstance(e.get("attack", {}), dict) and texts(e.get("attack", {}), "verdict", "text")
                 and all(is_number(a.get("hours")) and is_number(a.get("risk")) for a in e.get("actions", []))
                 and all(map(is_number, e.get("tokens") or [])) and len(e.get("tokens") or [0, 0]) == 2)
 

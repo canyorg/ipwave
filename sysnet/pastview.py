@@ -293,13 +293,7 @@ class PastView:
         self.window.tabs.setCurrentIndex(1)
 
     def analyse(self, entries: list[Entry]) -> list[beacon.Rhythm]:
-        packages = {e["exe"]: e["package"] for e in self.panel.programs.entries() if e.get("exe") and "package" in e}
-        out = []
-        for r in beacon.find(entries):
-            value = self.panel.rate(flow_of(r.entry))[0]
-            known = bool(r.entry.site) and r.entry.site not in conns.HOSTS
-            out.append(beacon.judge(r, value, packages.get(r.entry.exe), known))
-        return sorted(out, key=beacon.order)
+        return judged(self.panel, entries)
 
     def fill_regular(self):
         self.found = self.analyse(self.panel.flow_log.entries(self.since(), self.text(), 0))
@@ -373,6 +367,17 @@ class PastView:
         if QMessageBox.question(self.window, "SysNet Monitoring", T["past_clear"]) == QMessageBox.StandardButton.Yes:
             self.panel.flow_log.clear()
             self.fill()
+
+
+def judged(panel: A.Panel, entries: list[Entry]) -> list[beacon.Rhythm]:
+    """Regular contacts, and how suspicious each one is"""
+    packages = {e["exe"]: e["package"] for e in panel.programs.entries() if e.get("exe") and "package" in e}
+    out = []
+    for r in beacon.find(entries):
+        value = panel.rate(flow_of(r.entry))[0]
+        known = bool(r.entry.site) and r.entry.site not in conns.HOSTS
+        out.append(beacon.judge(r, value, packages.get(r.entry.exe), known))
+    return sorted(out, key=beacon.order)
 
 
 def flow_of(e: Entry) -> conns.Flow:

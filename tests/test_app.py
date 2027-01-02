@@ -21,7 +21,8 @@ qt = QApplication.instance() or QApplication([])
 def make(tmp_path):
     w = A.Panel(QSettings(str(tmp_path / "x.ini"), QSettings.Format.IniFormat), tmp_path)
     w.names = A.conns.Names(lambda ip: "", lambda ip, servers: "", SiteMap(names=[]))     # no real lookups
-    w.lists = A.risk.Lists(tmp_path, get=lambda *a: "")
+    w.lists = w.watchman.lists = A.risk.Lists(tmp_path, get=lambda *a: "")
+    w.cfg.setValue("updates_at", time.time())                                              # does not ask the package manager
     return w
 
 
@@ -35,7 +36,7 @@ def test_every_language_draws_and_is_remembered(tmp_path):
         w.set_language(code)
         w.grab()
         menu = w.build_menu(QMenu())
-        assert menu.actions()[0].text() == T["ai"] and menu.actions()[6].text() == T["copy"]
+        assert menu.actions()[0].text() == T["ai"] and menu.actions()[7].text() == T["copy"]
         w.show_history()
         w._history_window.grab()
         assert make(tmp_path).cfg.value("language") == code
@@ -475,7 +476,7 @@ def test_ai_is_off_until_switched_on_and_reports(tmp_path, monkeypatch):
     w.analyst.keys.tool = None
     calls = []
 
-    def fake(known, sources, provider="", model="", language=""):
+    def fake(known, sources, provider="", model="", language="", **_):
         calls.append((known, provider, model, language))
     monkeypatch.setattr(w.analyst, "start", fake)
     w.care()

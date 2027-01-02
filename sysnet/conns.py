@@ -384,7 +384,7 @@ class Connections:
 
     @staticmethod
     def _psutil(outside: str | None) -> Snapshot:
-        snap, flows, names = Snapshot(rated=False), {}, {}
+        snap, flows, names, files = Snapshot(rated=False), {}, {}, {}
         try:
             conns = psutil.net_connections("tcp")
         except (psutil.Error, OSError):
@@ -400,12 +400,15 @@ class Connections:
                 snap.closed.append((link, ip, port, "", 0.0))
                 continue
             if c.pid not in names:
+                names[c.pid] = files[c.pid] = ""
                 try:
-                    names[c.pid] = psutil.Process(c.pid).name().removesuffix(".exe") if c.pid else ""
-                except psutil.Error:
-                    names[c.pid] = ""
+                    p = psutil.Process(c.pid) if c.pid else None
+                    names[c.pid] = p.name().removesuffix(".exe") if p else ""
+                    files[c.pid] = p.exe() if p else ""
+                except (psutil.Error, OSError):
+                    pass
             key = (names[c.pid], "TCP", ip, port)
-            snap.links.append(Link(link, flows.setdefault(key, Flow(*key, None, None))))
+            snap.links.append(Link(link, flows.setdefault(key, Flow(*key, None, None, c.pid or 0, files[c.pid]))))
         snap.flows = sorted(flows.values(), key=lambda f: (f.app.lower(), f.ip, f.port))
         return snap
 

@@ -271,8 +271,8 @@ class FlowLog:
         return out
 
     def top(self, by: str, since=0.0, text="", most=200) -> list[dict]:
-        """by: "site" or "ip". Most connections first; the home network and the way to the VPN server do not count."""
-        key = {"site": "CASE WHEN site='' THEN ip ELSE site END", "ip": "ip"}[by]
+        """by: "site", "ip" or "app". Most connections first; the home network and the way to the VPN server do not count."""
+        key = {"site": "CASE WHEN site='' THEN ip ELSE site END", "ip": "ip", "app": "app"}[by]
         where, values = self._where(since, text)
         names = ("key", "ip", "site", "count", "down", "up", "first", "last", "apps", "ips")
         rows = self._read(f"SELECT {key} AS k, max(ip), max(site), sum(n), sum(down), sum(up), min(start), max(stop), group_concat(DISTINCT app), "

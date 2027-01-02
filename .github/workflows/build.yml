@@ -179,6 +179,53 @@ jobs:
           all | cmp - /tmp/before
           test ! -e /etc/NetworkManager/conf.d/wifi-powersave-off.conf
           test ! -e /etc/systemd/system/sysnet-block.service
+      - name: Rehearse a break-in for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          mkdir -p ~/.ssh ~/.mozilla/firefox/x.default /tmp/.x
+          echo key > ~/.ssh/id_test; echo '{}' > ~/.mozilla/firefox/x.default/logins.json
+          cp "$(readlink -f "$(command -v curl)")" /tmp/.x/helper
+          play() {                                 # harmless: it only looks like one
+            cat ~/.ssh/id_test
+            echo 'print(len(open(__import__("os").path.expanduser("~/.mozilla/firefox/x.default/logins.json")).read()))' > /tmp/.x/steal.py
+            /usr/bin/python3 /tmp/.x/steal.py
+            sudo cat /etc/shadow | wc -l
+            /usr/bin/python3 -c "import subprocess; [subprocess.run(['sh', '-c', c], capture_output=True) for c in ('whoami', 'uname -a', 'ps aux', 'ip a', 'cat /etc/passwd', 'crontab -l', 'sudo -l')]"
+            find / -maxdepth 1 -perm -4000 || true
+            bash -c 'exec -a nmap sleep 1'
+            /usr/bin/python3 -c "import socket, time; s = socket.create_server(('0.0.0.0', 4444)); c, _ = s.accept(); time.sleep(8)" &
+            sleep 1
+            bash -c 'exec 5<>/dev/tcp/127.0.0.1/4444; sh -c "sleep 4; true" <&5 >&5 2>&5' || true
+            sleep 12 | /tmp/.x/helper -sm 12 telnet://1.1.1.1:443 || true
+          }
+          rehearse() { rm -f watching; python tests/attack.py 45 "$@" & while ! test -e watching; do sleep 1; done; play > /dev/null; wait $!; }
+          rehearse revshell loose                  # without root: what lasts longer than a second
+          b view "$(id -u)"
+          sleep 3
+          rehearse revshell loose creds recon privesc tool files listen
+          systemd-cgtop -b -n 2 -d 5 --raw system.slice/sysnet-view.service | tail -1 || true
+          systemctl show -p CPUUsageNSec,MemoryCurrent sysnet-view.service
+          sudo journalctl -u sysnet-view --no-pager | tail -5
+          b reset
+          python - <<'PY'
+          from sysnet import eventlog, updates
+          e = eventlog.read(86400); s = eventlog.security(86400)
+          print("::notice::event log", len(e), "security", len(s), eventlog.summary(s, 4))
+          assert len(e) > 50
+          w = updates.look(); print("::notice::updates", w.tool, w.asked, len(w.items), w.security, w.items[:2]); assert w.tool == "apt-get" and w.asked
+          PY
+      - name: Update for real, by way of the root part
+        if: matrix.python == '3.14'
+        run: |
+          sudo apt-mark hold $(dpkg-query -W -f '${Package}\n') > /dev/null      # everything but one, or it takes half an hour
+          one=$(apt list --upgradable 2>/dev/null | grep -oP '^(curl|jq|libc-bin|tzdata|openssl|perl-base|vim-common|tar|sudo|wget)(?=/)' | head -1)
+          echo "::notice::will update: ${one:-nothing}"
+          test -z "$one" || sudo apt-mark unhold "$one"
+          before=$(test -z "$one" || dpkg-query -W -f '${Version}' "$one")
+          sudo /usr/bin/python3 -I sysnet/block.py update
+          test -z "$one" || { after=$(dpkg-query -W -f '${Version}' "$one"); echo "::notice::$one $before -> $after"; test "$before" != "$after"; }
+          if sudo /usr/bin/python3 -I sysnet/block.py update --installroot=/x; then exit 1; fi
+          test ! -e /usr/local/libexec/sysnet-block
       - run: sysnet --speed-test
         continue-on-error: true
 
@@ -221,6 +268,18 @@ jobs:
               assert os.getpid() in {h.process.pid for h in answer.found}
       - name: What the watch sees here
         run: python -c "from sysnet import diskhealth, eyes, persist, usb; s = persist.look(); assert s; print('::notice::autostarts', len(s), sorted({e['kind'] for e in s.values()}), 'odd', [e['name'] for e in s.values() if persist.odd(e)], 'usb', usb.devices(), 'eyes', eyes.Eyes().look(), 'disks', diskhealth.drives())"
+      - name: Rehearse a break-in for real
+        shell: bash
+        run: |
+          python tests/attack.py 60 encoded evasion faked &
+          while ! test -e watching; do sleep 1; done
+          cp /c/Windows/System32/PING.EXE "$TEMP/svchost.exe"; "$TEMP/svchost.exe" -n 20 127.0.0.1 > /dev/null &
+          enc=$(python -c "import base64; print(base64.b64encode('Start-Sleep 4; Write-Output harmless'.encode('utf-16le')).decode())")
+          powershell -NoProfile -EncodedCommand "$enc"
+          powershell -NoProfile -Command "Start-Sleep 4; 'Set-MpPreference -DisableRealtimeMonitoring \$true' | Out-Null"
+          wait %1
+      - name: Event log and updates for real
+        run: python -c "import time; from sysnet import eventlog, updates, eyes; t = time.time(); e = eventlog.read(7 * 86400); print('::notice::event log', len(e), round(time.time() - t), 's', sorted({(x.source, x.id) for x in e})[:12]); assert e; s = eventlog.security(86400); print('::notice::security', len(s), eventlog.summary(s, 4)); t = time.time(); w = updates.look(); print('::notice::updates', w.tool, w.asked, len(w.items), w.security, w.items[:3], round(time.time() - t), 's'); print('::notice::consents', eyes.consents()[:3]); assert w.asked"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |

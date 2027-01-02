@@ -64,6 +64,14 @@ def tidy(path: str) -> str:
     return path[:160]
 
 
+def tidy_all(text: str) -> str:
+    """The same inside a longer text"""
+    home = str(Path.home())
+    if len(home) > 1:
+        text = text.replace(home, "~")
+    return re.sub(r"(/home/|/Users/|[A-Za-z]:\\Users\\)[^/\\\s\"']+", r"\1(user)", text)
+
+
 def owners_of(paths: set[str]) -> dict[str, str]:
     """Which installed package a program file came with"""
     out = {}

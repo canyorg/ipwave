@@ -13,11 +13,13 @@ the firewall, so it uses nothing but the standard library.
 - Kill switch: only the VPN, the home network and the VPN's own service get out.
 - Internet: a few settings of the kernel and of Wi-Fi. What was there before is written down and comes back.
 - Full view: a small service that tells one user which program or service owns
-  each connection. It only answers; it takes no orders. Orders need the password.
+  each connection, which commands look like those of an intruder, and who opens the
+  files with passwords and keys. It only answers; it takes no orders. Orders need the password.
 """
 from __future__ import annotations
 
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -25,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import OrderedDict, deque
 from pathlib import Path
 
 ROOT = Path("/")            # tests use another folder
@@ -318,7 +321,7 @@ def supported() -> bool:
     return sys.platform.startswith("linux")
 
 
-def ask_root(*args: str) -> tuple[bool, str]:
+def ask_root(*args: str, timeout=300) -> tuple[bool, str]:
     """Runs this file as root. (done, error text); no text when the user cancelled."""
     # not from the user's own folders, where something else could wait for the password
     tool = next((t for name in ("pkexec", "run0") if (t := shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin:/run/wrappers/bin"))), None)
@@ -332,7 +335,7 @@ def ask_root(*args: str) -> tuple[bool, str]:
         pass
     try:
         p = subprocess.run([tool, "/usr/bin/python3", "-I", str(mine), *args],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)
     if p.returncode == 126:              # password window closed
@@ -1336,6 +1339,403 @@ class Gate:
             if pid.isdigit() and group:
                 self.warden.home.setdefault(int(pid), group)
 
+# ------------------------------------------------- traces of an intruder: commands
+
+SECRET = re.compile(r"((?:key|token|secret|pass|pwd)\w{0,40}\s{0,3}[=:]\s{0,3}|-{1,2}[\w-]{0,20}(?:key|token|secret|pass|pwd)\w{0,20}\s|(?:bearer|basic)\s{1,3}|\s-u\s{0,3}[^\s:]{1,60}:(?=\S)|\bsshpass\s{1,3}-p\s{0,3}|\bnet1?(?:\.exe)?\s{1,3}user\s{1,3}[^\s/]\S{0,60}\s{1,3}(?![-/])|\bmysql\w{0,6}\s.{0,80}?\s-p(?=\S))\S+"
+                    r"|(?<=://)[^\s/@]{1,200}(?=@)", re.I)
+LOOKING, SUSPICIOUS, HOSTILE = 1, 2, 3
+SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "fish", "ash", "busybox", "cmd", "powershell", "pwsh"}
+RUNNER = re.compile(r"(python|pypy|perl|ruby|php|node|sudo|doas|env|nohup|setsid|busybox)[\d.]*(w|-cgi)?")
+# What a program is called says enough: name -> (kind, weight, technique in MITRE ATT&CK)
+TOOLS = {name: (kind, weight, attack) for kind, weight, attack, names in (
+    ("looking", LOOKING, "T1033", "whoami id who w users last lastlog groups quser qwinsta"),
+    ("looking", LOOKING, "T1082", "uname hostname hostnamectl systeminfo lscpu dmidecode lsmod ver"),
+    ("looking", LOOKING, "T1049", "netstat ss ifconfig ipconfig arp route nbtstat"),
+    ("looking", LOOKING, "T1057", "ps pstree tasklist pslist"),
+    ("looking", LOOKING, "T1087", "getent"),
+    ("tool", SUSPICIOUS, "T1046", "nmap masscan zmap rustscan naabu nikto gobuster ffuf feroxbuster wfuzz dirb dirsearch sqlmap nuclei enum4linux enum4linux-ng smbmap"),
+    ("tool", SUSPICIOUS, "T1110", "hydra medusa ncrack patator hashcat john kerbrute crowbar"),
+    ("tool", HOSTILE, "T1059", "msfconsole msfvenom msfrpcd meterpreter sliver-client sliver-server havoc empire evil-winrm"),
+    ("tool", HOSTILE, "T1021", "crackmapexec netexec nxc psexec wmiexec smbexec atexec"),
+    ("tool", HOSTILE, "T1557", "responder ettercap bettercap mitm6 ntlmrelayx"),
+    ("privesc", HOSTILE, "T1082", "linpeas linenum winpeas winpeasx64 winpeasany pspy pspy32 pspy64 linux-exploit-suggester les seatbelt lse unix-privesc-check traitor beroot"),
+    ("tool", HOSTILE, "T1087.002", "sharphound bloodhound bloodhound-python adfind rubeus certify certipy powerview pingcastle adrecon"),
+    ("creds", HOSTILE, "T1003", "mimikatz lazagne secretsdump mimipenguin gsecdump pypykatz nanodump unshadow pwdump fgdump hashdump"),
+    ("tunnel", SUSPICIOUS, "T1572", "chisel ligolo ligolo-ng ngrok frpc frps iox gost revsocks proxychains proxychains4 dnscat dnscat2 iodine ptunnel"),
+    ("miner", HOSTILE, "T1496", "xmrig xmr-stak minerd cpuminer ccminer nbminer t-rex lolminer phoenixminer ethminer nanominer teamredminer"),
+) for name in names.split()}
+# What a program is told to do: (kind, weight, technique, pattern). Patterns look only a short way, so that no long line can keep them busy.
+ORDERS = [(kind, weight, attack, re.compile(pattern, re.I)) for kind, weight, attack, pattern in (
+    ("revshell", HOSTILE, "T1059", r"/dev/(tcp|udp)/[\w.:-]{1,80}/\d"),
+    ("revshell", HOSTILE, "T1059", r"^(nc|ncat|netcat|nc\.\w{1,12})\b.{0,200}\s(-\w{0,6}[ec]|--(sh-)?exec)\s{1,3}\S{0,60}(sh|cmd|powershell)\b"),
+    ("revshell", HOSTILE, "T1059", r"\bmkfifo\b.{0,200}\b(nc|ncat|netcat|telnet|openssl)\b"),
+    ("revshell", HOSTILE, "T1059", r"^socat\b.{0,200}\bexec:.{0,40}(sh|cmd|powershell)\b"),
+    ("revshell", HOSTILE, "T1059", r"\bsocket\b.{0,400}(pty\.spawn|dup2|/bin/(ba|z|da)?sh\b|cmd\.exe)"),
+    ("revshell", HOSTILE, "T1059", r"fsockopen\s?\(.{0,200}(exec|proc_open|/bin/)"),
+    ("revshell", HOSTILE, "T1059.001", r"Net\.Sockets\.TCPClient"),
+    ("revshell", HOSTILE, "T1059", r"pty\.spawn\s?\("),
+    ("cradle", HOSTILE, "T1105", r"\b(iex|invoke-expression)\b.{0,300}\b(downloadstring|downloaddata|webclient|iwr|irm|invoke-webrequest|invoke-restmethod)\b"),
+    ("cradle", HOSTILE, "T1105", r"\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b.{0,300}\|\s{0,3}(iex|invoke-expression)\b"),
+    ("cradle", SUSPICIOUS, "T1105", r"\b(curl|wget)\b.{1,300}\|\s{0,3}(sudo\s{1,3})?(ba|z|da|k)?sh\b"),
+    ("cradle", HOSTILE, "T1140", r"\bbase64\s{1,3}(-d|-D|--decode)\b.{0,200}\|\s{0,3}(sudo\s{1,3})?((ba|z|da)?sh|python\d?|perl)\b"),
+    ("cradle", HOSTILE, "T1105", r"^certutil\b.{0,200}[-/](urlcache|decode|decodehex)\b"),
+    ("cradle", HOSTILE, "T1218.005", r"^mshta\b.{0,40}(https?:|javascript:|vbscript:)"),
+    ("cradle", HOSTILE, "T1218.010", r"^regsvr32\b.{0,200}(scrobj|[-/]i:\s?https?:)"),
+    ("cradle", HOSTILE, "T1218.011", r"^rundll32\b.{0,100}(javascript:|https?:|url\.dll,\s?openurl)"),
+    ("cradle", SUSPICIOUS, "T1197", r"^bitsadmin\b.{0,100}[-/]transfer\b"),
+    ("encoded", SUSPICIOUS, "T1027", r"^(powershell|pwsh)\b.{0,300}\s[-/]e(nc?|nco\w{0,12}|c)?\s{1,3}[\"']?[A-Za-z0-9+/=]{40}"),
+    ("creds", HOSTILE, "T1003.001", r"sekurlsa|lsadump|comsvcs\S{0,8}\s{0,3},?\s{0,3}(minidump|#\+?24)|\bprocdump\w{0,4}\b.{0,80}\blsass\b"),
+    ("creds", HOSTILE, "T1003.002", r"^reg\s{1,3}save\s{1,3}\"?hk(lm|ey_local_machine)\\(sam|security|system)\b|^ntdsutil\b"),
+    ("creds", HOSTILE, "T1003.008", r"^(cat|cp|less|more|head|tail|tar|base64|xxd|strings|dd|nc|curl|scp)\b.{0,200}/etc/g?shadow\b"),
+    ("creds", SUSPICIOUS, "T1555", r"^(cat|cp|tar|zip|base64|xxd|strings|curl|sqlite3)\b.{0,300}(Login Data|logins\.json|key4\.db|cookies\.sqlite|\.local/share/keyrings|/Cookies\b)"),
+    ("creds", SUSPICIOUS, "T1552.004", r"^(cat|cp|tar|zip|base64|xxd|curl|nc)\b.{0,300}\.ssh/(id_\w{1,20}(?![\w.]{0,20}\.pub\b)|\s|$)"),
+    ("creds", SUSPICIOUS, "T1552.001", r"^(e|f)?grep\b.{0,20}\s-\w{0,6}r\w{0,6}\b.{0,60}(password|passwd|secret|api.?key)"),
+    ("creds", SUSPICIOUS, "T1555.004", r"^cmdkey\b.{0,20}[-/]list\b|^vaultcmd\b.{0,20}[-/]list"),
+    ("privesc", SUSPICIOUS, "T1548.001", r"^find\b.{0,200}\s-perm\s{1,3}\S{0,3}(0?[2467]000|[ug]=s|[ug]\+s)"),
+    ("privesc", SUSPICIOUS, "T1548", r"^getcap\b.{0,20}\s-r\b|^whoami\b.{0,20}[-/](priv|all)\b|^accesschk"),
+    ("privesc", SUSPICIOUS, "T1548.001", r"^chmod\b(\s{1,3}-\w{1,6})?\s{1,3}([ugo]{0,3}\+\w{0,3}s\w{0,2}|0?[46][0-7]{3})\s"),
+    ("evasion", HOSTILE, "T1562.001", r"\bset-mppreference\b.{0,200}-disable\w{1,40}\s{1,3}(\$true|1)|\badd-mppreference\b.{0,40}-exclusion"),
+    ("evasion", HOSTILE, "T1562.004", r"^netsh\b.{0,40}\b(advfirewall\s{1,3}set\s{1,3}\w{1,20}\s{1,3}state\s{1,3}off|firewall\s{1,3}set\s{1,3}opmode\s{1,3}(mode=)?disable)|\bset-netfirewallprofile\b.{0,80}-enabled\s{1,3}false"),
+    ("evasion", SUSPICIOUS, "T1562.001", r"^(systemctl|service|sc|net)\b.{0,60}\b(stop|disable|mask|delete)\b.{0,60}\b(firewalld|ufw|auditd|clamav\S{0,20}|clamd|fail2ban|crowdsec|apparmor|falcon-sensor|windefend|sense|mpssvc|eventlog)\b"),
+    ("evasion", SUSPICIOUS, "T1562.004", r"^ufw\s{1,3}(--force\s{1,3})?(disable|reset)\b|^setenforce\s{1,3}(0|permissive)\b|^iptables\b.{0,30}\s(-F|--flush)\s{0,3}$|^nft\s{1,3}flush\s{1,3}ruleset"),
+    ("logs", HOSTILE, "T1070.001", r"^wevtutil\b\s{1,3}(cl|clear-log)\b|\bclear-eventlog\b"),
+    ("logs", HOSTILE, "T1070.002", r"^(rm|shred|truncate|unlink)\b.{0,200}(\.(ba|z)sh_history|/var/log/(auth\.log|secure|wtmp|btmp|lastlog|audit|journal|syslog|messages))\b|^ln\b.{0,40}/dev/null\s{1,3}\S{0,80}_history"),
+    ("logs", SUSPICIOUS, "T1070.002", r"^journalctl\b.{0,80}--vacuum-(time|size|files)=(0|1)[a-zA-Z]{0,2}\b"),
+    ("ransom", HOSTILE, "T1490", r"^vssadmin\b.{0,40}\b(delete|resize)\s{1,3}shadow|^wbadmin\b.{0,10}\bdelete\b|^bcdedit\b.{0,80}(recoveryenabled\s{1,3}no|ignoreallfailures)|^wmic\b.{0,20}\bshadowcopy\b.{0,40}\bdelete\b"),
+    ("account", HOSTILE, "T1136", r"^net1?\s{1,3}(user|localgroup)\b.{0,120}[-/]add\b|\b(new-localuser|add-localgroupmember)\b"),
+    ("account", HOSTILE, "T1136.001", r"^(useradd|adduser|usermod)\b.{0,100}(\s-o\b|--non-unique|\s-u\s{0,3}0\b)"),
+    ("account", SUSPICIOUS, "T1098", r"^(usermod|gpasswd)\b.{0,80}\b(sudo|wheel|root|docker|adm)\b"),
+    ("account", HOSTILE, "T1098.004", r"\b(echo|printf)\b.{0,900}>{1,2}\s{0,3}\S{0,80}authorized_keys\b|^tee\b.{0,80}authorized_keys\b"),
+    ("account", SUSPICIOUS, "T1547.001", r"^reg\s{1,3}add\b.{0,120}\\currentversion\\run(once)?\b"),
+    ("remote", HOSTILE, "T1047", r"^wmic\b.{0,120}\bprocess\b.{0,20}\bcall\b.{0,10}\bcreate\b"),
+    ("tunnel", SUSPICIOUS, "T1572", r"^ssh\b.{0,200}\s-\w{0,8}R\s{0,3}\S{0,80}\d{1,5}:|^cloudflared\b.{0,40}\btunnel\b|^plink\b.{0,100}\s-R\s|^netsh\b.{0,40}\bportproxy\b.{0,20}\badd\b"),
+    ("miner", HOSTILE, "T1496", r"stratum(\+\w{1,4})?://|--donate-level\b|--coin[= ]{1,3}(monero|xmr)\b"),
+    ("exfil", HOSTILE, "T1567", r"^(curl|wget|powershell|pwsh)\b.{0,400}(\s-T\b|--upload-file|\s-F\b|--data-binary|--post-file|-infile).{0,400}(transfer\.sh|file\.io|0x0\.st|gofile\.io|pastebin\.com|webhook\.site|oastify\.com|requestbin)"),
+    ("exfil", SUSPICIOUS, "T1567", r"^(curl|wget|powershell|pwsh)\b.{0,400}(api\.telegram\.org/bot|discord(app)?\.com/api/webhooks)"),
+    ("looking", SUSPICIOUS, "T1482", r"^nltest\b|^net1?\s{1,3}(user|group|accounts)\b.{0,80}[-/]domain\b|^setspn\b.{0,20}\s-q|^dsquery\b"),
+    ("looking", LOOKING, "T1087", r"^(cat|less|head)\b.{0,40}/etc/(passwd|group)\b|^net1?\s{1,3}(user|localgroup|group|view|share|session|accounts)\b"),
+    ("looking", LOOKING, "T1069", r"^sudo\s{1,3}(-n\s{1,3})?(-l|--list)\b"),
+    ("looking", LOOKING, "T1016", r"^ip\s{1,3}(-\w{1,6}\s{1,3}){0,3}(a|addr|address|r|route|n|neigh)\b|^netsh\s{1,3}wlan\s{1,3}show\s{1,3}profile"),
+    ("looking", LOOKING, "T1082", r"^cat\b.{0,40}/(etc/(os-release|issue|\w{1,20}-release)|proc/version)\b|^(env|printenv|set)$"),
+    ("looking", LOOKING, "T1053", r"^crontab\s{1,3}-l\b|^cat\b.{0,40}/etc/cron|^schtasks\b.{0,20}[-/]query\b"),
+    ("looking", LOOKING, "T1083", r"^ls\b.{0,20}\s/(home|root|opt|var/www)\b|^find\s{1,3}/\s"),
+    ("looking", LOOKING, "T1518", r"^(wmic|get-ciminstance)\b.{0,60}\b(antivirusproduct|product|qfe)\b"),
+)]
+# Without one of these words the slower patterns cannot fit: saves time, because every started program is looked at.
+WORDS = ("/dev/tcp", "/dev/udp", "mkfifo", "socket", "fsockopen", "pty", "iex", "invoke-expression", "curl", "wget", "base64", "sekurlsa", "lsadump", "comsvcs", "lsass", "mppreference", "netfirewallprofile",
+         "clear-eventlog", "localuser", "localgroupmember", "authorized_keys", "stratum", "--donate-level", "--coin")
+TERMINALS = {"gnome-terminal-", "ptyxis", "ptyxis-agent", "kgx", "konsole", "yakuake", "xterm", "uxterm", "alacritty", "kitty", "foot", "footclient", "tilix", "terminator",
+             "xfce4-terminal", "mate-terminal", "qterminal", "lxterminal", "wezterm-gui", "ghostty", "guake", "tilda", "warp", "terminology", "urxvt", "st", "code", "codium", "cursor",
+             "zed-editor", "tmux: server", "tmux: client", "screen", "zellij", "windowsterminal", "openconsole", "conemu64", "mintty"}
+INSTALLERS = {"dnf", "dnf5", "dnf5daemon-serv", "yum", "rpm", "rpm-ostree", "apt", "apt-get", "dpkg", "aptd", "unattended-upgr", "packagekitd", "pacman", "zypper", "akmods", "dkms",
+              "kernel-install", "anacron", "run-parts", "dracut", "flatpak", "snapd"}
+
+
+def mask(text: str, most=300) -> str:
+    """One line to show, without passwords in it"""
+    text = " ".join("".join(c if c.isprintable() else " " for c in text[:4000]).split())
+    return SECRET.sub(lambda m: (m[1] or "") + "…", text)[:most]
+
+
+def plain_name(path: str) -> str:
+    name = re.split(r"[/\\]", path.strip("\"'"))[-1].lower().lstrip("-")
+    return re.sub(r"\.(exe|com|py|sh|ps1|pl|rb|bat|cmd)$", "", name)
+
+
+def judge(args: list[str]) -> list[tuple[str, int, str, str]]:
+    """What a command looks like to somebody who knows how intruders work: [(kind, weight, technique, word)].
+    A hint, not a proof: administrators use many of the same commands."""
+    args = [str(a)[:4000] for a in args[:200] if a]
+    if not args:
+        return []
+    names = [plain_name(args[0])]
+    rest = args[1:]
+    while rest and RUNNER.fullmatch(names[-1]) and len(names) < 4:       # sudo python3 sqlmap.py: all three names count
+        while rest and rest[0].startswith("-") and names[-1] not in ("sudo", "doas"):
+            if rest[0] in ("-c", "-e", "-m", "-r"):
+                break
+            rest = rest[1:]
+        if not rest or rest[0].startswith("-"):
+            break
+        names.append(plain_name(rest[0]))
+        rest = rest[1:]
+    out = {}
+    for name in names:
+        if name in TOOLS:
+            kind, weight, attack = TOOLS[name]
+            out.setdefault((kind, attack), (kind, weight, attack, name))
+    line = " ".join(args)[:6000]
+    short = " ".join([names[0], *args[1:]])[:6000]
+    lines = {short, " ".join([names[-1], *rest])[:6000]}
+    if names[0] in SHELLS and len(args) > 2:                             # sh -c "...": what is inside counts as well
+        inside = next((a for i, a in enumerate(args[1:], 1) if re.fullmatch(r"[-/]\w{0,6}c(ommand)?|[-/][ck]", args[i - 1], re.I)), "")
+        for part in re.split(r"[;&|\n]{1,2}", inside[:4000])[:40]:
+            words = part.split()
+            if words:
+                lines.add(" ".join([plain_name(words[0]), *words[1:]]))
+                if plain_name(words[0]) in TOOLS:
+                    kind, weight, attack = TOOLS[plain_name(words[0])]
+                    out.setdefault((kind, attack), (kind, weight, attack, plain_name(words[0])))
+    lower = line.lower()
+    slow = any(w in lower for w in WORDS)
+    for kind, weight, attack, pattern in ORDERS:
+        if not slow and "^" not in pattern.pattern:
+            continue
+        for text in (*lines, line):
+            if m := pattern.search(text):
+                if out.get((kind, attack), ("", 0))[1] < weight:
+                    out[kind, attack] = (kind, weight, attack, mask(m[0], 40))
+                break
+    return sorted(out.values(), key=lambda x: -x[1])
+
+
+def stat_of(pid: int, proc=Path("/proc")) -> tuple[str, int, int]:
+    """(name, parent, terminal) of a process"""
+    text = (proc / str(pid) / "stat").read_text(errors="replace")
+    name, rest = text[text.index("(") + 1:text.rindex(")")], text[text.rindex(")") + 2:].split()
+    return name, int(rest[1]), int(rest[4])
+
+
+def family(pid: int, proc=Path("/proc")) -> list[tuple[int, str]]:
+    """[(number, name)] of the process, its parent and so on, without init"""
+    out = []
+    while pid > 1 and len(out) < 16:
+        try:
+            name, parent, _ = stat_of(pid, proc)
+        except (OSError, ValueError, IndexError):
+            break
+        out.append((pid, name))
+        pid = parent
+    return out
+
+
+def wired(pid: int, proc=Path("/proc")) -> bool:
+    """Is its input or output a connection to another computer? That is how a remote-controlled shell looks."""
+    base = proc / str(pid)
+    marks = set()
+    for n in ("0", "1"):
+        try:
+            if m := re.fullmatch(r"socket:\[(\d+)\]", os.readlink(base / "fd" / n)):
+                marks.add(m[1])
+        except OSError:
+            continue
+    for name in ("tcp", "tcp6") if marks else ():
+        try:
+            with open(base / "net" / name, errors="replace") as f:
+                if any(len(x) > 9 and x[9] in marks for x in map(str.split, f)):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def by_hand(line: list[tuple[int, str]], terminal: bool) -> bool:
+    """Typed by the user: it has a terminal, and one of the known terminal programs is above it"""
+    return terminal and any(name.lower() in TERMINALS for _, name in line[1:])
+
+
+def describe(pid: int, args: list[str], proc=Path("/proc")) -> dict | None:
+    """A started command, if it is worth a look"""
+    hits = judge(args)
+    shell = plain_name(args[0]) in SHELLS if args else False
+    if not hits and not shell:
+        return None
+    line = family(pid, proc)
+    linked = wired(pid, proc) if shell or hits else False
+    if shell and linked and not any(h[0] == "revshell" for h in hits):
+        hits.insert(0, ("revshell", HOSTILE, "T1059", "socket"))
+    if not hits:
+        return None
+    try:
+        terminal = bool(stat_of(pid, proc)[2])
+    except (OSError, ValueError, IndexError):
+        terminal = False
+    try:
+        uid = os.stat(proc / str(pid)).st_uid
+    except OSError:
+        uid = -1
+    try:
+        exe = exe_of(pid) if proc == Path("/proc") else ""
+    except OSError:
+        exe = ""
+    names = [name for _, name in line[1:]]
+    return {"pid": pid, "uid": uid, "exe": exe[:200], "cmd": mask(" ".join(args)), "hits": hits[:4], "from": names[:8], "line": [p for p, _ in line],
+            "root": line[-1][0] if line else pid, "hand": by_hand(line, terminal) and not linked and not any(wired(p, proc) for p, _ in line[1:6]),
+            "install": any(n in INSTALLERS for n in names)}
+
+
+def arguments(pid: int, proc=Path("/proc")) -> list[str]:
+    try:
+        with open(proc / str(pid) / "cmdline", "rb") as f:
+            return [x.decode("utf-8", "replace") for x in f.read(16384).split(b"\0") if x]
+    except OSError:
+        return []
+
+
+class Commands:
+    """The last commands worth a look. Everything else is forgotten at once and never told to anybody."""
+
+    def __init__(self, proc=Path("/proc")):
+        self.proc, self.n = proc, 0
+        self.found, self.small = deque(maxlen=200), deque(maxlen=200)     # many harmless ones must not push out the others
+        self.recent: OrderedDict[int, tuple] = OrderedDict()               # what a process was, for when it is gone already
+
+    def add(self, pid: int):
+        args = arguments(pid, self.proc)
+        if not args:
+            return
+        try:
+            exe = os.readlink(self.proc / str(pid) / "exe")
+        except OSError:
+            exe = ""
+        self.recent.pop(pid, None)
+        self.recent[pid] = (exe, args[0])
+        while len(self.recent) > 600:
+            self.recent.popitem(last=False)
+        event = describe(pid, args, self.proc)
+        if not event or os.getpid() in event["line"]:                      # its own tools
+            return
+        self.n += 1
+        event.update(n=self.n, at=round(time.time(), 1), exe=event["exe"] or exe[:200])
+        (self.small if event["hits"][0][1] == LOOKING else self.found).append(event)
+
+    def told(self) -> list[dict]:
+        return sorted([*self.found, *self.small], key=lambda e: e["n"])
+
+
+# ----------------------------------------------------- traces of an intruder: files
+
+# kind -> places below the home folder of the user
+TREASURES = {
+    "passwords": [f"{base}/{browser}/{profile}/Login Data" for base, browser in (
+        (".config", "google-chrome"), (".config", "chromium"), (".config", "BraveSoftware/Brave-Browser"), (".config", "microsoft-edge"), (".config", "vivaldi"),
+        (".var/app/com.google.Chrome/config", "google-chrome"), (".var/app/org.chromium.Chromium/config", "chromium"),
+        (".var/app/com.brave.Browser/config", "BraveSoftware/Brave-Browser")) for profile in ("Default", "Profile *")]
+    + [f"{base}/*/{name}" for base in (".mozilla/firefox", ".config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", ".thunderbird", ".zen", ".librewolf")
+       for name in ("logins.json", "key4.db")],
+    "cookies": [f"{base}/{profile}/{name}" for base in (".config/google-chrome", ".config/chromium", ".config/BraveSoftware/Brave-Browser", ".config/microsoft-edge", ".config/vivaldi",
+                                                        ".var/app/com.google.Chrome/config/google-chrome", ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser")
+                for profile in ("Default", "Profile *") for name in ("Cookies", "Network/Cookies")]
+    + [f"{base}/*/cookies.sqlite" for base in (".mozilla/firefox", ".config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", ".zen", ".librewolf")],
+    "ssh": [".ssh/id_*", ".ssh/*.pem", ".ssh/*.key"],
+    "gpg": [".gnupg/private-keys-v1.d/*", ".gnupg/secring.gpg"],
+    "keyring": [".local/share/keyrings/*.keyring", ".local/share/kwalletd/*.kwl", ".local/share/keyrings/user.keystore", ".config/keepassxc/*.kdbx", "*.kdbx", "Documents/*.kdbx"],
+    "cloud": [".aws/credentials", ".config/gcloud/credentials.db", ".config/gcloud/application_default_credentials.json", ".azure/msal_token_cache.json", ".kube/config", ".docker/config.json",
+              ".config/gh/hosts.yml", ".git-credentials", ".netrc", ".npmrc", ".pypirc", ".local/share/sysnet-data/keys.json"],
+    "wallet": [".bitcoin/wallet.dat", ".electrum/wallets/*", ".config/Exodus/exodus.wallet/*", ".config/solana/id.json", ".ethereum/keystore/*", ".config/*/Default/Local Extension Settings/nkbihfbeogaeaoehlefnkodbefgpgknn/CURRENT"],
+}
+TREASURES_OF_ALL = {"shadow": ["/etc/shadow", "/etc/gshadow", "/etc/sudoers"]}
+
+
+class Files:
+    """Tells which program opens the few files that thieves look for. It learns that they were opened, never what is in them."""
+    MARK, FOLLOW_NOT, OPEN = 1, 4, 0x20
+    MOST = 400
+
+    def __init__(self, user: int | None, commands: Commands):
+        self.user, self.commands, self.fd, self.n = user, commands, -1, 0
+        self.marked: dict[str, tuple] = {}
+        self.kinds: dict[str, str] = {}
+        self.found: OrderedDict[tuple, dict] = OrderedDict()
+        self.home = None
+        if user is not None:
+            import pwd
+            try:
+                self.home = Path(pwd.getpwuid(user).pw_dir)
+            except KeyError:
+                pass
+
+    def start(self) -> int:
+        import ctypes
+        self._libc = ctypes.CDLL(None, use_errno=True)
+        try:
+            self.fd = self._libc.fanotify_init(2 | 1, os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOATIME", 0) | getattr(os, "O_LARGEFILE", 0))      # only tell, hold up nobody
+        except AttributeError:
+            self.fd = -1
+        if self.fd >= 0:
+            self.look()
+        return self.fd
+
+    def places(self) -> dict[str, str]:
+        out = {}
+        for kind, paths in TREASURES_OF_ALL.items():
+            out.update(dict.fromkeys(paths, kind))
+        for kind, patterns in TREASURES.items() if self.home and self.home.is_absolute() and len(self.home.parts) > 1 else ():
+            for pattern in patterns:
+                try:
+                    for p in itertools.islice(self.home.glob(pattern), 40):
+                        if kind != "ssh" or p.suffix != ".pub":
+                            s = os.lstat(p)
+                            if s.st_uid == self.user and os.path.realpath(p.parent).startswith(str(self.home)) and (s.st_mode & 0o170000) == 0o100000:
+                                out[str(p)] = kind                         # a link could lead to somebody else's file
+                except (OSError, ValueError, RuntimeError):
+                    continue
+        return dict(itertools.islice(out.items(), self.MOST))
+
+    def look(self):
+        """Files come and go: programs write a new one and put it in the place of the old"""
+        import ctypes
+        self.kinds = self.places()
+        for path in self.kinds:
+            try:
+                s = os.lstat(path)
+            except OSError:
+                continue
+            if self.marked.get(path) != (s.st_dev, s.st_ino) and self._libc.fanotify_mark(
+                    self.fd, self.MARK | self.FOLLOW_NOT, ctypes.c_uint64(self.OPEN), -100, os.fsencode(path)) == 0:
+                self.marked[path] = (s.st_dev, s.st_ino)
+
+    def read(self):
+        import struct
+        try:
+            data = os.read(self.fd, 16384)
+        except OSError:
+            return
+        i = 0
+        while i + 24 <= len(data):
+            size, _, _, _, _, file, pid = struct.unpack_from("=IBBHQii", data, i)
+            i += max(size, 24)
+            if file < 0:
+                continue
+            try:
+                path = os.readlink(f"/proc/self/fd/{file}").removesuffix(" (deleted)")
+            except OSError:
+                path = ""
+            finally:
+                os.close(file)
+            if path and pid != os.getpid():
+                self.add(path, pid)
+
+    def add(self, path: str, pid: int):
+        kind = self.kinds.get(path)
+        if not kind:
+            return
+        exe, name = self.commands.recent.get(pid, ("", ""))
+        try:
+            exe = exe_of(pid)
+        except OSError:
+            pass
+        line = family(pid)
+        if os.getpid() in [p for p, _ in line]:
+            return
+        try:
+            terminal, script = bool(stat_of(pid)[2]), ""
+            args = arguments(pid)
+            if args and RUNNER.fullmatch(plain_name(exe)):                # which script, without its other words
+                script = next((a for a in args[1:] if not a.startswith("-")), "")[:200]
+        except (OSError, ValueError, IndexError):
+            terminal, script = False, ""
+        key, now = (path, exe, script), round(time.time(), 1)
+        e = self.found.pop(key, None) or {"at": now, "count": 0, "kind": kind, "path": path, "exe": exe[:200], "name": (line[0][1] if line else plain_name(name))[:60],
+                                          "script": mask(script, 200), "from": [n for _, n in line[1:]][:8], "hand": by_hand(line, terminal)}
+        if now - e["at"] > 3600:
+            e.update(at=now, count=0)
+        self.n += 1
+        e.update(n=self.n, last=now, count=e["count"] + 1)
+        self.found[key] = e
+        while len(self.found) > 300:
+            self.found.popitem(last=False)
+
 
 def new_programs():
     """The kernel tells about every started program, so a blocked one has no head start."""
@@ -1378,11 +1778,15 @@ def serve() -> int:
             print(e, file=sys.stderr)
         gate = Gate(warden)
         gate.start()
+        commands = Commands()
+        files = Files(user, commands)
+        if files.start() >= 0:
+            selector.register(files.fd, selectors.EVENT_READ, "files")
         events = new_programs()
         if events:
             events.setblocking(False)
             selector.register(events, selectors.EVENT_READ, "events")
-        due, last, said = 0.0, -1.0, b""
+        due, again, last, said, began = 0.0, time.monotonic() + 60, -1.0, b"", round(time.time(), 1)
         while True:
             if time.monotonic() >= due:
                 try:
@@ -1391,15 +1795,23 @@ def serve() -> int:
                 except (Failed, OSError) as e:
                     print(e, file=sys.stderr)
                 due = time.monotonic() + (2 if warden.on else 10)
+            if files.fd >= 0 and time.monotonic() >= again:
+                again = time.monotonic() + 60
+                files.look()
             for key, _ in selector.select(max(0.05, due - time.monotonic())):
                 if key.data == "events":
                     try:
                         data = key.fileobj.recv(4096)
                         what = struct.unpack_from("=I", data, 36)[0]
-                        if what == 2 and warden.on:                          # a program was started
-                            warden.catch(struct.unpack_from("=i", data, 56)[0], warden.paths())
-                    except (OSError, struct.error):
+                        if what == 2:                                        # a program was started
+                            pid = struct.unpack_from("=i", data, 56)[0]
+                            if warden.on:
+                                warden.catch(pid, warden.paths())
+                            commands.add(pid)
+                    except (OSError, struct.error, ValueError, IndexError):
                         pass
+                elif key.data == "files":
+                    files.read()
                 elif key.data == "door":
                     c, _ = door.accept()
                     uid = struct.unpack("3i", c.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
@@ -1413,6 +1825,10 @@ def serve() -> int:
                     c = key.fileobj
                     try:
                         asked = c.recv(64)
+                        if asked.startswith(b"watch"):
+                            c.sendall(json.dumps({"version": 1, "began": began, "commands": commands.told(), "files": list(files.found.values()),
+                                                  "watched": len(files.marked), "sees_commands": bool(events)}).encode() + b"\n")
+                            continue
                         if asked:
                             if time.monotonic() - last > 0.5:              # however often somebody asks
                                 last, said = time.monotonic(), answer()
@@ -1434,6 +1850,40 @@ def serve() -> int:
             pass
 
 
+UPDATERS = {"dnf": ("dnf", "-y", "upgrade", "--refresh"), "apt-get": ("apt-get", "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade")}
+
+
+def updater() -> str:
+    """The package manager that may be told to install all updates without further questions; "" on systems where that is not wise"""
+    if Path("/run/ostree-booted").exists():
+        return ""
+    return next((name for name in UPDATERS if shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin")), "")
+
+
+def update(args: list[str]) -> int:
+    """Installs the updates of the system. Runs as a unit of its own, so that closing the panel or logging out cannot break it off half-way."""
+    name = updater()
+    if args not in ([], ["security"]) or not name or (args and name != "dnf"):
+        print("usage: sysnet-block update [security]", file=sys.stderr)
+        return 1
+    unit = ["systemd-run", "--wait", "--collect", "--quiet", "--unit=sysnet-update", "--setenv=DEBIAN_FRONTEND=noninteractive", "--setenv=NEEDRESTART_MODE=l",
+            "--property=KillMode=process", "--property=TimeoutStopSec=30min", "--"]
+    steps = [("apt-get", "update"), UPDATERS[name]] if name == "apt-get" else [(*UPDATERS[name], *(["--security"] if args else []))]
+    began = f"@{time.time():.0f}"
+    for step in steps:
+        try:
+            code = subprocess.run([*unit, *step], capture_output=True, text=True, stdin=subprocess.DEVNULL).returncode
+        except OSError as e:
+            print(e, file=sys.stderr)
+            return 1
+        if code:
+            lines = output("journalctl", "-u", "sysnet-update", "-S", began, "-o", "cat", "-n", "30", "--no-pager").strip().splitlines()
+            bad = [x for x in lines if re.search(r"error|fail|^E:", x, re.I)]
+            print((bad or lines or ["the package manager ended with an error"])[-1][:300], file=sys.stderr)
+            return 1
+    return 0
+
+
 def main() -> int:
     import fcntl               # does not exist on Windows, where this never runs
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
@@ -1445,6 +1895,8 @@ def main() -> int:
         return serve()
     if sys.argv[1:] == ["power"]:
         return power()
+    if sys.argv[1:2] == ["update"]:             # takes minutes; the timer must not wait for it
+        return update(sys.argv[2:])
     with open("/run/sysnet-block.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)        # the timer may run at the same moment
         try:

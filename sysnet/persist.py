@@ -14,7 +14,7 @@ import stat
 import time
 from pathlib import Path
 
-from . import forensics
+from . import block, forensics
 from .probe import LINUX, WIN, clean, run
 
 # technique in MITRE ATT&CK, for those who want to look it up
@@ -24,8 +24,6 @@ ATTACK = {"autostart": "T1547.013", "service": "T1543.002", "timer": "T1053.006"
 BIG, MANY, MOST = 256_000, 400, 3000           # bytes per file, files per folder, entries
 ODD = re.compile(r"/(tmp|var/tmp|dev/shm|\.cache)/|\b(curl|wget)\b.*\|\s*(ba|z|da)?sh\b|/dev/(tcp|udp)/|\b(nc|ncat|socat)\b.*\s-\w*[elc]|\bmkfifo\b|base64\s+(-d|--decode)|"
                  r"\b(python\d?|perl|ruby)\b\s+-(c|e)\b|powershell.*\s-e(nc|ncodedcommand)?\s|\bmshta\b|\\AppData\\Local\\Temp\\|\\Users\\Public\\", re.I)
-SECRET = re.compile(r"((?:key|token|secret|pass|pwd)\w{0,40}\s{0,3}[=:]\s{0,3}|-{1,2}[\w-]{0,20}(?:key|token|secret|pass|pwd)\w{0,20}\s)\S+", re.I)
-
 
 UNITS = (".service", ".timer", ".socket", ".path")
 
@@ -50,7 +48,7 @@ def section(text: str, name: str) -> str:
 
 def words(text: str) -> str:
     """One line to show, without passwords in it"""
-    return SECRET.sub(r"\1…", clean(text, 1000))[:240]
+    return block.mask(clean(text, 1000), 240)
 
 
 def entry(kind: str, name: str, does: str, file="", what: str | None = None, lines: list[str] | None = None) -> dict:

@@ -183,10 +183,13 @@ def killswitch_of_vpn_app() -> bool:
     return bool(re.search(r"(?mi)^kill ?switch:\s*enabled", run("nordvpn", "settings"))) if shutil.which("nordvpn") else False
 
 
-def look(vpn: bool | None, leak: str, dangerous: list[str], loose: list[str]) -> list[Check]:
+def look(vpn: bool | None, leak: str, dangerous: list[str], loose: list[str], waiting: tuple[int, int] | None = None) -> list[Check]:
     """vpn: is one on? leak: result of the DNS test. dangerous: addresses contacted in the last day.
-    loose: programs online that belong to no installed package."""
+    loose: programs online that belong to no installed package. waiting: (updates, those for security), if known"""
     out = linux_checks() if LINUX else windows_checks() if WIN else []
+    if waiting:
+        n, safety = waiting
+        out.append(Check("waiting", 10, BAD if safety > 5 else MID if safety else GOOD, f"{safety} / {n}" if n else "", action="updates" if n else ""))
     out.append(Check("danger", 15, BAD if dangerous else GOOD, ", ".join(dangerous[:3]), action="flows" if dangerous else ""))
     out.append(Check("leak", 5, {"leak": BAD, "check": MID, "ok": GOOD}.get(leak, UNKNOWN), action="leaktest" if leak == "leak" else ""))
     if LINUX and (vpn or shutil.which("nordvpn") or shutil.which("mullvad") or shutil.which("protonvpn-app")):

@@ -10,8 +10,11 @@ DROP4 = '{"cidr":"45.9.0.0/16","sblid":"x"}\n{"cidr":"45.10.4.0/22"}\n{"type":"m
 DROP6 = '{"cidr":"2001:678:254::/48","sblid":"x"}\n'
 
 
+C2 = "#ip,ioc\n45.77.1.2,Possible Cobaltstrike C2 IP\n10.0.0.1,Possible\nrubbish\n"
+
+
 def answers(host, path):
-    return IPSUM if "ipsum" in path else DROP6 if "v6" in path else DROP4
+    return C2 if "C2Intel" in path else IPSUM if "ipsum" in path else DROP6 if "v6" in path else DROP4
 
 
 def test_score():
@@ -40,14 +43,14 @@ def test_lists_are_kept_and_renewed_once_a_day(tmp_path):
     a = risk.Lists(tmp_path, get=get, clock=lambda: now[0])
     a.refresh(wait=True)
     a.refresh(wait=True)
-    assert len(calls) == 3
+    assert len(calls) == 4
     b = risk.Lists(tmp_path, get=get, clock=lambda: now[0] + 3600)
     b.refresh(wait=True)
-    assert len(calls) == 3 and b.score("5.6.7.8", 443)[0] == 10        # from the disk
+    assert len(calls) == 4 and b.score("5.6.7.8", 443)[0] == 10        # from the disk
     good[0], now[0] = False, 1e9 + 90000
     a.refresh(wait=True)
-    assert len(calls) == 6 and a.score("5.6.7.8", 443)[0] == 10        # rubbish does not replace a list
-    assert sorted(os.listdir(tmp_path / "lists")) == ["drop4.txt", "drop6.txt", "ipsum.txt"]
+    assert len(calls) == 8 and a.score("5.6.7.8", 443)[0] == 10        # rubbish does not replace a list
+    assert sorted(os.listdir(tmp_path / "lists")) == ["c2.txt", "drop4.txt", "drop6.txt", "ipsum.txt"]
 
 
 def test_colors_go_from_green_to_red():

@@ -139,3 +139,28 @@ def windows() -> set[tuple[str, str]]:
             except OSError:
                 continue
     return out
+
+
+def consents() -> list[tuple[str, str, float, float]]:
+    """Windows also writes down the last use of location, contacts and the screen: [(kind, program, start, end)]; end 0 means it goes on"""
+    if not WIN:
+        return []
+    import winreg
+    out = []
+    for folder, kind in (("location", "location"), ("contacts", "contacts"), ("graphicsCaptureProgrammatic", "screen"), ("graphicsCaptureWithoutBorder", "screen")):
+        base = rf"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{folder}"
+        for path in (base, base + r"\NonPackaged"):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                    for i in range(winreg.QueryInfoKey(k)[0]):
+                        name = winreg.EnumKey(k, i)
+                        try:
+                            with winreg.OpenKey(k, name) as sub:
+                                start, stop = (winreg.QueryValueEx(sub, f"LastUsedTime{x}")[0] / 1e7 - 11_644_473_600 for x in ("Start", "Stop"))
+                        except (OSError, TypeError):
+                            continue
+                        if start > 0:
+                            out.append((kind, re.split(r"[#\\]", name)[-1].split("_")[0][:60], start, max(0.0, stop)))
+            except OSError:
+                continue
+    return out
