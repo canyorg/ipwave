@@ -598,7 +598,7 @@ class Watchman:
                 if e["n"] > self._n:
                     self._n = e["n"]
                     out += self.command(e)
-            except (KeyError, TypeError, ValueError, IndexError):
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError):
                 continue
         for e in data.get("files") or []:
             try:

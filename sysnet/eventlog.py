@@ -97,7 +97,12 @@ ON_WINDOWS = [
 ]
 
 
+SCRIPT_ONLY = _m("script", False, "PowerShell", "", 4104, 4103)
+
+
 def explain(e: Event) -> Meaning | None:
+    if e.id in SCRIPT_ONLY.ids and "PowerShell" in e.source:          # Windows also writes down its own; the contents decide
+        return next((m for m in ON_WINDOWS if m.key == "script"), None) if any(h[1] > block.LOOKING for h in block.judge(["powershell", "-c", e.text])) else SCRIPT_ONLY
     for m in ON_WINDOWS if e.id else ON_LINUX:
         if (e.id in m.ids if m.ids else e.trusted and m.text.search(e.text[:1000])) and m.source.search(e.source):
             return m
@@ -150,14 +155,19 @@ $since=[DateTimeOffset]::FromUnixTimeSeconds({since}).LocalDateTime
 
 
 def parse_csv(text: str) -> list[Event]:
-    out = []
-    for r in csv.DictReader(io.StringIO(text)):
+    out, rows = [], csv.DictReader(io.StringIO(text))
+    while True:
+        try:
+            r = next(rows)
+        except StopIteration:
+            return out
+        except csv.Error:                                       # one endless field: nothing sensible follows
+            return out
         try:
             level = int(r["l"])
             out.append(Event(int(r["t"]) / 1000, level if level in (1, 2, 3) else 4, clean(r["s"] or "?", 80), block.mask(r["m"] or "", 800), int(r["i"]), clean(r["g"] or "", 80)))
         except (ValueError, KeyError, TypeError):
             continue
-    return out
 
 
 def windows(since: float, level: int, most: int) -> list[Event]:
