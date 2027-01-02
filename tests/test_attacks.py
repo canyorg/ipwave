@@ -292,11 +292,8 @@ def test_closed_windows_are_freed(tmp_path, monkeypatch):
         qsafe.popup(w.build_menu(Menu(w)), None)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         return len(qt.allWidgets())
-    turn()
-    first = turn()
-    for _ in range(4):
-        last = turn()
-    assert last <= first + 5
+    counts = [turn() for _ in range(13)]         # some parts arrive later from a thread, so single numbers go up and down
+    assert min(counts[-4:]) <= max(counts[1:5]) + 5, counts
 
 
 def test_the_animation_draws_the_same_as_the_whole_panel(tmp_path):

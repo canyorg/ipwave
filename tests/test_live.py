@@ -192,7 +192,7 @@ def test_the_live_page(tmp_path):
         for i in range(70):
             p.show_look(Look(97, [97.0], 90.0, [90.0], 3.0, memory=Mem, processes=procs, fan=0.0, live=busy), 1000.0 * (n + 1) + i)
         assert p.head.text().startswith(T["v_memory"].split("{")[0][:20]) and "\n" not in p.head.text() and "\u202e" not in p.head.text() + p.cpu.best
-        assert len(p.cpu.values) <= 67 and T["v_rest"] in p.disk.best
+        assert len(p.cpu.values) <= 67 and (T["v_rest"] in p.disk.best) == (sys.platform != "win32")
         w._system_window.grab()
     T.set("en")
     for i in range(10):
