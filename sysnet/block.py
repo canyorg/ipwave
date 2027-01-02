@@ -274,7 +274,11 @@ def exe_of(pid: int) -> str:
     if path.endswith(" (deleted)") or not path.startswith("/"):
         return path
     try:
-        mine, there = os.stat(link), os.stat(path)
+        mine = os.stat(link)                          # fails when the process has just ended: then nobody can tell any more
+    except PermissionError:
+        return path
+    try:
+        there = os.stat(path)
         same = (mine.st_dev, mine.st_ino) == (there.st_dev, there.st_ino)
     except PermissionError:
         return path
@@ -1585,7 +1589,7 @@ class Commands:
         if not args:
             return
         try:
-            exe = os.readlink(self.proc / str(pid) / "exe")
+            exe = exe_of(pid) if self.proc == Path("/proc") else ""
         except OSError:
             exe = ""
         self.recent.pop(pid, None)

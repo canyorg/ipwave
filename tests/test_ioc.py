@@ -218,6 +218,7 @@ def opened(kind="passwords", exe="/usr/lib64/firefox/firefox", **more):
     return {"n": 1, "at": 5.0, "last": 5.0, "count": 1, "kind": kind, "path": "/home/a/.mozilla/firefox/x/logins.json", "exe": exe, "name": "x", "script": "", "from": ["systemd"], "hand": False, **more}
 
 
+@pytest.mark.skipif(not LINUX, reason="places of Linux")
 def test_who_may_open_secrets():
     def odd(**k):
         n, s = ioc.of_file(opened(**k))

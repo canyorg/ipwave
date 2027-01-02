@@ -284,7 +284,7 @@ def test_closed_windows_are_freed(tmp_path, monkeypatch):
 
     def turn():
         for show, name in ((w.show_flows, "flows"), (w.show_traffic, "traffic"), (w.show_system, "system"), (w.show_safety, "safety"), (w.show_ai, "ai"),
-                           (w.show_blocks, "block"), (w.show_history, "history"), (w.show_browser, "browser"), (w.show_boost, "boost"), (lambda: w.show_system(page=1), "system")):
+                           (w.show_blocks, "block"), (w.show_history, "history"), (w.show_browser, "browser"), (w.show_boost, "boost"), (lambda: w.show_system(page=1), "system"), (w.show_alarms, "alarm")):
             show()
             getattr(w, f"_{name}_window").close()
         w.show_details(conns.Flow("a", "TCP", "1.1.1.1", 443))
@@ -293,7 +293,12 @@ def test_closed_windows_are_freed(tmp_path, monkeypatch):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         return len(qt.allWidgets())
     counts = [turn() for _ in range(13)]         # some parts arrive later from a thread, so single numbers go up and down
-    assert min(counts[-4:]) <= max(counts[1:5]) + 5, counts
+    end = time.monotonic() + 30                  # ... and on a slow computer much later
+    while (last := min(min(counts[-4:]), len(qt.allWidgets()))) > max(counts[1:5]) + 5 and time.monotonic() < end:
+        qt.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        time.sleep(0.05)
+    assert last <= max(counts[1:5]) + 5, counts
 
 
 def test_the_animation_draws_the_same_as_the_whole_panel(tmp_path):
