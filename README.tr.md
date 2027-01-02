@@ -43,6 +43,7 @@
   - [Kendi alarm kurallarım](#kendi-alarm-kurallarım)
   - [Güncellemeler](#güncellemeler)
   - [Sıkılaştırma](#sıkılaştırma)
+  - [Yedekleme: sistem imajı, dosyalar, Drive, sunucu, USB](#yedekleme-sistem-imajı-dosyalar-drive-sunucu-usb)
 - **Sistem**
   - [Prosesler ve canlı görünüm](#prosesler-ve-canlı-görünüm)
   - [Son dakika: bilgisayarı ne zorluyor?](#son-dakika-bilgisayarı-ne-zorluyor)
@@ -68,7 +69,7 @@
 | Alan | Neler var |
 |---|---|
 | **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · bağlantı başına gecikme ve kayıp · açık kapılar · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
-| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma · **virüs koruması**: her indirme önce kapalı bir klasörde incelenir, ClamAV veya Defender, kendi anahtarınla VirusTotal, karantina, fidye yazılımı tuzağı · kendi alarm kuralların · geri alınabilir sıkılaştırma |
+| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma · **virüs koruması**: her indirme önce kapalı bir klasörde incelenir, ClamAV veya Defender, kendi anahtarınla VirusTotal, karantina, fidye yazılımı tuzağı · kendi alarm kuralların · geri alınabilir sıkılaştırma · istersen **yedekleme**: tüm sistemin açılabilir imajı, tüm dosyalar veya seçtiğin klasörler; USB diske, sunucuya veya Google Drive'a, şifreli |
 | **Sistem** | Disk kullanımıyla prosesler · bilgisayarı neyin zorladığını söyleyen canlı grafikler · dosyayı kimin kullandığı · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
 | **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla her saat sisteme not veren ve günlüklerde saldırı arayan yapay zekâ analisti |
 
@@ -100,6 +101,7 @@ Eski adı olan IPWave'den mi geliyorsun? Ayarların, geçmişin ve blokların ke
 4. **VPN'i aç** ve ışığın yeşile dönüp dönmediğine bak.
 5. **Çalışmaya bırak.** Grafikler, geçmiş ve bilinen programlar kendiliğinden dolar. Güvenlik izleme ilk bakışta yalnızca öğrenir.
 6. **Virüs tarayıcısını kur** (Linux): Menü → **Virüs koruması** → **ClamAV'ı kur**. VirusTotal da istersen oradaki **Ayarlar** bölümüne ücretsiz anahtarını gir.
+7. **Yedekleme planı yap**: Menü → **Yedekleme** → **Yeni plan**. Sen yapana kadar hiçbir şey yedeklenmez.
 
 ## Panel
 
@@ -144,6 +146,7 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | Bilgisayarımda zararlı yazılım var mı? | **Virüs koruması** → **Tarama** |
 | Şu olunca bana haber ver | **Alarmlar ve günlükler** → **Kurallarım** |
 | Hangi kapıları daha kapatabilirim? | **Güvenlik** → **Sıkılaştırma** |
+| Bir felaketten sonra dosyalarımı nasıl geri alırım? | **Yedekleme** |
 | Ne kadar korunuyorum? | **Güvenlik** |
 | Ev ağımda kim var? | **LAN** satırı |
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
@@ -471,7 +474,7 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 1. Tamamlanır tamamlanmaz kapalı bir klasöre taşınır. Orada kimse çalıştıramaz.
 2. SysNet onu ayrı bir proseste inceler; Linux'ta bubblewrap varsa ağı olmayan ve dosyalarını görmeyen bir odada. Sahte uzantı (`fatura.pdf.exe`), paketlenmiş kod, makrolar, saldırgan komutları, arşivlerin içindeki programlar ve çok daha fazlasına bakar.
 3. Virüs tarayıcısı ve bilinen zararlılar listesi söz alır.
-4. VirusTotal'e dosyanın parmak izi sorulur. Orada kimse tanımıyorsa 100 MB'a kadar programlar, betikler ve arşivler yüklenir; VirusTotal bunları kendi sandbox'larında çalıştırır.
+4. VirusTotal'e dosyanın parmak izi sorulur. Orada kimse tanımıyorsa ve izin verdiysen 100 MB'a kadar programlar, betikler ve arşivler yüklenir; VirusTotal bunları kendi sandbox'larında çalıştırır.
 5. **Temiz:** eski adıyla İndirilenler'e döner, haber alırsın. **Şüpheli:** kararını bekler. **Zararlı:** karantinaya gider.
 
 **Nasıl kullanılır?** Menü → **Virüs koruması**. **Tarama** sekmesinde hızlı tarama, tam tarama ve tek klasör veya dosya taraması var. **Karantina** sekmesinde dosyaları geri koyabilir ya da tamamen silebilirsin.
@@ -492,7 +495,7 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 - [virustotal.com](https://www.virustotal.com/gui/my-apikey) üzerinde ücretsiz bir hesap gerekir. Ücretsiz anahtar kişisel kullanım içindir, dakikada 4 ve günde 500 sorguya izin verir; SysNet buna uyar.
 - Anahtar masaüstünün anahtarlığında ya da yalnızca senin okuyabildiğin bir dosyada durur.
-- **Yüklediğini başkaları görebilir:** VirusTotal dosyaları ortaklarıyla paylaşır. Bu yüzden sen izin vermedikçe belgeler asla yüklenmez ve dosyanın adı gönderilmez. Yüklemeyi tamamen de kapatabilirsin.
+- **Yüklediğini başkaları görebilir:** VirusTotal dosyaları ortaklarıyla paylaşır. **Ayarlar** bölümünde üç ayrı düğme var: parmak izini sor, programları yükle, belgeleri yükle. Belgeler sen açana kadar kapalıdır. Dosyanın adı hiçbir zaman gönderilmez.
 - Anahtar yoksa **VirusTotal'de aç** dosyanın sayfasını tarayıcıda gösterir.
 
 </details>
@@ -606,6 +609,73 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 - **Linux:** çekirdek bilgileri, eBPF, başka programların belleğini okuma, bağlantı hileleri, yönlendirilen trafik, ev klasörü ve anahtar izinleri, SSH, otomatik güncelleme, gereksiz hizmetler, işlemci açıkları, otomatik giriş, DNS, USBGuard.
 - **Windows:** Kullanıcı Hesabı Denetimi, SMB 1, Uzak Masaüstü, otomatik çalıştırma, LLMNR, saklanan şifrelerin korunması, bellek bütünlüğü, PowerShell kaydı, güvenlik duvarı, SmartScreen, dosya uzantıları. Windows, tüm bilgisayarı etkileyen her değişiklikten önce sorar.
+
+## Yedekleme: sistem imajı, dosyalar, Drive, sunucu, USB
+
+![Yedekleme](assets/backup.tr.png)
+
+**Nedir?** Bir plan yaptıktan sonra kendiliğinden çalışan yedekleme. Aktif olup olmadığını **Güvenlik** bölümünün en üstünde görürsün.
+
+**Ne işe yarar?** Bozulan diske, çalınan laptopa, fidye yazılımına ve kendi yanlış tıklamana karşı.
+
+**Nasıl kullanılır?** Menü → **Yedekleme** → **Yeni plan**. Planın önündeki tik onu açar ve kapatır.
+
+![Yedekleme planı](assets/backup-plan.tr.png)
+
+| Ne | Ne elde edersin |
+|---|---|
+| **1. Tüm sistemin imajı** | Linux: USB bellekten açılan ve boş diskte bile her şeyi geri getiren tek bir ISO. Windows: Windows'un kendi sistem görüntüsü. |
+| **2. Tüm dosyalarım** | ev klasörün; önbellekler ve çöp kutusu hariç |
+| **3. Seçtiğim klasörler** | yalnızca eklediklerin |
+
+| Nasıl | Ne için iyi |
+|---|---|
+| **Akıllı** | dosyalar için en iyi seçim: yalnızca değişenler gider, eski sürümler kalır ([restic](https://restic.net)) |
+| **Her seferinde tek dosya** | ZIP veya şifreli arşiv (`.tar.gz.gpg`, Linux) |
+| **Düz kopya, eşitleme gibi** | USB diskte sıradan dosyalar; değişen ve silinenler `older` klasörüne taşınır |
+
+| Nereye | Bilmen gereken |
+|---|---|
+| **USB disk** | SysNet diski tanır. Zamanı geldiğinde takılı değilse takmanı ister ve kendiliğinden başlar. |
+| **SSH ile sunucu** | şifreyle değil SSH anahtarınla. **Bağlantıyı dene** sunucunun parmak izini gösterir ve bir kez sorar. |
+| **Google Drive** | tarayıcıda izin verirsin. SysNet orada yalnızca kendi oluşturduğu dosyaları görebilir. |
+| **Başka klasör** | ağ diski, ikinci disk |
+
+- **Ne sıklıkta:** sürekli (15 dakikada bir), günlük, haftalık veya aylık.
+- **Sakla:** başta 7 günlük, 4 haftalık ve 2 aylık yedek; yani geçen aya dönebilirsin. **En çok** ile GB sınırı koyarsın, önce en eskiler silinir.
+- **Şifreleme** senin seçimin. Dosyalar bilgisayarından çıkmadan önce şifrelenir. Şifreyi bir yere yaz ve başka yerde sakla: **onsuz dosyaları kimse geri getiremez.**
+- **Geri alma:** **Geri yükle** sekmesinde bir gün ve bir klasör seç. Hiçbir şeyin üzerine yazılmaz.
+
+<details><summary><b>Tüm sistemi ISO'dan geri getirme (Linux)</b></summary>
+
+1. ISO'yu USB belleğe yaz, örneğin Fedora Media Writer → **Select .iso file**. Bellekteki her şey silinir.
+2. Bilgisayarı bellekten başlat ve ilk satırı seç: **Relax-and-Recover (BIOS or UEFI without Secure Boot)**. Secure Boot açıksa ikinci satırı seç. Hiçbir şey seçmezsen bilgisayar her zamanki gibi açılır.
+3. `root` olarak gir, şifre sorulmaz. `rear recover` yaz. **Bu, bilgisayarın diskini siler**, sonra sistemi geri getirir.
+4. `reboot` yaz ve belleği çıkar.
+
+ISO, [Relax-and-Recover](https://relax-and-recover.org) ile yapılır. Bu bölüm her değiştiğinde GitHub bütün yolu dener: gerçek bir Fedora kendi imajını alır, imaj boş bir diskte açılır ve kopyanın aynı dosya ve paketlerle çalışması gerekir ([test](tests/image_vm.py)). Şifreli disk yolda senden yeni bir parola ister. Kendi donanımın ayrı konu: bilgisayarın bellekten açıldığını en az bir kez dene.
+
+Şifresiz ISO, sistemin bildiği her şeyi içerir; parola hash'leri ve kayıtlı Wi-Fi'ler dahil. Ev anahtarın gibi sakla. Şifreliyse dosya `.iso.gpg` olur; önce başka bir bilgisayarda çöz: `gpg -d -o system.iso DOSYA.iso.gpg`.
+
+</details>
+
+<details><summary><b>Dosyaları SysNet olmadan geri alma</b></summary>
+
+- **Akıllı:** `restic -r KLASÖR snapshots`, sonra `restic -r KLASÖR restore latest --target geri`. Şifresiz planın şifresi `sysnet`tir, çünkü restic her zaman bir şifre ister.
+- **Şifreli arşiv:** `gpg -d DOSYA.tar.gz.gpg | tar xz`
+- **ZIP ve düz kopya:** normal dosya gibi aç.
+
+</details>
+
+<details><summary><b>Fidye yazılımı, Google Drive ve diğer tuzaklar</b></summary>
+
+- Sürekli takılı duran diski fidye yazılımı da şifreleyebilir. Haftada bir taktığın ikinci bir disk için de plan yap.
+- SysNet'in fidye yazılımı tuzağı alarm verince, iyi kopyalar bozulmasın diye sen izin verene kadar bütün yedeklemeler durur.
+- Google Drive'a [rclone](https://rclone.org/drive/) ile bağlanılır. Kendi ID'n yoksa rclone'un ortak ID'si kullanılır; Google onu Nisan 2027'den itibaren çok yavaşlatacak. Kendi ID'ni almak ücretsizdir, [rclone.org](https://rclone.org/drive/#making-your-own-client-id) anlatıyor.
+- Kotalı bağlantıdayken internet üzerinden yedekleme bekler; pil %40'ın altındayken hepsi bekler.
+- Akıllı yedeğin küçük bir bölümü ayda bir yeniden okunup kontrol edilir.
+
+</details>
 
 ---
 
@@ -771,6 +841,7 @@ En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı va
 | Yeni veya değişen otomatik başlatma, ilk kez kamera veya mikrofon, yeni USB cihazı, çok sayıda yanlış şifre, bozulan disk, haftalık özet | **Ayarlar** → **İzleme bildirimleri** |
 | Sızma işareti, garip bir programın şifre dosyası açması, olağan dışı RAM kullanımı, bekleyen güvenlik güncellemesi | **Ayarlar** → **İzleme bildirimleri** |
 | Zararlı veya şüpheli dosya, temiz indirme, biten tarama, kendi kuralların | **Ayarlar** → **İzleme bildirimleri** |
+| Yedekleme başarısız oldu, diskini bekliyor veya tıklamanı istiyor | **Ayarlar** → **İzleme bildirimleri** |
 | İşlemci 5 dakika yoğun olduğunda | **Ayarlar** → **İşlemci alarmı** |
 | Yapay zekâ bir şey bulduğunda (yalnızca bağlıysa) | Yapay zekâ penceresinde |
 
@@ -796,6 +867,8 @@ En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı va
 | Virüs koruması | ✓ ClamAV ile | ✓ Defender veya kurulu antivirüsle |
 | Kendi kuralların | ✓ | ✓; "Security" günlüğü yalnızca yöneticiyle |
 | Sıkılaştırma | ✓ | ✓ |
+| Dosya yedekleme | ✓ | ✓, şifreleme **Akıllı** ile |
+| Tüm sistemin imajı | ✓ açılabilir tek ISO, Fedora'da test edildi | Windows'un kendi sistem görüntüsü, sen başlatırsın |
 | Prosesler, CPU ve RAM geçmişi, diskler | ✓ | ✓ |
 | Sıcaklık ve fan | ✓, bilgisayar bildiriyorsa | – |
 | İşlemci sınırı | ✓ | ✓ |
@@ -819,6 +892,8 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | Güncelleme kurmak | `dnf upgrade` veya `apt-get upgrade`, başka bir şey değil |
 | ClamAV kurmak | Dağıtımının `clamav` ve `clamav-freshclam` paketleri ve imzaları yenileyen servis |
 | Sıkılaştırma | Çekirdeğin yaklaşık 20 ayarı, her açılışta yeniden yazılır; eski değerler saklanır ve geri gelir |
+| Yedekleme programlarını kurma | `restic`, `rclone` ve `gnupg` paketleri; sistem imajı için `rear` ve ISO için gereken araçlar |
+| Sistem imajı | `sysnet-image` servisi ve zamanlayıcısı ISO'yu `/var/lib/sysnet-image` içinde hazırlar ve senin kullanıcına verir |
 
 `bash install.sh --uninstall` hepsini geri alır.
 
@@ -867,7 +942,7 @@ Standart değil, pratik değerlerdir:
 - **VPN açık, ışık yeşil, DNS testi "sızıntı yok", kill switch açık.** VPN oturum açınca başlasın.
 - **Router güncel olsun**, WPA3 veya WPA2 ve kendine ait yönetici şifresiyle.
 - Önemli bilgisayar için **kablo**, yoksa 5 veya 6 GHz Wi-Fi.
-- **Yedek.** Hiçbir sağlık raporu onun yerini tutmaz.
+- **Yedek.** Hiçbir sağlık raporu onun yerini tutmaz. Eski kural: üç kopya, iki farklı disk, biri evin dışında.
 - **Tarayıcının "güvenli DNS"ine dikkat.** VPN'inin DNS'ini atlayabilir; tarayıcı kaydı bunu gösterir.
 
 ## Gizlilik
@@ -898,6 +973,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | `api.github.com` | yeni SysNet var mı? günde bir |
 | dağıtımının, Flatpak'ın, `winget`'in veya Microsoft'un sunucuları | bekleyen güncellemeler, günde bir |
 | `www.virustotal.com` | yalnızca anahtarınla: yeni dosyaların parmak izi ve izin verirsen bilinmeyen programlar |
+| Google (`googleapis.com`), kendi sunucun | yalnızca onun için yedekleme planı yaparsan |
 | `api.anthropic.com` veya `api.openai.com` | yalnızca yapay zekâ bağlarsan |
 
 </details>
@@ -905,6 +981,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 ## Sınırlar
 
 - Ödünç tarayıcılarla çalışan bir antivirüstür, tam bir güvenlik paketi değildir: çekirdek sürücüsü, web filtresi ve virüs laboratuvarı yoktur. Root yetkili zararlı yazılım ondan tamamen gizlenebilir. Microsoft Defender'ı açık bırak.
+- Yedekleme yalnızca SysNet açıkken ve bilgisayar uyanıkken çalışır. Linux'taki sistem imajının kendi zamanlayıcısı vardır. Google Drive her hesap türüyle denenmedi; Windows sistem görüntüsü de yalnızca otomatik testin yetişebildiği kadar denendi.
 - İki bakış arasında gelip giden bir şey gözden kaçabilir. Bağlantılara 3-10 saniyede, USB ve kameraya 5 saniyede, otomatik başlayanlara ve girişlere 5 dakikada bir (Windows'ta 15) bakar.
 - Başka kullanıcıların kamerayı kullanan programları görünmez; programlar ses servisine kendilerini kendileri tanıtır. SysNet yapabildiği yerde çalışan dosyayı kontrol eder.
 - Router'daki VPN veya kendi bağdaştırıcısı olmayan IPsec tanınmaz.

@@ -43,6 +43,7 @@
   - [My own alarm rules](#my-own-alarm-rules)
   - [Updates](#updates)
   - [Hardening](#hardening)
+  - [Backup: system image, files, Drive, server, USB](#backup-system-image-files-drive-server-usb)
 - **System**
   - [Processes and live view](#processes-and-live-view)
   - [The last minute: what holds the computer back?](#the-last-minute-what-holds-the-computer-back)
@@ -68,7 +69,7 @@
 | Area | What you get |
 |---|---|
 | **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · latency and loss of each connection · open ports · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
-| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates · **virus protection**: every download is examined in a closed folder first, ClamAV or Defender, VirusTotal with your key, quarantine, trap for ransomware · your own alarm rules · hardening with a way back |
+| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates · **virus protection**: every download is examined in a closed folder first, ClamAV or Defender, VirusTotal with your key, quarantine, trap for ransomware · your own alarm rules · hardening with a way back · **backup** when you want it: bootable image of the whole system, all files or chosen folders, to a USB disk, a server or Google Drive, encrypted |
 | **System** | Processes with disk use · live charts that name what holds the computer back · who is using a file · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
 | **Overview** | Weekly summary on one page · optional AI analyst with your own key that grades the system every hour and looks for attacks in the logs |
 
@@ -100,6 +101,7 @@ Coming from IPWave, the old name? Settings, history and blocks move over by them
 4. **Turn the VPN on** and see whether the light turns green.
 5. **Let it run.** Charts, history and the list of known programs fill up by themselves. The first look of the security watch only learns.
 6. **Install the virus scanner** (Linux): Menu → **Virus protection** → **Install ClamAV**. Whoever wants VirusTotal as well enters a free key under **Settings** there.
+7. **Make a backup plan**: Menu → **Backup** → **New plan**. Nothing is backed up until you do.
 
 ## The panel
 
@@ -144,6 +146,7 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | Is there malware on my computer? | **Virus protection** → **Scan** |
 | Tell me when this or that happens | **Alarms and logs** → **My rules** |
 | Which doors could I still close? | **Security** → **Hardening** |
+| How do I get my files back after a disaster? | **Backup** |
 | How well am I protected? | **Security** |
 | Who is in my home network? | The **LAN** row |
 | What used up my data? | **Traffic report** |
@@ -471,7 +474,7 @@ What belongs to an installed package causes no notification, unless the file was
 1. It moves into a closed folder as soon as it is complete. Nobody can start it there.
 2. SysNet examines it in a separate process, on Linux with bubblewrap even in a room without network and without your files. It looks for a false ending (`invoice.pdf.exe`), packed code, macros, commands of attackers, programs inside archives and much more.
 3. The virus scanner and the list of known malware have their say.
-4. VirusTotal is asked with the fingerprint of the file. If nobody knows it there, programs, scripts and archives up to 100 MB are uploaded, and VirusTotal runs them in its own sandboxes.
+4. VirusTotal is asked with the fingerprint of the file. If nobody knows it there and you allow it, programs, scripts and archives up to 100 MB are uploaded, and VirusTotal runs them in its own sandboxes.
 5. **Clean:** it returns to your downloads under its old name, and you get a message. **Suspicious:** it waits for your decision. **Malware:** quarantine.
 
 **How to use it.** Menu → **Virus protection**. Under **Scan** there are a quick scan, a full scan, and the scan of a folder or file. Under **Quarantine** you can put files back or delete them for good.
@@ -492,7 +495,7 @@ What belongs to an installed package causes no notification, unless the file was
 
 - You need a free account at [virustotal.com](https://www.virustotal.com/gui/my-apikey). The free key is for private use and allows 4 questions a minute and 500 a day; SysNet keeps to that.
 - The key lies in the keyring of your desktop, or in a file that only you can read.
-- **What you upload can be seen by others:** VirusTotal shares files with its partners. That is why documents are never uploaded unless you allow it, and the name of the file is not sent along. You can also switch uploads off completely.
+- **What you upload can be seen by others:** VirusTotal shares files with its partners. Under **Settings** there are three switches of their own: ask with the fingerprint, upload programs, upload documents. Documents are off until you switch them on. The name of the file is never sent along.
 - Without a key, **Open at VirusTotal** shows the page of the file in the browser.
 
 </details>
@@ -606,6 +609,73 @@ What belongs to an installed package causes no notification, unless the file was
 
 - **Linux:** secrets of the kernel, eBPF, reading the memory of other programs, tricks with links, redirected traffic, rights of your home folder and keys, SSH, automatic updates, unneeded services, flaws of the processor, automatic login, DNS, USBGuard.
 - **Windows:** User Account Control, SMB 1, Remote Desktop, autorun, LLMNR, protection of stored passwords, memory integrity, PowerShell log, firewall, SmartScreen, file endings. Windows asks before every change for the whole computer.
+
+## Backup: system image, files, Drive, server, USB
+
+![Backup](assets/backup.png)
+
+**What is it?** A backup that runs by itself once you have made a plan. In **Security** you see at the top whether it is active.
+
+**What is it for?** Against a dead disk, a stolen laptop, ransomware and your own slip of the finger.
+
+**How to use it.** Menu → **Backup** → **New plan**. The tick in front of a plan switches it on and off.
+
+![Backup plan](assets/backup-plan.png)
+
+| What | What you get |
+|---|---|
+| **1. Image of the whole system** | Linux: one ISO that starts from a USB stick and brings everything back, also on an empty disk. Windows: the system image of Windows itself. |
+| **2. All my files** | your home folder, without caches and the trash |
+| **3. Chosen folders** | only what you add |
+
+| How | Good for |
+|---|---|
+| **Smart** | the best choice for files: only what changed is sent, old versions stay ([restic](https://restic.net)) |
+| **One file each time** | a ZIP, or an encrypted archive (`.tar.gz.gpg`, Linux) |
+| **Plain copy, like syncing** | ordinary files on a USB disk; changed and deleted ones move to the folder `older` |
+
+| Where to | Good to know |
+|---|---|
+| **USB disk** | SysNet recognises the disk. If it is missing when the time has come, SysNet asks you to plug it in and starts by itself. |
+| **Server over SSH** | with your SSH key, no password. **Test the connection** shows the fingerprint of the server and asks you once. |
+| **Google Drive** | you allow it in the browser. SysNet can see only the files that it made there itself. |
+| **Another folder** | a network drive, a second disk |
+
+- **How often:** all the time (every 15 minutes), daily, weekly or monthly.
+- **Keep:** 7 daily, 4 weekly and 2 monthly backups at first; so you can go back to last month. **At most** sets a limit in GB, the oldest ones go first.
+- **Encryption** is your choice. It happens on your computer, before anything leaves it. Write the password down and keep it somewhere else: **without it nobody can bring the files back.**
+- **Getting files back:** tab **Get files back**, choose a day and a folder. Nothing is ever overwritten.
+
+<details><summary><b>Bringing back the whole system from the ISO (Linux)</b></summary>
+
+1. Write the ISO to a USB stick, for example with Fedora Media Writer → **Select .iso file**. Everything on the stick is deleted.
+2. Start the computer from the stick and choose the first entry, **Relax-and-Recover (BIOS or UEFI without Secure Boot)**, or the second one if Secure Boot is on. If you choose nothing, the computer starts as usual.
+3. Log in as `root`, no password is asked for. Type `rear recover`. **This deletes the disk of the computer** and then brings the system back.
+4. Type `reboot` and take the stick out.
+
+The ISO is made with [Relax-and-Recover](https://relax-and-recover.org). Before every change to this part, GitHub runs the whole way: a real Fedora makes its image, the image starts on an empty disk, and the copy has to run with the same files and packages ([test](tests/image_vm.py)). An encrypted disk asks you for a new passphrase on the way. Your own hardware is something else: try at least once whether the computer starts from the stick.
+
+Without encryption the ISO holds everything that the system knows, password hashes and saved Wi-Fi included. Keep it like a key to your home. With encryption it is an `.iso.gpg`; decrypt it first on another computer: `gpg -d -o system.iso FILE.iso.gpg`.
+
+</details>
+
+<details><summary><b>Getting files back without SysNet</b></summary>
+
+- **Smart:** `restic -r FOLDER snapshots`, then `restic -r FOLDER restore latest --target back`. A plan without encryption has the password `sysnet`, because restic always wants one.
+- **Encrypted archive:** `gpg -d FILE.tar.gz.gpg | tar xz`
+- **ZIP and plain copy:** open them like any other file.
+
+</details>
+
+<details><summary><b>Ransomware, Google Drive and other traps</b></summary>
+
+- A disk that is always plugged in can be encrypted by ransomware too. Keep a second plan for a disk that you plug in once a week.
+- When the ransomware trap of SysNet fires, all backups stop until you allow them again, so that good copies are not replaced.
+- Google Drive is reached with [rclone](https://rclone.org/drive/). Without an ID of your own you share the one of rclone, which Google slows down strongly from April 2027. Making your own is free and is explained at [rclone.org](https://rclone.org/drive/#making-your-own-client-id).
+- Backups over the internet wait while you are on a metered connection, and all of them while the battery is below 40%.
+- Once a month a small part of a smart backup is read again and checked.
+
+</details>
 
 ---
 
@@ -771,6 +841,7 @@ Above it stands a **grade** from 0 to 100 with the reasons, an answer to the que
 | New or changed autostart, camera or microphone for the first time, new USB device, many wrong passwords, failing disk, weekly summary | **Settings** → **Watch notifications** |
 | Sign of a break-in, odd program opens password files, unusual memory use, security updates waiting | **Settings** → **Watch notifications** |
 | Malware or a suspicious file, a clean download, a finished scan, your own rules | **Settings** → **Watch notifications** |
+| A backup failed, is waiting for its disk or needs your click | **Settings** → **Notifications of the watch** |
 | The processor is busy for 5 minutes | **Settings** → **Processor alarm** |
 | The AI found something (only if connected) | In the AI window |
 
@@ -796,6 +867,8 @@ Above it stands a **grade** from 0 to 100 with the reasons, an answer to the que
 | Virus protection | ✓ with ClamAV | ✓ with Defender or the installed antivirus |
 | Own rules | ✓ | ✓; the log "Security" only as administrator |
 | Hardening | ✓ | ✓ |
+| Backup of files | ✓ | ✓, encrypted with **Smart** |
+| Image of the whole system | ✓ one bootable ISO, Fedora tested | the system image of Windows itself, started by you |
 | Processes, CPU and memory over time, disks | ✓ | ✓ |
 | Temperature and fan | ✓, if the computer reveals them | – |
 | Processor limit | ✓ | ✓ |
@@ -819,6 +892,8 @@ The window runs as you. On Linux it asks for the password only when something ha
 | Install updates | `dnf upgrade` or `apt-get upgrade`, nothing else |
 | Install ClamAV | The packages `clamav` and `clamav-freshclam` of your distribution, and the service that renews the signatures |
 | Hardening | About 20 settings of the kernel, set again after every start; what was there before is written down and comes back |
+| Install programs for backups | The packages `restic`, `rclone` and `gnupg`; for the system image `rear` and the tools it needs for an ISO |
+| Image of the system | The service `sysnet-image` and its timer make the ISO in `/var/lib/sysnet-image` and hand it to your user |
 
 `bash install.sh --uninstall` takes all of it back.
 
@@ -867,7 +942,7 @@ Rules of thumb, not standards:
 - **VPN on, light green, DNS test "no leak", kill switch on.** Let the VPN start at login.
 - **Router up to date**, with WPA3 or WPA2 and its own admin password.
 - **Cable** for the computer that matters, otherwise 5 or 6 GHz Wi-Fi.
-- **Backup.** No health report replaces it.
+- **Backup.** No health report replaces it. Three copies, two kinds of disks, one of them away from home is the old rule.
 - **Watch the browser's "secure DNS".** It can bypass the DNS of your VPN; the browser log shows it.
 
 ## Privacy
@@ -898,6 +973,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | `api.github.com` | is there a newer SysNet? once a day |
 | servers of your distribution, of Flatpak, `winget` or Microsoft | which updates are waiting, once a day |
 | `www.virustotal.com` | only with your key: fingerprint of new files, and unknown programs if you allow it |
+| Google (`googleapis.com`), your own server | only if you make a backup plan for it |
 | `api.anthropic.com` or `api.openai.com` | only if you connect an AI |
 
 </details>
@@ -905,6 +981,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 ## Limits
 
 - It is an antivirus with borrowed scanners, no security suite: no driver in the kernel, no web filter, no virus lab. Malware with root rights can hide from it completely. Leave Microsoft Defender switched on.
+- Backups run only while SysNet is open and the computer is awake. The system image of Linux has a timer of its own. Google Drive was not tested with every kind of account, and the system image of Windows only as far as an automatic test can go.
 - Something that comes and goes between two looks can be missed. Connections are read every 3 to 10 seconds, USB and camera every 5 seconds, autostarts and logins every 5 minutes (Windows: 15).
 - Programs of other users at the camera are not seen, and programs describe themselves to the sound service. SysNet checks the running file where it can.
 - A VPN on the router, or IPsec without its own adapter, is not recognised.

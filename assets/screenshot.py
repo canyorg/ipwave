@@ -633,6 +633,7 @@ for lang in LANGUAGES:
     w.devices.add(w.devices_now, NOW.timestamp())
     for d in w.devices_now[1:5]:
         w.devices.trust("a8:00:00:00:00:01", d.mac)
+    w.guards = lambda: [("protection", "good", A.T["gd_on"] + " (ClamAV)"), ("respond", "off", A.T["gd_off"]), ("virustotal", "good", A.T["gd_nodocs"]), ("backup", "good", A.T["gd_good"] + ", 02.01. 08:35")]
     s = SafetyWindow(w)
     s._tick.stop()
     s.resize(940, 700)

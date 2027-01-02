@@ -43,6 +43,7 @@
   - [Eigene Alarmregeln](#eigene-alarmregeln)
   - [Updates](#updates)
   - [Härtung](#härtung)
+  - [Backup: Systemabbild, Dateien, Drive, Server, USB](#backup-systemabbild-dateien-drive-server-usb)
 - **System**
   - [Prozesse und Live-Ansicht](#prozesse-und-live-ansicht)
   - [Die letzte Minute: Was bremst den Computer?](#die-letzte-minute-was-bremst-den-computer)
@@ -68,7 +69,7 @@
 | Bereich | Was du bekommst |
 |---|---|
 | **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · Latenz und Verlust jeder Verbindung · offene Ports · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
-| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren · **Virenschutz**: jeder Download wird zuerst in einem geschlossenen Ordner geprüft, ClamAV oder Defender, VirusTotal mit deinem Schlüssel, Quarantäne, Falle für Erpressungstrojaner · eigene Alarmregeln · Härtung mit Rückweg |
+| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren · **Virenschutz**: jeder Download wird zuerst in einem geschlossenen Ordner geprüft, ClamAV oder Defender, VirusTotal mit deinem Schlüssel, Quarantäne, Falle für Erpressungstrojaner · eigene Alarmregeln · Härtung mit Rückweg · **Backup**, wenn du willst: startfähiges Abbild des ganzen Systems, alle Dateien oder ausgewählte Ordner, auf eine USB-Platte, einen Server oder zu Google Drive, verschlüsselt |
 | **System** | Prozesse mit Laufwerksnutzung · Live-Diagramme, die sagen, was den Computer bremst · wer eine Datei benutzt · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
 | **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel, der das System stündlich benotet und in den Protokollen nach Angriffen sucht |
 
@@ -100,6 +101,7 @@ Du kommst von IPWave, dem alten Namen? Einstellungen, Verlauf und Sperren ziehen
 4. **Schalte das VPN ein** und sieh nach, ob das Licht grün wird.
 5. **Lass es laufen.** Diagramme, Verlauf und die Liste bekannter Programme füllen sich von selbst. Die Sicherheitsüberwachung lernt beim ersten Blick nur.
 6. **Installiere den Virenscanner** (Linux): Menü → **Virenschutz** → **ClamAV installieren**. Wer auch VirusTotal will, trägt dort unter **Einstellungen** einen kostenlosen Schlüssel ein.
+7. **Lege einen Backup-Plan an**: Menü → **Backup** → **Neuer Plan**. Ohne ihn wird nichts gesichert.
 
 ## Das Panel
 
@@ -144,6 +146,7 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Ist Schadsoftware auf meinem Computer? | **Virenschutz** → **Scan** |
 | Sag mir Bescheid, wenn dies oder das passiert | **Alarme und Protokolle** → **Meine Regeln** |
 | Welche Türen könnte ich noch schließen? | **Sicherheit** → **Härtung** |
+| Wie bekomme ich nach einem Unglück meine Dateien zurück? | **Backup** |
 | Wie gut bin ich geschützt? | **Sicherheit** |
 | Wer ist in meinem Heimnetz? | Die Zeile **LAN** |
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
@@ -471,7 +474,7 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 1. Sobald er vollständig ist, kommt er in einen geschlossenen Ordner. Dort kann ihn niemand starten.
 2. SysNet untersucht ihn in einem eigenen Prozess, unter Linux mit bubblewrap sogar in einem Raum ohne Netz und ohne deine Dateien. Es achtet auf falsche Endungen (`rechnung.pdf.exe`), gepackten Code, Makros, Befehle von Angreifern, Programme in Archiven und vieles mehr.
 3. Der Virenscanner und die Liste bekannter Schadsoftware urteilen.
-4. VirusTotal wird mit dem Fingerabdruck der Datei gefragt. Kennt sie dort niemand, werden Programme, Skripte und Archive bis 100 MB hochgeladen, und VirusTotal lässt sie in eigenen Sandboxen laufen.
+4. VirusTotal wird mit dem Fingerabdruck der Datei gefragt. Kennt sie dort niemand und hast du es erlaubt, werden Programme, Skripte und Archive bis 100 MB hochgeladen, und VirusTotal lässt sie in eigenen Sandboxen laufen.
 5. **Sauber:** Er kommt unter seinem alten Namen zurück zu den Downloads, und du bekommst eine Meldung. **Verdächtig:** Er wartet auf deine Entscheidung. **Schadsoftware:** Quarantäne.
 
 **So benutzt du es.** Menü → **Virenschutz**. Unter **Scan** gibt es einen schnellen und einen vollständigen Scan sowie die Prüfung eines Ordners oder einer Datei. Unter **Quarantäne** legst du Dateien zurück oder löschst sie endgültig.
@@ -492,7 +495,7 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 - Du brauchst ein kostenloses Konto bei [virustotal.com](https://www.virustotal.com/gui/my-apikey). Der kostenlose Schlüssel ist für private Nutzung und erlaubt 4 Fragen pro Minute und 500 am Tag; daran hält sich SysNet.
 - Der Schlüssel liegt im Schlüsselbund deines Desktops oder in einer Datei, die nur du lesen kannst.
-- **Was du hochlädst, können andere sehen:** VirusTotal teilt Dateien mit seinen Partnern. Deshalb werden Dokumente nie hochgeladen, solange du es nicht erlaubst, und der Dateiname wird nicht mitgeschickt. Du kannst das Hochladen auch ganz abschalten.
+- **Was du hochlädst, können andere sehen:** VirusTotal teilt Dateien mit seinen Partnern. Unter **Einstellungen** gibt es drei eigene Schalter: mit dem Fingerabdruck fragen, Programme hochladen, Dokumente hochladen. Dokumente sind aus, bis du sie einschaltest. Der Dateiname wird nie mitgeschickt.
 - Ohne Schlüssel zeigt **Bei VirusTotal öffnen** die Seite der Datei im Browser.
 
 </details>
@@ -606,6 +609,73 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 - **Linux:** Geheimnisse des Kernels, eBPF, Lesen fremden Speichers, Tricks mit Links, umgeleiteter Verkehr, Rechte deines persönlichen Ordners und deiner Schlüssel, SSH, automatische Updates, unnötige Dienste, Fehler des Prozessors, automatische Anmeldung, DNS, USBGuard.
 - **Windows:** Benutzerkontensteuerung, SMB 1, Remotedesktop, Autorun, LLMNR, Schutz gespeicherter Passwörter, Speicherintegrität, PowerShell-Protokoll, Firewall, SmartScreen, Dateiendungen. Windows fragt vor jeder Änderung für den ganzen Computer.
+
+## Backup: Systemabbild, Dateien, Drive, Server, USB
+
+![Backup](assets/backup.de.png)
+
+**Was ist das?** Ein Backup, das von selbst läuft, sobald du einen Plan angelegt hast. In **Sicherheit** siehst du ganz oben, ob es aktiv ist.
+
+**Wozu?** Gegen eine defekte Platte, einen gestohlenen Laptop, Erpressungstrojaner und den eigenen falschen Klick.
+
+**So geht es.** Menü → **Backup** → **Neuer Plan**. Der Haken vor einem Plan schaltet ihn ein und aus.
+
+![Backup-Plan](assets/backup-plan.de.png)
+
+| Was | Was du bekommst |
+|---|---|
+| **1. Abbild des ganzen Systems** | Linux: eine ISO, die von einem USB-Stick startet und alles zurückbringt, auch auf einer leeren Platte. Windows: das Systemabbild von Windows selbst. |
+| **2. Alle meine Dateien** | dein persönlicher Ordner, ohne Zwischenspeicher und Papierkorb |
+| **3. Ausgewählte Ordner** | nur was du hinzufügst |
+
+| Wie | Gut für |
+|---|---|
+| **Schlau** | die beste Wahl für Dateien: Nur Änderungen werden übertragen, alte Versionen bleiben ([restic](https://restic.net)) |
+| **Jedes Mal eine Datei** | ein ZIP oder ein verschlüsseltes Archiv (`.tar.gz.gpg`, Linux) |
+| **Einfache Kopie, wie Synchronisieren** | gewöhnliche Dateien auf einer USB-Platte; geänderte und gelöschte wandern in den Ordner `older` |
+
+| Wohin | Gut zu wissen |
+|---|---|
+| **USB-Platte** | SysNet erkennt die Platte wieder. Fehlt sie, wenn es Zeit ist, bittet es dich, sie anzustecken, und startet dann von selbst. |
+| **Server über SSH** | mit deinem SSH-Schlüssel, ohne Passwort. **Verbindung testen** zeigt den Fingerabdruck des Servers und fragt dich einmal. |
+| **Google Drive** | du erlaubst es im Browser. SysNet sieht dort nur die Dateien, die es selbst angelegt hat. |
+| **Anderer Ordner** | ein Netzlaufwerk, eine zweite Platte |
+
+- **Wie oft:** laufend (alle 15 Minuten), täglich, wöchentlich oder monatlich.
+- **Behalten:** anfangs 7 tägliche, 4 wöchentliche und 2 monatliche Backups; so kommst du bis zum letzten Monat zurück. **Höchstens** setzt eine Grenze in GB, die ältesten gehen zuerst.
+- **Verschlüsselung** ist deine Wahl. Sie passiert auf deinem Computer, bevor etwas ihn verlässt. Schreib das Passwort auf und bewahre es woanders auf: **Ohne es bringt niemand die Dateien zurück.**
+- **Dateien zurückholen:** Reiter **Zurückholen**, Tag und Ordner wählen. Nie wird etwas überschrieben.
+
+<details><summary><b>Das ganze System von der ISO zurückholen (Linux)</b></summary>
+
+1. Schreib die ISO auf einen USB-Stick, zum Beispiel mit Fedora Media Writer → **Select .iso file**. Alles auf dem Stick wird gelöscht.
+2. Starte den Computer vom Stick und wähle den ersten Eintrag, **Relax-and-Recover (BIOS or UEFI without Secure Boot)**, oder den zweiten, wenn Secure Boot an ist. Wählst du nichts, startet der Computer wie sonst.
+3. Melde dich als `root` an, ein Passwort wird nicht verlangt. Tippe `rear recover`. **Das löscht die Platte des Computers** und bringt dann das System zurück.
+4. Tippe `reboot` und zieh den Stick ab.
+
+Die ISO entsteht mit [Relax-and-Recover](https://relax-and-recover.org). Bei jeder Änderung an diesem Teil geht GitHub den ganzen Weg: Ein echtes Fedora erstellt sein Abbild, das Abbild startet auf einer leeren Platte, und die Kopie muss mit denselben Dateien und Paketen laufen ([Test](tests/image_vm.py)). Eine verschlüsselte Platte fragt dich unterwegs nach einer neuen Passphrase. Deine eigene Hardware ist etwas anderes: Probiere wenigstens einmal, ob der Computer vom Stick startet.
+
+Ohne Verschlüsselung enthält die ISO alles, was das System weiß, auch Passwort-Hashes und gespeicherte WLANs. Bewahre sie auf wie deinen Hausschlüssel. Mit Verschlüsselung ist es eine `.iso.gpg`; entschlüssle sie zuerst auf einem anderen Computer: `gpg -d -o system.iso DATEI.iso.gpg`.
+
+</details>
+
+<details><summary><b>Dateien ohne SysNet zurückholen</b></summary>
+
+- **Schlau:** `restic -r ORDNER snapshots`, dann `restic -r ORDNER restore latest --target zurueck`. Ein Plan ohne Verschlüsselung hat das Passwort `sysnet`, weil restic immer eines will.
+- **Verschlüsseltes Archiv:** `gpg -d DATEI.tar.gz.gpg | tar xz`
+- **ZIP und einfache Kopie:** öffnen wie jede andere Datei.
+
+</details>
+
+<details><summary><b>Erpressungstrojaner, Google Drive und andere Fallen</b></summary>
+
+- Eine Platte, die immer angesteckt ist, kann ein Erpressungstrojaner mit verschlüsseln. Lege einen zweiten Plan für eine Platte an, die du einmal pro Woche ansteckst.
+- Schlägt die Falle von SysNet an, halten alle Backups an, bis du sie wieder erlaubst, damit gute Kopien nicht ersetzt werden.
+- Google Drive wird mit [rclone](https://rclone.org/drive/) erreicht. Ohne eigene ID teilst du dir die von rclone, die Google ab April 2027 stark bremst. Eine eigene ist kostenlos und wird auf [rclone.org](https://rclone.org/drive/#making-your-own-client-id) erklärt.
+- Backups über das Internet warten bei einer getakteten Verbindung, und alle warten, solange der Akku unter 40 % ist.
+- Einmal im Monat wird ein kleiner Teil eines schlauen Backups wieder gelesen und geprüft.
+
+</details>
 
 ---
 
@@ -771,6 +841,7 @@ Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf di
 | Neuer oder geänderter Autostart, Kamera oder Mikrofon zum ersten Mal, neues USB-Gerät, viele falsche Passwörter, ausfallendes Laufwerk, Wochenübersicht | **Einstellungen** → **Meldungen der Überwachung** |
 | Zeichen eines Einbruchs, seltsames Programm öffnet Passwortdateien, ungewöhnliche Speichernutzung, wartende Sicherheitsupdates | **Einstellungen** → **Meldungen der Überwachung** |
 | Schadsoftware oder verdächtige Datei, sauberer Download, fertiger Scan, eigene Regeln | **Einstellungen** → **Meldungen der Überwachung** |
+| Ein Backup ist fehlgeschlagen, wartet auf seine Platte oder braucht deinen Klick | **Einstellungen** → **Meldungen der Überwachung** |
 | Der Prozessor ist 5 Minuten lang ausgelastet | **Einstellungen** → **Prozessoralarm** |
 | Die KI hat etwas gefunden (nur wenn verbunden) | Im KI-Fenster |
 
@@ -796,6 +867,8 @@ Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf di
 | Virenschutz | ✓ mit ClamAV | ✓ mit Defender oder dem installierten Virenschutz |
 | Eigene Regeln | ✓ | ✓; das Protokoll „Security“ nur als Administrator |
 | Härtung | ✓ | ✓ |
+| Backup von Dateien | ✓ | ✓, verschlüsselt mit **Schlau** |
+| Abbild des ganzen Systems | ✓ eine startfähige ISO, mit Fedora getestet | das Systemabbild von Windows selbst, von dir gestartet |
 | Prozesse, CPU und RAM im Verlauf, Laufwerke | ✓ | ✓ |
 | Temperatur und Lüfter | ✓, wenn der Rechner sie verrät | – |
 | Prozessorgrenze | ✓ | ✓ |
@@ -819,6 +892,8 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | Updates installieren | `dnf upgrade` oder `apt-get upgrade`, sonst nichts |
 | ClamAV installieren | Die Pakete `clamav` und `clamav-freshclam` deiner Distribution und der Dienst, der die Signaturen erneuert |
 | Härtung | Rund 20 Einstellungen des Kernels, nach jedem Start neu gesetzt; die alten Werte werden notiert und kommen zurück |
+| Programme für Backups installieren | Die Pakete `restic`, `rclone` und `gnupg`; für das Systemabbild `rear` und die Werkzeuge für eine ISO |
+| Abbild des Systems | Der Dienst `sysnet-image` und sein Timer erstellen die ISO in `/var/lib/sysnet-image` und übergeben sie deinem Benutzer |
 
 `bash install.sh --uninstall` nimmt alles zurück.
 
@@ -867,7 +942,7 @@ Faustregeln, keine Normen:
 - **VPN an, Licht grün, DNS-Test „kein Leck“, Kill-Switch an.** Lass das VPN mit der Anmeldung starten.
 - **Router aktuell**, mit WPA3 oder WPA2 und eigenem Admin-Passwort.
 - **Kabel** für den wichtigen Rechner, sonst WLAN mit 5 oder 6 GHz.
-- **Backup.** Kein Zustandsbericht ersetzt es.
+- **Backup.** Kein Zustandsbericht ersetzt es. Die alte Regel: drei Kopien, zwei Arten von Platten, eine davon außer Haus.
 - **Achte auf das „sichere DNS“ des Browsers.** Es kann das DNS deines VPN umgehen; das Browser-Protokoll zeigt es.
 
 ## Datenschutz
@@ -898,6 +973,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | `api.github.com` | gibt es ein neueres SysNet? einmal am Tag |
 | Server deiner Distribution, von Flatpak, `winget` oder Microsoft | welche Updates warten, einmal am Tag |
 | `www.virustotal.com` | nur mit deinem Schlüssel: Fingerabdruck neuer Dateien, und unbekannte Programme, wenn du es erlaubst |
+| Google (`googleapis.com`), dein eigener Server | nur wenn du dafür einen Backup-Plan anlegst |
 | `api.anthropic.com` oder `api.openai.com` | nur wenn du eine KI verbindest |
 
 </details>
@@ -905,6 +981,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 ## Grenzen
 
 - Es ist ein Virenschutz mit geliehenen Scannern, keine komplette Sicherheits-Suite: kein Treiber im Kernel, kein Webfilter, kein Virenlabor. Schadsoftware mit Root-Rechten kann sich vollständig davor verstecken. Lass Microsoft Defender eingeschaltet.
+- Backups laufen nur, solange SysNet offen und der Computer wach ist. Das Systemabbild unter Linux hat einen eigenen Timer. Google Drive ist nicht mit jeder Art von Konto getestet, und das Systemabbild von Windows nur so weit, wie ein automatischer Test kommt.
 - Was zwischen zwei Blicken kommt und geht, kann ihm entgehen. Verbindungen werden alle 3 bis 10 Sekunden gelesen, USB und Kamera alle 5 Sekunden, Autostarts und Anmeldungen alle 5 Minuten (Windows: 15).
 - Programme anderer Benutzer an der Kamera sind nicht sichtbar, und Programme beschreiben sich beim Tondienst selbst. SysNet prüft die laufende Datei, wo es kann.
 - Ein VPN auf dem Router oder IPsec ohne eigenen Adapter wird nicht erkannt.

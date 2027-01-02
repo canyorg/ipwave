@@ -15,6 +15,8 @@ from pathlib import Path
 BASE = "https://dl.fedoraproject.org/pub/fedora/linux/releases/"
 HERE = Path(tempfile.mkdtemp(prefix="image-vm", dir="/var/tmp"))
 KEY, PORT = HERE / "key", "2222"
+SECURE = "--secure-boot" in sys.argv               # with the keys of Microsoft, like most computers in a shop
+FIRMWARE = "_4M.ms.fd" if SECURE else "_4M.fd"
 PROOF = "the whole system came back"
 
 
@@ -29,7 +31,7 @@ def page(url: str) -> str:
 
 def fedora() -> Path:
     versions = sorted({int(x) for x in re.findall(r'href="(\d+)/"', page(BASE))}, reverse=True)
-    for v in ([int(sys.argv[1])] if len(sys.argv) > 1 else versions[:3]):
+    for v in ([int(x) for x in sys.argv[1:] if x.isdigit()] or versions[:3]):
         try:
             folder = f"{BASE}{v}/Cloud/x86_64/images/"
             name = re.findall(r'href="(Fedora-Cloud-Base-Generic-[\w.-]+\.qcow2)"', page(folder))[0]
@@ -44,8 +46,8 @@ def fedora() -> Path:
 class Machine:
     def __init__(self, disk: Path, *more, variables: Path | None = None):
         self.serial, self.log = HERE / f"serial-{time.time_ns()}", b""
-        self.p = subprocess.Popen(["sudo", "qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-smp", "4", "-m", "4096", "-display", "none", "-vga", "std", "-monitor", "none",
-                                   "-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd", "-drive", f"if=pflash,format=raw,file={variables}",
+        self.p = subprocess.Popen(["sudo", "qemu-system-x86_64", "-enable-kvm", "-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on", "-cpu", "host", "-smp", "4", "-m", "4096", "-display", "none", "-vga", "std", "-monitor", "none",
+                                   "-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE{FIRMWARE}", "-drive", f"if=pflash,format=raw,file={variables}",
                                    "-drive", f"if=virtio,format=qcow2,file={disk}", "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{PORT}-:22", "-chardev", f"socket,id=s,path={self.serial},server=on,wait=off", "-serial", "chardev:s", *more])
         for _ in range(100):
             if self.serial.exists():
@@ -101,7 +103,7 @@ class Machine:
 
 
 def variables(name: str) -> Path:
-    shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", HERE / name)
+    shutil.copy("/usr/share/OVMF/OVMF_VARS" + FIRMWARE, HERE / name)
     return HERE / name
 
 
@@ -113,7 +115,7 @@ def main():
     subprocess.run(["cloud-localds", HERE / "seed.iso", HERE / "user"], check=True)
     m = Machine(disk, "-drive", f"if=virtio,format=raw,file={HERE}/seed.iso", variables=variables("first.fd"))
     m.wait_ssh()
-    say(m.ssh("cat /etc/fedora-release; uname -r; getenforce; findmnt -rno TARGET,FSTYPE,SOURCE / /home /boot /boot/efi; for d in / /home /boot /boot/efi; do findmnt -rno TARGET,FSTYPE,SOURCE $d; done; df -h / | tail -1", check=False))
+    say(m.ssh("cat /etc/fedora-release; uname -r; getenforce; mokutil --sb-state; findmnt -rno TARGET,FSTYPE,SOURCE / /home /boot /boot/efi; for d in / /home /boot /boot/efi; do findmnt -rno TARGET,FSTYPE,SOURCE $d; done; df -h / | tail -1", check=False))
     m.ssh(f"mkdir -p ~/Documents/büro ~/.cache && echo '{PROOF}' > ~/Documents/büro/proof.txt && ln -s büro ~/Documents/link && echo junk > ~/.cache/junk && echo '{PROOF}' | sudo tee /etc/proof.conf && sudo setfattr -n user.sysnet -v yes /etc/proof.conf; sudo chmod 640 /etc/proof.conf; sudo useradd -m ben")
     subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "sysnet/block.py", "anna@127.0.0.1:/tmp/block.py"], check=True)
     block = "sudo /usr/bin/python3 -I /tmp/block.py "
@@ -144,7 +146,9 @@ def main():
     if not m.until("executed automatically", 120):
         raise RuntimeError("no start menu\n" + m.tail())
     say("the start menu:", m.tail(2500))
-    m.s.sendall(b"\r")                            # the entry that is highlighted, like a user who presses Enter
+    for key in (b"\x10",) * (1 if SECURE else 2) + (b"\r",):          # "Boot next EFI" is highlighted, so that a forgotten stick deletes nothing; up to the entry that fits
+        time.sleep(1)
+        m.s.sendall(key)
     if not m.until(r"login: ", 300):
         raise RuntimeError("the ISO does not start\n" + m.tail())
     say("the ISO starts from a USB stick")
