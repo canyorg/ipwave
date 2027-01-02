@@ -782,6 +782,7 @@ def set_hard(groups: list[str]):
 
 # ---------------------------------------------- an image of the whole system
 
+SNAPS = "sysnet-snapshots"
 EVERY = {"daily": "*-*-* 12:30:00", "weekly": "Sun *-*-* 12:30:00", "monthly": "*-*-01 12:30:00", "hand": ""}      # hand: only when the user asks for one
 IMAGE_SERVICE = """[Unit]
 Description=SysNet Monitoring: a bootable image of this system
@@ -854,7 +855,17 @@ def mounts(text: str | None = None) -> list[tuple[str, str, str]]:
     return out
 
 
-def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, str]], shim: str = "") -> str:
+def mounted_volumes(mountinfo: str | None = None) -> tuple:
+    """Names of the btrfs volumes that are in use: root, home and so on"""
+    out = set()
+    for line in (mountinfo if mountinfo is not None else Path("/proc/self/mountinfo").read_text(errors="replace")).splitlines():
+        f = line.split(" ")
+        if "-" in f[6:] and f[f.index("-", 6) + 1] == "btrfs" and f[3].strip("/") and not f[4].startswith("/run/"):
+            out.add(f[3].strip("/"))
+    return tuple(sorted(out))
+
+
+def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, str]], shim: str = "", volumes: tuple = ()) -> str:
     """What Relax-and-Recover is told: one ISO that starts by itself and holds the whole system"""
     root = next((d for w, _, d in mounted if w == "/"), "")
     # with btrfs, /home is a volume of its own on the same disk, and tar would stop at its edge
@@ -865,6 +876,12 @@ def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, s
         return " ".join("'" + p.rstrip("/") + "/*'" for p in paths)
     lines = ["OUTPUT=ISO", "OUTPUT_URL=null", "BACKUP=NETFS", "BACKUP_URL=iso:///backup", f"ISO_DIR='{work}/iso'", f"ISO_PREFIX='system-{host}'", "ISO_FILE_SIZE_LIMIT=0",
              f"BACKUP_PROG_EXCLUDE+=( {listed(leave)} '/swapfile' '/swap.img' '/boot/loader/entries/*-0-sysnet-*.conf' )", f"BACKUP_PROG_INCLUDE+=( {listed(w for w in inside if o['home'] or w != '/home')} )", "USER_INPUT_TIMEOUT=30"]
+    if names := [n for n in volumes if re.fullmatch(r"[\w@./-]+", n)]:
+        # To Relax-and-Recover a volume that began as a snapshot is not worth keeping. After going back in time the whole
+        # system is one, and the image would not start. So it is told that these are ordinary volumes, and that the old days are none.
+        known = "|".join(n.replace(".", "[.]") for n in names)
+        lines += ["btrfs() {", '  case "$1 $2 $3" in', f"""    "subvolume list -as") command btrfs "$@" | grep -Ev ' path (<FS_TREE>/)?({known})$' ;;""",
+                  f"""    "subvolume list -a") command btrfs "$@" | grep -Fv '{SNAPS}' ;;""", '    *) command btrfs "$@" ;;', "  esac", "}"]
     if shim:
         lines.append(f"SECURE_BOOT_BOOTLOADER='{shim}'")
     return "\n".join(lines) + "\n"
@@ -911,7 +928,7 @@ def image_run() -> int:
         (work / "conf").mkdir()
         host = re.sub(r"[^A-Za-z0-9-]", "", os.uname().nodename.split(".")[0])[:30] or "computer"
         shim = next((str(p) for p in sorted(Path("/boot/efi/EFI").glob("*/shimx64.efi")) if re.fullmatch(r"[\w./-]+", str(p))), "") if Path("/sys/firmware/efi").is_dir() else ""
-        (work / "conf" / "local.conf").write_text(image_config(o, work, host, mounted, shim))
+        (work / "conf" / "local.conf").write_text(image_config(o, work, host, mounted, shim, mounted_volumes()))
         p = subprocess.run(["rear", "-c", str(work / "conf"), "mkbackup"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
         made = sorted((work / "iso").glob("*.iso"))
         if p.returncode or not made:
@@ -946,7 +963,6 @@ def image_run() -> int:
 # Every day one is made and put aside, where only root can reach it. Going back: the volume of today is put aside as
 # well, and a copy of the old one takes its place at the next start. /home is a volume of its own and stays as it is.
 
-SNAPS = "sysnet-snapshots"
 SNAP_ID = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d")
 SNAP_KEEP = {"daily": 7, "weekly": 4, "monthly": 3}
 SNAP_MARGIN = 20 * 10**9                          # bytes that have to stay free; on small disks a tenth
@@ -1049,7 +1065,7 @@ class Top:
         known = {r["id"]: r for r in raw if isinstance(r, dict) and SNAP_ID.fullmatch(str(r.get("id")))} if isinstance(raw, list) else {}
         out = []
         for p in self.base.iterdir():             # what is really there counts
-            if SNAP_ID.fullmatch(p.name) and is_volume(p):
+            if SNAP_ID.fullmatch(p.name) and is_volume(p) and (p / "usr").is_dir() and (p / "etc").is_dir():
                 r = known.get(p.name, {})
                 out.append({"id": p.name, "at": int(time.mktime(time.strptime(p.name, "%Y-%m-%d_%H-%M-%S"))), "why": r.get("why") if r.get("why") in ("auto", "hand", "update", "back") else "hand",
                             "kernel": r["kernel"] if re.fullmatch(r"[\w.+~-]{1,100}", str(r.get("kernel") or "")) else ""})

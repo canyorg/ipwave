@@ -808,3 +808,15 @@ def test_the_dialog_knows_three_copies_and_the_hour(panel, tmp_path):
     assert p["three"] and p["at"] == 13 and not d.form.isRowVisible(d.rows["keep"]) and d.form.isRowVisible(d.rows["at"])
     d.every.setCurrentIndex(d.every.findData("hand"))
     assert not d.form.isRowVisible(d.rows["at"]) and d.collect()["every"] == "hand"
+
+
+@LINUX_ONLY
+def test_the_image_of_a_system_that_went_back_keeps_its_volumes(tmp_path):
+    """Relax-and-Recover leaves out every volume that began as a snapshot; after going back the system itself is one"""
+    mounts = "30 1 0:27 /root / rw shared:1 - btrfs /dev/x rw\n31 30 0:27 /home /home rw - btrfs /dev/x rw\n32 30 0:27 / /run/sysnet-top rw - btrfs /dev/x rw\n33 30 8:2 / /boot rw - ext4 /dev/y rw\n"
+    assert block.mounted_volumes(mounts) == ("home", "root")
+    text = block.image_config({"home": True}, tmp_path, "pc", [("/", "btrfs", "/dev/x"), ("/home", "btrfs", "/dev/x")], "", ("home", "root"))
+    (tmp_path / "btrfs").write_text("#!/bin/sh\necho 'ID 262 gen 4 otime 2027 path root'\necho 'ID 263 gen 4 otime 2027 path <FS_TREE>/sysnet-snapshots/2027-01-02_12-00-00'\necho 'ID 264 path root/var/lib/sysnet-image'\n")
+    (tmp_path / "btrfs").chmod(0o755)
+    ask = lambda how: subprocess.run(["bash", "-c", text + f"\nbtrfs subvolume list {how} /"], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True, text=True).stdout      # noqa: E731
+    assert "path root\n" not in ask("-as") and "sysnet-snapshots" in ask("-as") and "path root\n" in ask("-a") and "sysnet-snapshots" not in ask("-a")

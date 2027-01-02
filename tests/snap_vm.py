@@ -95,7 +95,7 @@ def main():
     time.sleep(1)
     m.ssh(BLOCK + "snap now")
     m.ssh(BLOCK + "reset")
-    left = m.ssh("sudo btrfs subvolume list /; sudo ls /boot/loader/entries /etc/systemd/system | grep -i sysnet", check=False)
+    left = m.ssh("sudo btrfs subvolume list /; sudo ls /boot/loader/entries /etc/systemd/system | grep -i sysnet; true")
     say("after the reset:", left)
     assert "sysnet" not in left.replace("sysnet-image", "")
     m.off()
