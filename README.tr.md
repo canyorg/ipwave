@@ -4,7 +4,7 @@
 
 [English](README.md) · **Türkçe** · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-**Bilgisayarın kiminle konuşuyor, bu tehlikeli mi, onu ne ısıtıyor, sana sormadan bir şey mi yerleşti?** SysNet Monitoring bunları masaüstündeki küçük bir panelden yanıtlar. Linux ve Windows için, ücretsiz, hesapsız; her şey senin bilgisayarında kalır.
+**Bilgisayarın kiminle konuşuyor, bu tehlikeli mi, onu ne ısıtıyor, sana sormadan bir şey mi yerleşti, az önce indirdiğin dosya temiz mi?** SysNet Monitoring bunları masaüstündeki küçük bir panelden yanıtlar. Linux ve Windows için, ücretsiz, hesapsız; her şey senin bilgisayarında kalır.
 
 ![Kapalı panel, açık panel ve menü](assets/screenshot.tr.png)
 
@@ -36,10 +36,13 @@
   - [Yeni programlar](#yeni-programlar)
   - [Ev ağı](#ev-ağı)
   - [Güvenlik izleme: otomatik başlayanlar, kamera, USB, girişler](#güvenlik-izleme-otomatik-başlayanlar-kamera-usb-girişler)
+  - [Virüs koruması: indirilenler, tarama, karantina](#virüs-koruması-indirilenler-tarama-karantina)
   - [Alarmlar: sızma işaretleri](#alarmlar-sızma-işaretleri)
   - [Erişimler: hangi program neye erişti](#erişimler-hangi-program-neye-erişti)
   - [Olay günlüğü](#olay-günlüğü)
+  - [Kendi alarm kurallarım](#kendi-alarm-kurallarım)
   - [Güncellemeler](#güncellemeler)
+  - [Sıkılaştırma](#sıkılaştırma)
 - **Sistem**
   - [Prosesler ve canlı görünüm](#prosesler-ve-canlı-görünüm)
   - [Son dakika: bilgisayarı ne zorluyor?](#son-dakika-bilgisayarı-ne-zorluyor)
@@ -65,7 +68,7 @@
 | Alan | Neler var |
 |---|---|
 | **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · bağlantı başına gecikme ve kayıp · açık kapılar · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
-| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma |
+| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma · **virüs koruması**: her indirme önce kapalı bir klasörde incelenir, ClamAV veya Defender, kendi anahtarınla VirusTotal, karantina, fidye yazılımı tuzağı · kendi alarm kuralların · geri alınabilir sıkılaştırma |
 | **Sistem** | Disk kullanımıyla prosesler · bilgisayarı neyin zorladığını söyleyen canlı grafikler · dosyayı kimin kullandığı · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
 | **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla her saat sisteme not veren ve günlüklerde saldırı arayan yapay zekâ analisti |
 
@@ -96,6 +99,7 @@ Eski adı olan IPWave'den mi geliyorsun? Ayarların, geçmişin ve blokların ke
 3. **Menü → Güvenlik**'i aç ve kırmızı olanları düzelt.
 4. **VPN'i aç** ve ışığın yeşile dönüp dönmediğine bak.
 5. **Çalışmaya bırak.** Grafikler, geçmiş ve bilinen programlar kendiliğinden dolar. Güvenlik izleme ilk bakışta yalnızca öğrenir.
+6. **Virüs tarayıcısını kur** (Linux): Menü → **Virüs koruması** → **ClamAV'ı kur**. VirusTotal da istersen oradaki **Ayarlar** bölümüne ücretsiz anahtarını gir.
 
 ## Panel
 
@@ -136,6 +140,10 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | Kayıtlı şifrelerimi hangi program okuyor? | **Alarmlar ve günlükler** → **Erişimler** |
 | Sistem günlükleri ne diyor, ne anlama geliyor? | **Alarmlar ve günlükler** → **Olay günlüğü** |
 | Güvenlik güncellemem eksik mi? | **Güvenlik** → **Güncellemeler** |
+| İndirdiğim dosya temiz mi? | **Virüs koruması** → **Dosyalar** |
+| Bilgisayarımda zararlı yazılım var mı? | **Virüs koruması** → **Tarama** |
+| Şu olunca bana haber ver | **Alarmlar ve günlükler** → **Kurallarım** |
+| Hangi kapıları daha kapatabilirim? | **Güvenlik** → **Sıkılaştırma** |
 | Ne kadar korunuyorum? | **Güvenlik** |
 | Ev ağımda kim var? | **LAN** satırı |
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
@@ -450,6 +458,56 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 **Ne işe yarar?** Biri şifre deniyorsa fark edersin. 10 dakikada 5 yanlış şifrede ve yeni bir adresten SSH ile girildiğinde bildirim gelir.
 
+## Virüs koruması: indirilenler, tarama, karantina
+
+![Virüs koruması](assets/protection.tr.png)
+
+**Nedir?** Kendisi virüs laboratuvarı gibi davranmak yerine iyi tarayıcıları çalıştıran bir antivirüs: Linux'ta ClamAV, Windows'ta Microsoft Defender (ya da hangi antivirüs kuruluysa), bilinen zararlıların listesi, kendi analizi ve anahtar girersen VirusTotal.
+
+**Ne işe yarar?** İndirdiğin dosya, sen açamadan önce incelenir.
+
+**İndirilen dosyaya ne olur?**
+
+1. Tamamlanır tamamlanmaz kapalı bir klasöre taşınır. Orada kimse çalıştıramaz.
+2. SysNet onu ayrı bir proseste inceler; Linux'ta bubblewrap varsa ağı olmayan ve dosyalarını görmeyen bir odada. Sahte uzantı (`fatura.pdf.exe`), paketlenmiş kod, makrolar, saldırgan komutları, arşivlerin içindeki programlar ve çok daha fazlasına bakar.
+3. Virüs tarayıcısı ve bilinen zararlılar listesi söz alır.
+4. VirusTotal'e dosyanın parmak izi sorulur. Orada kimse tanımıyorsa 100 MB'a kadar programlar, betikler ve arşivler yüklenir; VirusTotal bunları kendi sandbox'larında çalıştırır.
+5. **Temiz:** eski adıyla İndirilenler'e döner, haber alırsın. **Şüpheli:** kararını bekler. **Zararlı:** karantinaya gider.
+
+**Nasıl kullanılır?** Menü → **Virüs koruması**. **Tarama** sekmesinde hızlı tarama, tam tarama ve tek klasör veya dosya taraması var. **Karantina** sekmesinde dosyaları geri koyabilir ya da tamamen silebilirsin.
+
+![Virüs koruması ayarları](assets/protection-settings.tr.png)
+
+| Bunları da izler | Nasıl |
+|---|---|
+| Masaüstüne, geçici klasörlere ve otomatik başlatmaya gelen yeni programlar | 4 saniyede bir |
+| Sistem klasörleri dışından başlayan programlar | 3 saniyede bir, her biri bir kez |
+| USB bellekler | takılınca taranır |
+| Fidye yazılımları | belgeler, resimler ve masaüstünde üç gizli tuzak dosyası; değiştiren alarmı çaldırır |
+| Tüm bilgisayar | haftada bir, şarjdayken hızlı tarama |
+
+**Müdahale, sen açana kadar kapalıdır.** O zamana kadar SysNet yalnızca haber verir; tek istisna, indirilenlerdeki bilinen zararlılardır, onlar karantinaya gider. **SysNet kendisi müdahale edebilsin** açıkken güçlü saldırı işaretlerinin (örneğin uzaktan yönetilen kabuk) arkasındaki programı durdurur ve dosyasını kilitler. Sistem programlarına ve masaüstüne asla dokunulmaz. Bir alarmda bunu elle de yapabilirsin: **Durdur, karantinaya al**.
+
+<details><summary><b>VirusTotal: anahtar, sınırlar ve gizlilik</b></summary>
+
+- [virustotal.com](https://www.virustotal.com/gui/my-apikey) üzerinde ücretsiz bir hesap gerekir. Ücretsiz anahtar kişisel kullanım içindir, dakikada 4 ve günde 500 sorguya izin verir; SysNet buna uyar.
+- Anahtar masaüstünün anahtarlığında ya da yalnızca senin okuyabildiğin bir dosyada durur.
+- **Yüklediğini başkaları görebilir:** VirusTotal dosyaları ortaklarıyla paylaşır. Bu yüzden sen izin vermedikçe belgeler asla yüklenmez ve dosyanın adı gönderilmez. Yüklemeyi tamamen de kapatabilirsin.
+- Anahtar yoksa **VirusTotal'de aç** dosyanın sayfasını tarayıcıda gösterir.
+
+</details>
+
+<details><summary><b>Ne kadar güvenebilirim?</b></summary>
+
+- **ESET ya da Avast değildir.** SysNet'in virüs laboratuvarı ve çekirdekte sürücüsü yok. Yeni dosyayı açıldığı anda değil, saniyeler sonra fark eder; siteleri ve e-postayı süzmez. Windows'ta bunu Defender yapmaya devam eder, onu açık bırak.
+- **Kapalı klasör ayrı bir bilgisayar değildir.** Bilinmeyen programlar ne yaptıklarını görmek için bilgisayarında çalıştırılmaz. Bunu yalnızca VirusTotal yapar.
+- **Kendi analizi hiçbir dosyaya zararlı demez,** yalnızca "şüpheli" der. Hükmü tarayıcılar ve listeler verir.
+- **Yanlış alarm olur,** en çok da küçük, imzasız programlarda. **Yine de bana ver** dersen hatırlar.
+- ClamAV, `clamd` servisi çalışmıyorsa her bakışta yarım dakikaya kadar süre ve 1 GB'tan fazla bellek ister. E-posta ve bilinen zararlılarda iyidir, yepyeni olanlarda daha zayıftır.
+- İndirilenler'deki bir belgeyi yeniden kaydedersen yerinde kalır.
+
+</details>
+
 ## Alarmlar: sızma işaretleri
 
 ![Alarmlar](assets/alarms.tr.png)
@@ -501,7 +559,30 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 **Ne işe yarar?** Bir şeyin neden çalışmadığını bulur; yanlış şifreleri, yeni kullanıcıları, yeni servisleri, silinen günlükleri ve Microsoft Defender'ın bulduklarını görürsün.
 
-**Nasıl kullanılır?** **Alarmlar ve günlükler** → **Olay günlüğü**. Güvenlik, hatalar, uyarılar veya hepsini ve dönemi seç. Yaklaşık 30 tür kayıt sade dille açıklanır; sarı olanlar saldırı izi olabilir. **Dosyaya kaydet** CSV yazar. Windows'ta "Security" günlüğü yönetici ister.
+**Nasıl kullanılır?** **Alarmlar ve günlükler** → **Olay günlüğü**. Güvenlik, hatalar, uyarılar veya hepsini ve dönemi seç. Yaklaşık 30 tür kayıt sade dille açıklanır; sarı olanlar saldırı izi olabilir. **Dosyaya kaydet** CSV yazar. Windows'ta "Security" günlüğü yönetici ister. Solda, Olay Görüntüleyicisi'ndeki gibi günlüğün bir bölümünü seçersin: güvenlik, çekirdek, hizmetler, güncellemeler, ağ, uzaktan erişim ve diğerleri. **Bu olunca alarm ver…** seçili kayıttan bir kural yapar.
+
+## Kendi alarm kurallarım
+
+![Kendi kurallarım](assets/rules.tr.png)
+
+**Nedir?** Kendi "şu olunca haber ver" listen. İki kural baştan hazırdır: yeni kullanıcı oluşturuldu ve biri yönetici oldu.
+
+**Ne işe yarar?** Yalnızca SysNet'in bildiklerini değil, senin için önemli olanı da duyarsın.
+
+**Nasıl kullanılır?** **Alarmlar ve günlükler** → **Kurallarım** → **Yeni kural…** veya **Hazır kurallar…**. Olayı seç, içinde ne geçmesi gerektiğini ve ne kadar ciddi olduğunu yaz. `*` her şeyin yerine geçer, `|` "veya" demektir.
+
+| Olay | Örnek |
+|---|---|
+| Yeni kullanıcı, yeni yönetici | SysNet kapalıyken eklenenler de |
+| Yanlış şifre | 5 dakikada 3 kez |
+| Sistem günlüğünde kayıt | `sshd*Accepted*` |
+| Komut, program | `nmap *\|hydra *` |
+| Bağlantı | Rusya'ya giden her bağlantı için `* RU` |
+| Yeni açık port, otomatik başlatma, USB aygıtı, şifrelere erişim | |
+| İşlemci, bellek, sıcaklık, disk | 10 dakika boyunca %95 üstü |
+| Dosya veya klasör | `/etc/ssh` ya da siten: yeni, değişen, silinen |
+
+**Ne yapılsın** yalnızca haber vermek olmayabilir: programı durdur, dosyasını kilitle ya da adresi bir gün engelle. Bunun için **SysNet kendisi müdahale edebilsin** açık olmalı; engelleme ayrıca şifreni sorar. Kuralı önce **Yalnızca haber ver** ile dene.
 
 ## Güncellemeler
 
@@ -512,6 +593,19 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 **Ne işe yarar?** Saldırıların çoğu, güncellemesi çoktan çıkmış açıkları kullanır.
 
 **Nasıl kullanılır?** **Güvenlik** → **Güncellemeler**. SysNet günde bir bakar, güvenlik güncellemesi bekliyorsa haber verir. **Hepsini kur** veya **Sadece güvenlik** (Fedora) şifreni sorar ve `dnf` ya da `apt` çalıştırır; SysNet'i kapatsan da sürer. Windows'ta programları `winget` ile kurar, Windows'un kendisi için Windows Update'i açar. Sen tıklamadan hiçbir şey kurulmaz. Yeni SysNet sürümü yalnızca haber verilir ve indirme sayfası açılır.
+
+## Sıkılaştırma
+
+![Sıkılaştırma](assets/hardening.tr.png)
+
+**Nedir?** Normalde açık duran kapıları kapatan ayarların listesi (hardening): Linux'ta yaklaşık 20, Windows'ta 18 madde, kendi puanıyla.
+
+**Ne işe yarar?** Saldırıyı daha olmadan zorlaştırır.
+
+**Nasıl kullanılır?** **Güvenlik** → **Sıkılaştırma**. Her madde ne işe yaradığını ve neyin çalışmayabileceğini söyler. İşaretle ve **Uygula**'ya bas. İşareti kaldırırsan önceki hâline döner. Karar vermen gerekenler, örneğin şifresiz SSH, kopyalanacak komut olarak gelir.
+
+- **Linux:** çekirdek bilgileri, eBPF, başka programların belleğini okuma, bağlantı hileleri, yönlendirilen trafik, ev klasörü ve anahtar izinleri, SSH, otomatik güncelleme, gereksiz hizmetler, işlemci açıkları, otomatik giriş, DNS, USBGuard.
+- **Windows:** Kullanıcı Hesabı Denetimi, SMB 1, Uzak Masaüstü, otomatik çalıştırma, LLMNR, saklanan şifrelerin korunması, bellek bütünlüğü, PowerShell kaydı, güvenlik duvarı, SmartScreen, dosya uzantıları. Windows, tüm bilgisayarı etkileyen her değişiklikten önce sorar.
 
 ---
 
@@ -676,6 +770,7 @@ En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı va
 | İşlemci çok ısındığında | **Ayarlar** → **Sıcaklık alarmı** |
 | Yeni veya değişen otomatik başlatma, ilk kez kamera veya mikrofon, yeni USB cihazı, çok sayıda yanlış şifre, bozulan disk, haftalık özet | **Ayarlar** → **İzleme bildirimleri** |
 | Sızma işareti, garip bir programın şifre dosyası açması, olağan dışı RAM kullanımı, bekleyen güvenlik güncellemesi | **Ayarlar** → **İzleme bildirimleri** |
+| Zararlı veya şüpheli dosya, temiz indirme, biten tarama, kendi kuralların | **Ayarlar** → **İzleme bildirimleri** |
 | İşlemci 5 dakika yoğun olduğunda | **Ayarlar** → **İşlemci alarmı** |
 | Yapay zekâ bir şey bulduğunda (yalnızca bağlıysa) | Yapay zekâ penceresinde |
 
@@ -698,6 +793,9 @@ En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı va
 | Şifre dosyalarını kim açtı | ✓, tam görünümle | – |
 | Olay günlüğü | ✓ | ✓, "Security" yalnızca yöneticiyle |
 | Güncelleme kurma | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ programlar; Windows'un kendisi ayarlarından |
+| Virüs koruması | ✓ ClamAV ile | ✓ Defender veya kurulu antivirüsle |
+| Kendi kuralların | ✓ | ✓; "Security" günlüğü yalnızca yöneticiyle |
+| Sıkılaştırma | ✓ | ✓ |
 | Prosesler, CPU ve RAM geçmişi, diskler | ✓ | ✓ |
 | Sıcaklık ve fan | ✓, bilgisayar bildiriyorsa | – |
 | İşlemci sınırı | ✓ | ✓ |
@@ -719,6 +817,8 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | Bir servisi açılışta başlatmamak | 13 bilinen servisten biri için `systemctl disable` ile aynı |
 | Sistemin bir prosesini kapatmak | Yalnızca o proses |
 | Güncelleme kurmak | `dnf upgrade` veya `apt-get upgrade`, başka bir şey değil |
+| ClamAV kurmak | Dağıtımının `clamav` ve `clamav-freshclam` paketleri ve imzaları yenileyen servis |
+| Sıkılaştırma | Çekirdeğin yaklaşık 20 ayarı, her açılışta yeniden yazılır; eski değerler saklanır ve geri gelir |
 
 `bash install.sh --uninstall` hepsini geri alır.
 
@@ -745,6 +845,10 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | Reverse shell | Kendiliğinden dışarı bağlanan komut satırı; başkası içine komut yazabilir. |
 | Recon | Saldırganın keşfi: ben kimim, burada ne çalışıyor, nereye gidebilirim? |
 | Exfiltration | Çalınan verinin bilgisayardan çıkması. |
+| Karantina | Tehlikeli dosyalar için kilitli yer. İçindeki hiçbir şey çalışamaz. |
+| Sandbox | Dosyanın zarar veremeden incelendiği kapalı oda. |
+| Parmak izi (SHA-256) | Tam olarak bir dosyaya ait sayı. İçeriği hakkında bir şey söylemez. |
+| Sıkılaştırma (hardening) | Gerekmeyeni kapatmak; saldırılacak yer azalır. |
 
 ## İyi bir sistem nasıl olmalı?
 
@@ -776,6 +880,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | Sıcaklık, CPU, RAM, fan | 13 ay |
 | Güvenlik izleme olayları | en çok 400 gün |
 | Alarmlar, şifre dosyalarına erişim | 120 gün |
+| İncelenen dosyalar, karantina | son 1.500 dosya; karantina 90 gün, ayarlanabilir |
 
 **Ayarlar** → **Geçmişi kaydet** kaydı kapatır, her pencere kendi kayıtlarını silebilir. Blokların ve sınırların `/var/lib/sysnet` içindedir; burayı bilgisayardaki her kullanıcı okuyabilir.
 
@@ -792,13 +897,14 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | `speed.cloudflare.com` | hız testi |
 | `api.github.com` | yeni SysNet var mı? günde bir |
 | dağıtımının, Flatpak'ın, `winget`'in veya Microsoft'un sunucuları | bekleyen güncellemeler, günde bir |
+| `www.virustotal.com` | yalnızca anahtarınla: yeni dosyaların parmak izi ve izin verirsen bilinmeyen programlar |
 | `api.anthropic.com` veya `api.openai.com` | yalnızca yapay zekâ bağlarsan |
 
 </details>
 
 ## Sınırlar
 
-- Virüs tarayıcısı değildir. Root yetkili zararlı yazılım ondan tamamen gizlenebilir.
+- Ödünç tarayıcılarla çalışan bir antivirüstür, tam bir güvenlik paketi değildir: çekirdek sürücüsü, web filtresi ve virüs laboratuvarı yoktur. Root yetkili zararlı yazılım ondan tamamen gizlenebilir. Microsoft Defender'ı açık bırak.
 - İki bakış arasında gelip giden bir şey gözden kaçabilir. Bağlantılara 3-10 saniyede, USB ve kameraya 5 saniyede, otomatik başlayanlara ve girişlere 5 dakikada bir (Windows'ta 15) bakar.
 - Başka kullanıcıların kamerayı kullanan programları görünmez; programlar ses servisine kendilerini kendileri tanıtır. SysNet yapabildiği yerde çalışan dosyayı kontrol eder.
 - Router'daki VPN veya kendi bağdaştırıcısı olmayan IPsec tanınmaz.
@@ -812,7 +918,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 - **Doğuştan şüpheci.** Bir program sahte adın veya başka bir dosyanın yolunun arkasına saklanamaz, bir sunucu kendine öylece Google diyemez.
 - **Metin metin kalır.** Program, cihaz ve sunucu adları asla HTML olarak gösterilmez.
 - **Yalnızca bilinen dosyalar.** Kurulum her kütüphaneyi sağlama toplamıyla karşılaştırır. Windows dosyası GitHub'da bu kaynaktan üretilir.
-- **Bilerek saldırılır.** Her değişiklikte 400'e yakın otomatik test çalışır; sahte adlar, bozuk dosyalar ve root parçasına anlamsız komutlar da bunların içinde.
+- **Bilerek saldırılır.** Her değişiklikte 440'tan fazla otomatik test çalışır; sahte adlar, bozuk dosyalar ve root parçasına anlamsız komutlar da bunların içinde.
 
 Ayrıntılar ve sorun bildirmek için: [SECURITY.md](SECURITY.md).
 

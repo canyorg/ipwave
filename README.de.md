@@ -4,7 +4,7 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **Deutsch** · [Русский](README.ru.md)
 
-**Mit wem spricht dein Computer, ist das gefährlich, was macht ihn heiß, und hat sich etwas ungefragt eingenistet?** SysNet Monitoring beantwortet das in einem kleinen Fenster auf deinem Desktop. Für Linux und Windows, kostenlos, ohne Konto, und alles bleibt auf deinem Rechner.
+**Mit wem spricht dein Computer, ist das gefährlich, was macht ihn heiß, hat sich etwas ungefragt eingenistet, und ist die Datei sauber, die du gerade geladen hast?** SysNet Monitoring beantwortet das in einem kleinen Fenster auf deinem Desktop. Für Linux und Windows, kostenlos, ohne Konto, und alles bleibt auf deinem Rechner.
 
 ![Geschlossenes Fenster, offenes Fenster und Menü](assets/screenshot.de.png)
 
@@ -36,10 +36,13 @@
   - [Neue Programme](#neue-programme)
   - [Heimnetz](#heimnetz)
   - [Sicherheitsüberwachung: Autostarts, Kamera, USB, Anmeldungen](#sicherheitsüberwachung-autostarts-kamera-usb-anmeldungen)
+  - [Virenschutz: Downloads, Scans, Quarantäne](#virenschutz-downloads-scans-quarantäne)
   - [Alarme: Zeichen eines Einbruchs](#alarme-zeichen-eines-einbruchs)
   - [Zugriffe: welches Programm wonach greift](#zugriffe-welches-programm-wonach-greift)
   - [Ereignisprotokoll](#ereignisprotokoll)
+  - [Eigene Alarmregeln](#eigene-alarmregeln)
   - [Updates](#updates)
+  - [Härtung](#härtung)
 - **System**
   - [Prozesse und Live-Ansicht](#prozesse-und-live-ansicht)
   - [Die letzte Minute: Was bremst den Computer?](#die-letzte-minute-was-bremst-den-computer)
@@ -65,7 +68,7 @@
 | Bereich | Was du bekommst |
 |---|---|
 | **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · Latenz und Verlust jeder Verbindung · offene Ports · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
-| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren |
+| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren · **Virenschutz**: jeder Download wird zuerst in einem geschlossenen Ordner geprüft, ClamAV oder Defender, VirusTotal mit deinem Schlüssel, Quarantäne, Falle für Erpressungstrojaner · eigene Alarmregeln · Härtung mit Rückweg |
 | **System** | Prozesse mit Laufwerksnutzung · Live-Diagramme, die sagen, was den Computer bremst · wer eine Datei benutzt · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
 | **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel, der das System stündlich benotet und in den Protokollen nach Angriffen sucht |
 
@@ -96,6 +99,7 @@ Du kommst von IPWave, dem alten Namen? Einstellungen, Verlauf und Sperren ziehen
 3. **Öffne Menü → Sicherheit** und behebe, was rot ist.
 4. **Schalte das VPN ein** und sieh nach, ob das Licht grün wird.
 5. **Lass es laufen.** Diagramme, Verlauf und die Liste bekannter Programme füllen sich von selbst. Die Sicherheitsüberwachung lernt beim ersten Blick nur.
+6. **Installiere den Virenscanner** (Linux): Menü → **Virenschutz** → **ClamAV installieren**. Wer auch VirusTotal will, trägt dort unter **Einstellungen** einen kostenlosen Schlüssel ein.
 
 ## Das Panel
 
@@ -136,6 +140,10 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Welches Programm liest meine gespeicherten Passwörter? | **Alarme und Protokolle** → **Zugriffe** |
 | Was steht in den Protokollen des Systems, und was heißt es? | **Alarme und Protokolle** → **Ereignisprotokoll** |
 | Fehlen Sicherheitsupdates? | **Sicherheit** → **Updates** |
+| Ist die Datei sauber, die ich geladen habe? | **Virenschutz** → **Dateien** |
+| Ist Schadsoftware auf meinem Computer? | **Virenschutz** → **Scan** |
+| Sag mir Bescheid, wenn dies oder das passiert | **Alarme und Protokolle** → **Meine Regeln** |
+| Welche Türen könnte ich noch schließen? | **Sicherheit** → **Härtung** |
 | Wie gut bin ich geschützt? | **Sicherheit** |
 | Wer ist in meinem Heimnetz? | Die Zeile **LAN** |
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
@@ -450,6 +458,56 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 **Wofür ist das gut?** Um zu bemerken, wenn jemand rät. Eine Meldung kommt nach 5 falschen Passwörtern in 10 Minuten und bei einer SSH-Anmeldung von einer neuen Adresse.
 
+## Virenschutz: Downloads, Scans, Quarantäne
+
+![Virenschutz](assets/protection.de.png)
+
+**Was ist das?** Ein Virenschutz, der gute Scanner arbeiten lässt, statt selbst Virenlabor zu spielen: ClamAV unter Linux, Microsoft Defender (oder was sonst installiert ist) unter Windows, eine Liste bekannter Schadsoftware, eine eigene Analyse und VirusTotal, wenn du einen Schlüssel einträgst.
+
+**Wofür ist das gut?** Damit ein Download geprüft ist, bevor du ihn öffnen kannst.
+
+**Was passiert mit einem Download?**
+
+1. Sobald er vollständig ist, kommt er in einen geschlossenen Ordner. Dort kann ihn niemand starten.
+2. SysNet untersucht ihn in einem eigenen Prozess, unter Linux mit bubblewrap sogar in einem Raum ohne Netz und ohne deine Dateien. Es achtet auf falsche Endungen (`rechnung.pdf.exe`), gepackten Code, Makros, Befehle von Angreifern, Programme in Archiven und vieles mehr.
+3. Der Virenscanner und die Liste bekannter Schadsoftware urteilen.
+4. VirusTotal wird mit dem Fingerabdruck der Datei gefragt. Kennt sie dort niemand, werden Programme, Skripte und Archive bis 100 MB hochgeladen, und VirusTotal lässt sie in eigenen Sandboxen laufen.
+5. **Sauber:** Er kommt unter seinem alten Namen zurück zu den Downloads, und du bekommst eine Meldung. **Verdächtig:** Er wartet auf deine Entscheidung. **Schadsoftware:** Quarantäne.
+
+**So benutzt du es.** Menü → **Virenschutz**. Unter **Scan** gibt es einen schnellen und einen vollständigen Scan sowie die Prüfung eines Ordners oder einer Datei. Unter **Quarantäne** legst du Dateien zurück oder löschst sie endgültig.
+
+![Einstellungen des Virenschutzes](assets/protection-settings.de.png)
+
+| Das wird auch überwacht | Wie |
+|---|---|
+| Neue Programme auf dem Schreibtisch, in temporären Ordnern und im Autostart | alle 4 Sekunden |
+| Programme, die außerhalb der Systemordner starten | alle 3 Sekunden, jedes einmal |
+| USB-Sticks | beim Einstecken geprüft |
+| Erpressungstrojaner | drei versteckte Fallendateien bei Dokumenten, Bildern und auf dem Schreibtisch; wer sie ändert, löst Alarm aus |
+| Der ganze Computer | einmal pro Woche ein schneller Scan am Netzteil |
+
+**Eingreifen ist aus, bis du es einschaltest.** Bis dahin meldet SysNet nur; einzige Ausnahme ist bekannte Schadsoftware unter den Downloads, sie kommt in Quarantäne. Mit **SysNet darf selbst eingreifen** stoppt es Programme hinter starken Zeichen eines Angriffs (etwa einer ferngesteuerten Shell) und sperrt ihre Dateien weg. Systemprogramme und deine Oberfläche werden nie angefasst. In einem Alarm geht es auch von Hand: **Stoppen, in Quarantäne**.
+
+<details><summary><b>VirusTotal: Schlüssel, Grenzen und Datenschutz</b></summary>
+
+- Du brauchst ein kostenloses Konto bei [virustotal.com](https://www.virustotal.com/gui/my-apikey). Der kostenlose Schlüssel ist für private Nutzung und erlaubt 4 Fragen pro Minute und 500 am Tag; daran hält sich SysNet.
+- Der Schlüssel liegt im Schlüsselbund deines Desktops oder in einer Datei, die nur du lesen kannst.
+- **Was du hochlädst, können andere sehen:** VirusTotal teilt Dateien mit seinen Partnern. Deshalb werden Dokumente nie hochgeladen, solange du es nicht erlaubst, und der Dateiname wird nicht mitgeschickt. Du kannst das Hochladen auch ganz abschalten.
+- Ohne Schlüssel zeigt **Bei VirusTotal öffnen** die Seite der Datei im Browser.
+
+</details>
+
+<details><summary><b>Wie weit kann ich dem trauen?</b></summary>
+
+- **Es ist nicht ESET oder Avast.** SysNet hat kein Virenlabor und keinen Treiber im Kernel. Es bemerkt eine neue Datei Sekunden später und nicht im Moment des Öffnens, und es filtert weder Websites noch Mails. Unter Windows macht das weiterhin der Defender; lass ihn eingeschaltet.
+- **Der geschlossene Ordner ist kein eigener Computer.** Unbekannte Programme werden nicht bei dir gestartet, um zu sehen, was sie tun. Das macht nur VirusTotal.
+- **Die eigene Analyse nennt nie eine Datei Schadsoftware,** sie sagt nur „verdächtig“. Verurteilen dürfen nur die Scanner und die Listen.
+- **Fehlalarme kommen vor,** vor allem bei kleinen, nicht signierten Programmen. **Trotzdem herausgeben** wird gemerkt.
+- ClamAV braucht pro Blick bis zu einer halben Minute und mehr als 1 GB Arbeitsspeicher, wenn sein Dienst `clamd` nicht läuft. Es ist gut bei Mails und bekannter Schadsoftware, schwächer bei ganz neuer.
+- Speicherst du ein Dokument im Download-Ordner erneut, bleibt es, wo es ist.
+
+</details>
+
 ## Alarme: Zeichen eines Einbruchs
 
 ![Alarme](assets/alarms.de.png)
@@ -501,7 +559,30 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 **Wofür ist das gut?** Um herauszufinden, warum etwas nicht funktioniert, und um falsche Passwörter, neue Benutzer, neue Dienste, gelöschte Protokolle oder Funde von Microsoft Defender zu sehen.
 
-**So benutzt du es.** **Alarme und Protokolle** → **Ereignisprotokoll**. Wähle Sicherheit, Fehler, Warnungen oder alles und den Zeitraum. Rund 30 Arten von Einträgen werden in einfachen Worten erklärt; gelbe können die Spur eines Angriffs sein. **Als Datei speichern** schreibt eine CSV. Unter Windows braucht das Protokoll „Security“ einen Administrator.
+**So benutzt du es.** **Alarme und Protokolle** → **Ereignisprotokoll**. Wähle Sicherheit, Fehler, Warnungen oder alles und den Zeitraum. Rund 30 Arten von Einträgen werden in einfachen Worten erklärt; gelbe können die Spur eines Angriffs sein. **Als Datei speichern** schreibt eine CSV. Unter Windows braucht das Protokoll „Security“ einen Administrator. Links wählst du wie in der Ereignisanzeige einen Teil des Protokolls: Sicherheit, Kernel, Dienste, Updates, Netzwerk, Fernzugriff und mehr. **Alarm, wenn das passiert…** macht aus dem gewählten Eintrag eine Regel.
+
+## Eigene Alarmregeln
+
+![Eigene Regeln](assets/rules.de.png)
+
+**Was ist das?** Dein eigenes „Wenn das passiert, sag mir Bescheid“. Zwei Regeln sind von Anfang an da: Ein neuer Benutzer wurde angelegt, und jemand wurde Administrator.
+
+**Wofür ist das gut?** Um zu erfahren, was dir wichtig ist, und nicht nur, was SysNet kennt.
+
+**So benutzt du es.** **Alarme und Protokolle** → **Meine Regeln** → **Neue Regel…** oder **Fertige Regeln…**. Wähle das Ereignis, sag, was darin vorkommen soll und wie ernst es ist. `*` steht für alles, `|` für „oder“.
+
+| Ereignis | Beispiel |
+|---|---|
+| Neuer Benutzer, neuer Administrator | auch solche, die kamen, während SysNet aus war |
+| Falsches Passwort | 3-mal in 5 Minuten |
+| Eintrag im Systemprotokoll | `sshd*Accepted*` |
+| Befehl, Programm | `nmap *\|hydra *` |
+| Verbindung | `* RU` für jede Verbindung nach Russland |
+| Neuer offener Port, Autostart, USB-Gerät, Zugriff auf Passwörter | |
+| Prozessor, Speicher, Temperatur, Platte | 10 Minuten lang über 95 % |
+| Datei oder Ordner | `/etc/ssh` oder deine Website: neu, geändert, gelöscht |
+
+**Was dann passiert** kann mehr sein als eine Meldung: das Programm stoppen, seine Datei wegsperren oder die Adresse einen Tag sperren. Dafür muss **SysNet darf selbst eingreifen** an sein; das Sperren fragt außerdem nach deinem Passwort. Probiere eine Regel zuerst mit **Nur melden**.
 
 ## Updates
 
@@ -512,6 +593,19 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 **Wofür ist das gut?** Die meisten Angriffe nutzen Lücken, die ein Update längst geschlossen hat.
 
 **So benutzt du es.** **Sicherheit** → **Updates**. SysNet schaut einmal am Tag nach und meldet sich, wenn Sicherheitsupdates warten. **Alle installieren** oder **Nur Sicherheit** (Fedora) fragt nach deinem Passwort und startet `dnf` oder `apt`; es läuft weiter, auch wenn du SysNet schließt. Unter Windows installiert es Programme mit `winget`; für Windows selbst öffnet es Windows Update. Ohne deinen Klick wird nichts installiert. Ein neues SysNet wird nur gemeldet, mit Link zur Download-Seite.
+
+## Härtung
+
+![Härtung](assets/hardening.de.png)
+
+**Was ist das?** Eine Liste von Einstellungen, die Türen schließen, die normalerweise offen stehen: rund 20 unter Linux und 18 unter Windows, mit eigener Bewertung.
+
+**Wofür ist das gut?** Um einen Angriff zu erschweren, bevor es einen gibt.
+
+**So benutzt du es.** **Sicherheit** → **Härtung**. Jeder Punkt sagt, wofür er gut ist und was danach nicht mehr gehen könnte. Hake ihn an und drücke **Anwenden**. Ohne Haken kommt der alte Stand zurück. Was deine Entscheidung braucht, etwa SSH ohne Passwörter, gibt es als Befehl zum Kopieren.
+
+- **Linux:** Geheimnisse des Kernels, eBPF, Lesen fremden Speichers, Tricks mit Links, umgeleiteter Verkehr, Rechte deines persönlichen Ordners und deiner Schlüssel, SSH, automatische Updates, unnötige Dienste, Fehler des Prozessors, automatische Anmeldung, DNS, USBGuard.
+- **Windows:** Benutzerkontensteuerung, SMB 1, Remotedesktop, Autorun, LLMNR, Schutz gespeicherter Passwörter, Speicherintegrität, PowerShell-Protokoll, Firewall, SmartScreen, Dateiendungen. Windows fragt vor jeder Änderung für den ganzen Computer.
 
 ---
 
@@ -676,6 +770,7 @@ Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf di
 | Der Prozessor ist zu heiß | **Einstellungen** → **Temperaturalarm** |
 | Neuer oder geänderter Autostart, Kamera oder Mikrofon zum ersten Mal, neues USB-Gerät, viele falsche Passwörter, ausfallendes Laufwerk, Wochenübersicht | **Einstellungen** → **Meldungen der Überwachung** |
 | Zeichen eines Einbruchs, seltsames Programm öffnet Passwortdateien, ungewöhnliche Speichernutzung, wartende Sicherheitsupdates | **Einstellungen** → **Meldungen der Überwachung** |
+| Schadsoftware oder verdächtige Datei, sauberer Download, fertiger Scan, eigene Regeln | **Einstellungen** → **Meldungen der Überwachung** |
 | Der Prozessor ist 5 Minuten lang ausgelastet | **Einstellungen** → **Prozessoralarm** |
 | Die KI hat etwas gefunden (nur wenn verbunden) | Im KI-Fenster |
 
@@ -698,6 +793,9 @@ Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf di
 | Wer Passwortdateien öffnet | ✓, mit vollständiger Ansicht | – |
 | Ereignisprotokoll | ✓ | ✓, „Security“ nur als Administrator |
 | Updates installieren | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ Programme; Windows selbst in seinen Einstellungen |
+| Virenschutz | ✓ mit ClamAV | ✓ mit Defender oder dem installierten Virenschutz |
+| Eigene Regeln | ✓ | ✓; das Protokoll „Security“ nur als Administrator |
+| Härtung | ✓ | ✓ |
 | Prozesse, CPU und RAM im Verlauf, Laufwerke | ✓ | ✓ |
 | Temperatur und Lüfter | ✓, wenn der Rechner sie verrät | – |
 | Prozessorgrenze | ✓ | ✓ |
@@ -719,6 +817,8 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | Einen Dienst nicht mehr starten | Dasselbe wie `systemctl disable` für einen von 13 bekannten Diensten |
 | Einen Prozess des Systems beenden | Genau dieser eine Prozess |
 | Updates installieren | `dnf upgrade` oder `apt-get upgrade`, sonst nichts |
+| ClamAV installieren | Die Pakete `clamav` und `clamav-freshclam` deiner Distribution und der Dienst, der die Signaturen erneuert |
+| Härtung | Rund 20 Einstellungen des Kernels, nach jedem Start neu gesetzt; die alten Werte werden notiert und kommen zurück |
 
 `bash install.sh --uninstall` nimmt alles zurück.
 
@@ -745,6 +845,10 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | Reverse Shell | Eine Kommandozeile, die sich selbst nach außen verbindet, damit jemand anders darin tippen kann. |
 | Recon | Der Angreifer sieht sich um: Wer bin ich, was läuft hier, wohin komme ich? |
 | Exfiltration | Gestohlene Daten verlassen den Computer. |
+| Quarantäne | Ein verschlossener Ort für gefährliche Dateien. Nichts darin kann laufen. |
+| Sandbox | Ein geschlossener Raum, in dem eine Datei untersucht wird, ohne Schaden anzurichten. |
+| Fingerabdruck (SHA-256) | Eine Zahl, die zu genau einer Datei gehört. Über den Inhalt sagt sie nichts. |
+| Härtung | Abschalten, was nicht gebraucht wird, damit weniger angreifbar ist. |
 
 ## So sieht ein gutes System aus
 
@@ -776,6 +880,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | Temperatur, CPU, RAM, Lüfter | 13 Monate |
 | Ereignisse der Sicherheitsüberwachung | bis zu 400 Tage |
 | Alarme, Zugriffe auf Passwortdateien | 120 Tage |
+| Geprüfte Dateien, Quarantäne | die letzten 1.500 Dateien; Quarantäne 90 Tage, einstellbar |
 
 **Einstellungen** → **Verlauf speichern** schaltet die Aufzeichnung aus, und jedes Fenster kann seine Aufzeichnungen löschen. Sperren und Grenzen stehen in `/var/lib/sysnet`, das jeder Benutzer des Rechners lesen kann.
 
@@ -792,13 +897,14 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | `speed.cloudflare.com` | Speedtest |
 | `api.github.com` | gibt es ein neueres SysNet? einmal am Tag |
 | Server deiner Distribution, von Flatpak, `winget` oder Microsoft | welche Updates warten, einmal am Tag |
+| `www.virustotal.com` | nur mit deinem Schlüssel: Fingerabdruck neuer Dateien, und unbekannte Programme, wenn du es erlaubst |
 | `api.anthropic.com` oder `api.openai.com` | nur wenn du eine KI verbindest |
 
 </details>
 
 ## Grenzen
 
-- Es ist kein Virenscanner. Schadsoftware mit Root-Rechten kann sich vollständig davor verstecken.
+- Es ist ein Virenschutz mit geliehenen Scannern, keine komplette Sicherheits-Suite: kein Treiber im Kernel, kein Webfilter, kein Virenlabor. Schadsoftware mit Root-Rechten kann sich vollständig davor verstecken. Lass Microsoft Defender eingeschaltet.
 - Was zwischen zwei Blicken kommt und geht, kann ihm entgehen. Verbindungen werden alle 3 bis 10 Sekunden gelesen, USB und Kamera alle 5 Sekunden, Autostarts und Anmeldungen alle 5 Minuten (Windows: 15).
 - Programme anderer Benutzer an der Kamera sind nicht sichtbar, und Programme beschreiben sich beim Tondienst selbst. SysNet prüft die laufende Datei, wo es kann.
 - Ein VPN auf dem Router oder IPsec ohne eigenen Adapter wird nicht erkannt.
@@ -812,7 +918,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 - **Von Natur aus misstrauisch.** Ein Programm kann sich nicht hinter einem falschen Namen oder dem Pfad einer anderen Datei verstecken, und ein Server kann sich nicht einfach Google nennen.
 - **Text bleibt Text.** Namen von Programmen, Geräten und Servern werden nie als HTML gezeigt.
 - **Nur bekannte Dateien.** Die Installation vergleicht jede Bibliothek mit einer Prüfsumme. Die Windows-Datei entsteht auf GitHub aus diesem Quelltext.
-- **Absichtlich angegriffen.** Fast 400 automatische Tests laufen bei jeder Änderung, darunter gefälschte Namen, beschädigte Dateien und Unsinn für den Root-Teil.
+- **Absichtlich angegriffen.** Mehr als 440 automatische Tests laufen bei jeder Änderung, darunter gefälschte Namen, beschädigte Dateien und Unsinn für den Root-Teil.
 
 Einzelheiten und wie du ein Problem meldest: [SECURITY.md](SECURITY.md).
 

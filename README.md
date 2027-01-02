@@ -4,7 +4,7 @@
 
 **English** · [Türkçe](README.tr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-**Who is your computer talking to, is that dangerous, what makes it hot, and did something settle in without asking?** SysNet Monitoring answers this from a small panel on your desktop. For Linux and Windows, free, without an account, and everything stays on your computer.
+**Who is your computer talking to, is that dangerous, what makes it hot, did something settle in without asking, and is the file you just downloaded clean?** SysNet Monitoring answers this from a small panel on your desktop. For Linux and Windows, free, without an account, and everything stays on your computer.
 
 ![Closed panel, open panel and menu](assets/screenshot.png)
 
@@ -36,10 +36,13 @@
   - [New programs](#new-programs)
   - [Home network](#home-network)
   - [Security watch: autostarts, camera, USB, logins](#security-watch-autostarts-camera-usb-logins)
+  - [Virus protection: downloads, scans, quarantine](#virus-protection-downloads-scans-quarantine)
   - [Alarms: signs of a break-in](#alarms-signs-of-a-break-in)
   - [Access: which program reached for what](#access-which-program-reached-for-what)
   - [Event log](#event-log)
+  - [My own alarm rules](#my-own-alarm-rules)
   - [Updates](#updates)
+  - [Hardening](#hardening)
 - **System**
   - [Processes and live view](#processes-and-live-view)
   - [The last minute: what holds the computer back?](#the-last-minute-what-holds-the-computer-back)
@@ -65,7 +68,7 @@
 | Area | What you get |
 |---|---|
 | **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · latency and loss of each connection · open ports · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
-| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates |
+| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates · **virus protection**: every download is examined in a closed folder first, ClamAV or Defender, VirusTotal with your key, quarantine, trap for ransomware · your own alarm rules · hardening with a way back |
 | **System** | Processes with disk use · live charts that name what holds the computer back · who is using a file · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
 | **Overview** | Weekly summary on one page · optional AI analyst with your own key that grades the system every hour and looks for attacks in the logs |
 
@@ -96,6 +99,7 @@ Coming from IPWave, the old name? Settings, history and blocks move over by them
 3. **Open Menu → Security** and fix what is red.
 4. **Turn the VPN on** and see whether the light turns green.
 5. **Let it run.** Charts, history and the list of known programs fill up by themselves. The first look of the security watch only learns.
+6. **Install the virus scanner** (Linux): Menu → **Virus protection** → **Install ClamAV**. Whoever wants VirusTotal as well enters a free key under **Settings** there.
 
 ## The panel
 
@@ -136,6 +140,10 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | Which program reads my saved passwords? | **Alarms and logs** → **Access** |
 | What do the logs of the system say, and what does it mean? | **Alarms and logs** → **Event log** |
 | Are security updates missing? | **Security** → **Updates** |
+| Is the file I downloaded clean? | **Virus protection** → **Files** |
+| Is there malware on my computer? | **Virus protection** → **Scan** |
+| Tell me when this or that happens | **Alarms and logs** → **My rules** |
+| Which doors could I still close? | **Security** → **Hardening** |
 | How well am I protected? | **Security** |
 | Who is in my home network? | The **LAN** row |
 | What used up my data? | **Traffic report** |
@@ -450,6 +458,56 @@ What belongs to an installed package causes no notification, unless the file was
 
 **What is it for?** To notice when somebody is guessing. A notification comes after 5 wrong passwords within 10 minutes, and when somebody logs in over SSH from a new address.
 
+## Virus protection: downloads, scans, quarantine
+
+![Virus protection](assets/protection.png)
+
+**What is it?** An antivirus that puts good scanners to work instead of pretending to be a virus lab: ClamAV on Linux, Microsoft Defender (or whichever antivirus is installed) on Windows, a list of known malware, an analysis of its own, and VirusTotal if you enter a key.
+
+**What is it for?** So that a download is examined before you can open it.
+
+**What happens to a download?**
+
+1. It moves into a closed folder as soon as it is complete. Nobody can start it there.
+2. SysNet examines it in a separate process, on Linux with bubblewrap even in a room without network and without your files. It looks for a false ending (`invoice.pdf.exe`), packed code, macros, commands of attackers, programs inside archives and much more.
+3. The virus scanner and the list of known malware have their say.
+4. VirusTotal is asked with the fingerprint of the file. If nobody knows it there, programs, scripts and archives up to 100 MB are uploaded, and VirusTotal runs them in its own sandboxes.
+5. **Clean:** it returns to your downloads under its old name, and you get a message. **Suspicious:** it waits for your decision. **Malware:** quarantine.
+
+**How to use it.** Menu → **Virus protection**. Under **Scan** there are a quick scan, a full scan, and the scan of a folder or file. Under **Quarantine** you can put files back or delete them for good.
+
+![Settings of the virus protection](assets/protection-settings.png)
+
+| It also watches | How |
+|---|---|
+| New programs on the desktop, in temporary folders and the autostart | every 4 seconds |
+| Programs that start from outside the system folders | every 3 seconds, each one once |
+| USB sticks | scanned when they are plugged in |
+| Ransomware | three hidden trap files in documents, pictures and on the desktop; whoever changes them sets off the alarm |
+| The whole computer | quick scan once a week on mains power |
+
+**Intervention is off until you switch it on.** Until then SysNet only tells you, apart from known malware among the downloads, which goes into quarantine. With **SysNet may intervene by itself** it stops programs behind strong signs of an attack (such as a remote-controlled shell) and locks their files away. System programs and your desktop are never touched. In an alarm you can also do it by hand: **Stop it, into quarantine**.
+
+<details><summary><b>VirusTotal: key, limits and privacy</b></summary>
+
+- You need a free account at [virustotal.com](https://www.virustotal.com/gui/my-apikey). The free key is for private use and allows 4 questions a minute and 500 a day; SysNet keeps to that.
+- The key lies in the keyring of your desktop, or in a file that only you can read.
+- **What you upload can be seen by others:** VirusTotal shares files with its partners. That is why documents are never uploaded unless you allow it, and the name of the file is not sent along. You can also switch uploads off completely.
+- Without a key, **Open at VirusTotal** shows the page of the file in the browser.
+
+</details>
+
+<details><summary><b>How far can I trust it?</b></summary>
+
+- **It is not ESET or Avast.** SysNet has no virus lab and no driver in the kernel. It notices a new file seconds later and not in the moment of opening, and it does not filter websites or mail. On Windows, Defender keeps doing that; leave it switched on.
+- **The closed folder is no computer of its own.** Unknown programs are not run on your computer to see what they do. Only VirusTotal does that.
+- **Its own analysis never calls a file malware,** it only says "suspicious". Only the scanners and the lists condemn.
+- **False alarms happen,** above all with small, unsigned programs. **Give it to me anyway** is remembered.
+- ClamAV needs up to half a minute and more than 1 GB of memory for each look, unless its service `clamd` runs. It is good with mail and known malware, and weaker with brand-new one.
+- If you save a document in the download folder again, it stays where it is.
+
+</details>
+
 ## Alarms: signs of a break-in
 
 ![Alarms](assets/alarms.png)
@@ -501,7 +559,30 @@ What belongs to an installed package causes no notification, unless the file was
 
 **What is it for?** To find out why something does not work, and to see wrong passwords, new users, new services, deleted logs or finds of Microsoft Defender.
 
-**How to use it.** **Alarms and logs** → **Event log**. Choose security, errors, warnings or everything, and the period. About 30 kinds of entries are explained in plain words; yellow ones can be the trace of an attack. **Save as file** writes a CSV. On Windows the log "Security" needs an administrator.
+**How to use it.** **Alarms and logs** → **Event log**. Choose security, errors, warnings or everything, and the period. About 30 kinds of entries are explained in plain words; yellow ones can be the trace of an attack. **Save as file** writes a CSV. On Windows the log "Security" needs an administrator. On the left you choose a part of the log, like in the Event Viewer: security, kernel, services, updates, network, remote access and more. **Alarm when this happens…** makes a rule out of the selected entry.
+
+## My own alarm rules
+
+![My own rules](assets/rules.png)
+
+**What is it?** Your own "when this happens, tell me". Two rules are there from the start: a new user was created, and somebody became administrator.
+
+**What is it for?** To hear about what matters to you, and not only about what SysNet knows.
+
+**How to use it.** **Alarms and logs** → **My rules** → **New rule…** or **Ready-made ones…**. Choose the event, say what it should contain, and how serious it is. `*` stands for anything, `|` for "or".
+
+| Event | Example |
+|---|---|
+| New user, new administrator | also those that came while SysNet was closed |
+| Wrong password | 3 times in 5 minutes |
+| Entry in the system log | `sshd*Accepted*` |
+| Command, program | `nmap *\|hydra *` |
+| Connection | `* RU` for every connection to Russia |
+| New open port, autostart, USB device, access to passwords | |
+| Processor, memory, temperature, disk | above 95% for 10 minutes |
+| File or folder | `/etc/ssh` or your website: new, changed, deleted |
+
+**What happens then** can be more than a message: stop the program, lock its file away, or block the address for a day. This needs **SysNet may intervene by itself** to be on; blocking also asks for your password. Try a rule with **Only tell me** first.
 
 ## Updates
 
@@ -512,6 +593,19 @@ What belongs to an installed package causes no notification, unless the file was
 **What is it for?** Most attacks use holes that an update has already closed.
 
 **How to use it.** **Security** → **Updates**. SysNet looks once a day and speaks up when security updates wait. **Install all** or **Security only** (Fedora) asks for your password and runs `dnf` or `apt`; it continues even if you close SysNet. On Windows it installs programs with `winget`; for Windows itself it opens Windows Update. Nothing is installed without your click. A new SysNet is only announced, with a link to the download page.
+
+## Hardening
+
+![Hardening](assets/hardening.png)
+
+**What is it?** A list of settings that close doors which are open by default: about 20 on Linux and 18 on Windows, with their own score.
+
+**What is it for?** To make an attack harder before there is one.
+
+**How to use it.** **Security** → **Hardening**. Every item says what it is good for and what could stop working. Tick it and press **Apply**. Unticking brings back what was there before. What needs a decision from you, such as SSH without passwords, comes as a command to copy.
+
+- **Linux:** secrets of the kernel, eBPF, reading the memory of other programs, tricks with links, redirected traffic, rights of your home folder and keys, SSH, automatic updates, unneeded services, flaws of the processor, automatic login, DNS, USBGuard.
+- **Windows:** User Account Control, SMB 1, Remote Desktop, autorun, LLMNR, protection of stored passwords, memory integrity, PowerShell log, firewall, SmartScreen, file endings. Windows asks before every change for the whole computer.
 
 ---
 
@@ -676,6 +770,7 @@ Above it stands a **grade** from 0 to 100 with the reasons, an answer to the que
 | The processor is too hot | **Settings** → **Temperature alarm** |
 | New or changed autostart, camera or microphone for the first time, new USB device, many wrong passwords, failing disk, weekly summary | **Settings** → **Watch notifications** |
 | Sign of a break-in, odd program opens password files, unusual memory use, security updates waiting | **Settings** → **Watch notifications** |
+| Malware or a suspicious file, a clean download, a finished scan, your own rules | **Settings** → **Watch notifications** |
 | The processor is busy for 5 minutes | **Settings** → **Processor alarm** |
 | The AI found something (only if connected) | In the AI window |
 
@@ -698,6 +793,9 @@ Above it stands a **grade** from 0 to 100 with the reasons, an answer to the que
 | Who opens password files | ✓, with the full view | – |
 | Event log | ✓ | ✓, "Security" only as administrator |
 | Install updates | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ programs; Windows itself in its settings |
+| Virus protection | ✓ with ClamAV | ✓ with Defender or the installed antivirus |
+| Own rules | ✓ | ✓; the log "Security" only as administrator |
+| Hardening | ✓ | ✓ |
 | Processes, CPU and memory over time, disks | ✓ | ✓ |
 | Temperature and fan | ✓, if the computer reveals them | – |
 | Processor limit | ✓ | ✓ |
@@ -719,6 +817,8 @@ The window runs as you. On Linux it asks for the password only when something ha
 | Do not start a service | The same as `systemctl disable` for one of 13 known services |
 | End a process of the system | That one process |
 | Install updates | `dnf upgrade` or `apt-get upgrade`, nothing else |
+| Install ClamAV | The packages `clamav` and `clamav-freshclam` of your distribution, and the service that renews the signatures |
+| Hardening | About 20 settings of the kernel, set again after every start; what was there before is written down and comes back |
 
 `bash install.sh --uninstall` takes all of it back.
 
@@ -745,6 +845,10 @@ The window runs as you. On Linux it asks for the password only when something ha
 | Reverse shell | A command line that connects outwards by itself, so that somebody else can type in it. |
 | Recon | The attacker looks around: who am I, what runs here, where can I go? |
 | Exfiltration | Stolen data leaves the computer. |
+| Quarantine | A locked place for dangerous files. Nothing in there can run. |
+| Sandbox | A closed room in which a file can be examined without doing harm. |
+| Fingerprint (SHA-256) | A number that belongs to exactly one file. It says nothing about the contents. |
+| Hardening | Switching off what is not needed, so that there is less to attack. |
 
 ## What a good setup looks like
 
@@ -776,6 +880,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | Temperature, CPU, memory, fan | 13 months |
 | Events of the security watch | up to 400 days |
 | Alarms, access to password files | 120 days |
+| Examined files, quarantine | the last 1,500 files; the quarantine 90 days, adjustable |
 
 **Settings** → **Keep history** turns the recording off, and every window can delete its records. Your blocks and limits are in `/var/lib/sysnet`, which every user of the computer can read.
 
@@ -792,13 +897,14 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | `speed.cloudflare.com` | speed test |
 | `api.github.com` | is there a newer SysNet? once a day |
 | servers of your distribution, of Flatpak, `winget` or Microsoft | which updates are waiting, once a day |
+| `www.virustotal.com` | only with your key: fingerprint of new files, and unknown programs if you allow it |
 | `api.anthropic.com` or `api.openai.com` | only if you connect an AI |
 
 </details>
 
 ## Limits
 
-- It is no virus scanner. Malware with root rights can hide from it completely.
+- It is an antivirus with borrowed scanners, no security suite: no driver in the kernel, no web filter, no virus lab. Malware with root rights can hide from it completely. Leave Microsoft Defender switched on.
 - Something that comes and goes between two looks can be missed. Connections are read every 3 to 10 seconds, USB and camera every 5 seconds, autostarts and logins every 5 minutes (Windows: 15).
 - Programs of other users at the camera are not seen, and programs describe themselves to the sound service. SysNet checks the running file where it can.
 - A VPN on the router, or IPsec without its own adapter, is not recognised.
@@ -812,7 +918,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 - **Suspicious by nature.** A program cannot hide behind a forged name or another file's path, and a server cannot simply call itself Google.
 - **Text stays text.** Names of programs, devices and servers are never shown as HTML.
 - **Known files only.** The installation compares every library with a checksum. The Windows file is built on GitHub from this source.
-- **Attacked on purpose.** Almost 400 automatic tests run with every change, among them forged names, damaged files and nonsense for the root part.
+- **Attacked on purpose.** More than 440 automatic tests run with every change, among them forged names, damaged files and nonsense for the root part.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
 

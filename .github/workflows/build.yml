@@ -39,7 +39,7 @@ jobs:
         with: {python-version: "${{ matrix.python }}"}
       - run: sudo apt-get update && sudo apt-get install -y xvfb libxcb-cursor0 libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-randr0 libxcb-sync1
       - run: pip install . pytest
-      - run: pytest -q
+      - run: pytest -q -s
       - run: xvfb-run -a sysnet --smoke-test
       - name: Block and unblock for real
         run: |
@@ -268,7 +268,7 @@ jobs:
           pip install --require-hashes --only-binary :all: -r requirements.lock
           pip install --no-deps --no-build-isolation .
           pip install pytest pyinstaller
-      - run: pytest -q
+      - run: pytest -q -s
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real
         run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
