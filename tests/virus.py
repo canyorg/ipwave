@@ -60,7 +60,7 @@ if __name__ == "__main__":
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(90)", "sysnet-command-proof"])
     time.sleep(2)
     f._due.clear()
-    me, os.getpid = os.getpid, lambda: 1                                      # else its own children are left out
+    me, os.getpid = os.getpid, lambda: -1                                     # else its own children are left out
     try:
         found = f.look()
     finally:

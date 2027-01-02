@@ -505,7 +505,9 @@ def test_trap(tmp_path):
     os.unlink(bait)                                                     # the user tidies up: no alarm
     assert not t.look()
     other = Path(list(t.set)[1])
-    other.write_bytes(b"encrypted")
+    with open(other, "r+b") as f:                                       # Windows does not let hidden files be made anew
+        f.write(b"encrypted")
+        f.truncate()
     hit = t.look()
     assert hit and hit["home"] in (str(other), str(bait)) and "pid" in hit and not t.look()
     t.remove()

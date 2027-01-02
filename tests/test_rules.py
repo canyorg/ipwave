@@ -115,7 +115,7 @@ def test_follower(tmp_path, monkeypatch):
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "sysnet-rule-test"])
     try:
         time.sleep(0.3)
-        monkeypatch.setattr(os, "getpid", lambda: 1)                             # children of SysNet itself are left out
+        monkeypatch.setattr(os, "getpid", lambda: -1)                            # children of SysNet itself are left out
         found = f.look()
     finally:
         monkeypatch.undo()
