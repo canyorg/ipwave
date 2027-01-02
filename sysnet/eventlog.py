@@ -5,17 +5,20 @@ explain() says in plain words what the entries mean that matter, and which of th
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
+import os
 import re
 import shutil
+import subprocess
 import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
 from . import block, logins
-from .probe import LINUX, WIN, clean, run
+from .probe import LINUX, NO_WINDOW, WIN, clean, run, tool_path
 
 CRITICAL, ERROR, WARNING, INFO = 1, 2, 3, 4
 MOST = 3000
@@ -133,9 +136,9 @@ def parse_journal(text: str) -> list[Event]:
     return out
 
 
-def journal(since: float, level: int, most: int) -> list[Event]:
+def journal(since: float, level: int, most: int, only=()) -> list[Event]:
     return parse_journal(run("journalctl", "-q", "--no-pager", "-r", "-o", "json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM,_UID,_TRANSPORT", "-n", str(most),
-                             "-S", f"@{since:.0f}", "-p", {1: "2", 2: "3", 3: "4"}.get(level, "6"), timeout=40))
+                             "-S", f"@{since:.0f}", "-p", {1: "2", 2: "3", 3: "4"}.get(level, "6"), *only, timeout=40))
 
 
 # ---------------------------------------------------------------- Windows
@@ -170,9 +173,9 @@ def parse_csv(text: str) -> list[Event]:
             continue
 
 
-def windows(since: float, level: int, most: int) -> list[Event]:
+def windows(since: float, level: int, most: int, logs=LOGS) -> list[Event]:
     script = SCRIPT.format(
-        since=int(since), logs=",".join(f"'{x}'" for x in LOGS), level={1: ";Level=1", 2: ";Level=1,2", 3: ";Level=1,2,3"}.get(level, ""), most=most // 3)
+        since=int(since), logs=",".join(f"'{x}'" for x in logs), level={1: ";Level=1", 2: ";Level=1,2", 3: ";Level=1,2,3"}.get(level, ""), most=most // 3)
     return parse_csv(run("WindowsPowerShell\\v1.0\\powershell", "-NoProfile", "-NonInteractive", "-Command", script, timeout=90))
 
 
@@ -187,6 +190,66 @@ def allowed() -> bool:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except (AttributeError, OSError):
         return False
+
+
+# The parts of the log, like the tree in the Event Viewer of Windows: key (texts: l_<key>) -> what journalctl is asked for, or the names of the logs
+PARTS = {"all": (), "security": ("SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "_TRANSPORT=audit"), "kernel": ("_TRANSPORT=kernel",), "services": ("_PID=1",), "mine": ("_UID={uid}",),
+         "packages": tuple(f"SYSLOG_IDENTIFIER={x}" for x in ("dnf", "dnf5", "dnf5daemon-server", "rpm", "packagekitd", "PackageKit", "apt", "apt-get", "dpkg", "flatpak", "fwupd", "rpm-ostree", "sysnet-update", "unattended-upgrade")),
+         "network": tuple(f"SYSLOG_IDENTIFIER={x}" for x in ("NetworkManager", "wpa_supplicant", "systemd-resolved", "systemd-networkd", "firewalld", "nordvpnd", "ModemManager", "bluetoothd", "avahi-daemon", "sysnet-block")),
+         "remote": tuple(f"SYSLOG_IDENTIFIER={x}" for x in ("sshd", "sshd-session", "gnome-remote-desktop", "xrdp", "vsftpd", "smbd", "winbindd")),
+         "timers": tuple(f"SYSLOG_IDENTIFIER={x}" for x in ("crond", "CROND", "CRON", "cron", "anacron", "atd", "run-parts")),
+         "crashes": tuple(f"SYSLOG_IDENTIFIER={x}" for x in ("systemd-coredump", "abrt-server", "abrtd", "abrt-notification", "systemd-oomd"))} if not WIN else {
+    "all": (), "application": ("Application",), "security": ("Security",), "setup": ("Setup",), "system": ("System",), "defender": ("Microsoft-Windows-Windows Defender/Operational",),
+    "powershell": ("Microsoft-Windows-PowerShell/Operational", "Windows PowerShell"), "network": ("Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", "Microsoft-Windows-WLAN-AutoConfig/Operational", "Microsoft-Windows-NetworkProfile/Operational"),
+    "remote": ("Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "OpenSSH/Operational"),
+    "timers": ("Microsoft-Windows-TaskScheduler/Operational",), "packages": ("Microsoft-Windows-WindowsUpdateClient/Operational", "Microsoft-Windows-AppXDeploymentServer/Operational"),
+    "usb": ("Microsoft-Windows-DriverFrameworks-UserMode/Operational", "Microsoft-Windows-Kernel-PnP/Configuration"), "code": ("Microsoft-Windows-CodeIntegrity/Operational", "Microsoft-Windows-AppLocker/EXE and DLL")}
+
+
+def part(name: str, seconds: float, level: int = INFO, most: int = MOST) -> list[Event]:
+    """One part of the log, newest first"""
+    if name == "all" or name not in PARTS:
+        return read(seconds, level, most)
+    since = time.time() - seconds
+    if LINUX:
+        words = [w.format(uid=os.getuid()) for w in PARTS[name]]
+        found = journal(since, level, most, words) if shutil.which("journalctl") else []
+    else:
+        found = windows(since, level, most * 3, PARTS[name]) if WIN else []
+    return sorted(found, key=lambda e: -e.time)[:most]
+
+
+def since(moment: float, most=2000) -> list[Event]:
+    """What was written after that moment; for the user's own rules, so it has to be quick"""
+    if LINUX:
+        return journal(moment, INFO, most) if shutil.which("journalctl") else []
+    return [e for log in LOGS for e in wevtutil(log, max(5, time.time() - moment + 5), most // 4)] if WIN else []
+
+
+def parse_wevtutil(text: str, log="") -> list[Event]:
+    """Entries as XML, read with plain searches: the contents come from strangers, and an XML parser can be attacked"""
+    out = []
+    for one in text.split("<Event ")[1:]:
+        def find(pattern, one=one):
+            m = re.search(pattern, one)
+            return html.unescape(m[1]) if m else ""
+        try:
+            moment = datetime.fromisoformat(re.sub(r"(\.\d{1,6})\d*Z$", r"\1+00:00", find(r"<TimeCreated SystemTime=['\"]([^'\"]+)")).replace("Z", "+00:00"))
+            level, words = int(find(r"<Level>(\d+)") or 4), find(r"(?s)<Message>(.*?)</Message>") or " ".join(html.unescape(x) for x in re.findall(r"<Data[^>]*>([^<]*)", one))
+            out.append(Event(moment.timestamp(), level if level in (1, 2, 3) else 4, clean(find(r"<Provider Name=['\"]([^'\"]*)") or "?", 80), block.mask(re.sub(r"\s+", " ", words), 800), int(find(r"<EventID[^>]*>(\d+)")), log))
+        except (ValueError, OverflowError):
+            continue
+    return out
+
+
+def wevtutil(log: str, seconds: float, most: int) -> list[Event]:
+    """A tenth of the time that PowerShell needs"""
+    try:
+        p = subprocess.run([tool_path("wevtutil"), "qe", log, f"/q:*[System[TimeCreated[timediff(@SystemTime) <= {int(seconds * 1000)}]]]", "/f:RenderedXml", "/rd:true", f"/c:{most}", "/uni:true"],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=30, **NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_wevtutil(p.stdout.decode("utf-16-le", "replace").lstrip("\ufeff"), log)
 
 
 def read(seconds: float, level: int = INFO, most: int = MOST) -> list[Event]:

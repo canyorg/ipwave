@@ -36,7 +36,7 @@ def test_every_language_draws_and_is_remembered(tmp_path):
         w.set_language(code)
         w.grab()
         menu = w.build_menu(QMenu())
-        assert menu.actions()[0].text() == T["ai"] and menu.actions()[7].text() == T["copy"]
+        assert menu.actions()[0].text() == T["ai"] and menu.actions()[8].text() == T["copy"]
         w.show_history()
         w._history_window.grab()
         assert make(tmp_path).cfg.value("language") == code

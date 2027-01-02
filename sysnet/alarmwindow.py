@@ -10,9 +10,9 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QSplitter, QTabWidget, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSplitter, QTabWidget, QTextBrowser, QVBoxLayout, QWidget
 
-from . import ai, block, eventlog, eyes, ioc, net, persist
+from . import ai, block, eventlog, eyes, ioc, net, persist, rules
 from . import app as A
 from .i18n import T, TEXTS
 from .machinepages import Background
@@ -87,7 +87,7 @@ class AlarmPage(QWidget):
         self.table.itemSelectionChanged.connect(self.explain)
         self.text = QTextBrowser()
         self.text.setOpenLinks(False)
-        self.known, self.stop = button(T["g_known"], self.accept), button(T["g_block"], self.block)
+        self.known, self.stop, self.act = button(T["g_known"], self.accept), button(T["g_block"], self.block), button(T["q_button"], self.end)
         self.ask, self.copy = button("", self.question), button(T["w_copy"], self.do_copy)
         self.hand = QCheckBox(T["g_own"])
         self.hand.setChecked(panel.cfg.value("ioc_hand", False, bool))
@@ -106,7 +106,7 @@ class AlarmPage(QWidget):
         row.addWidget(self.search, 1)
         box.addLayout(row)
         box.addWidget(split, 1)
-        for w in (self.known, self.stop, self.ask, self.copy):
+        for w in (self.known, self.act, self.stop, self.ask, self.copy):
             low.addWidget(w)
         low.addStretch()
         low.addWidget(self.hand)
@@ -165,6 +165,7 @@ class AlarmPage(QWidget):
         self.known.setText(T["g_unknown" if accepted else "g_known"])
         self.copy.setEnabled(bool(e))
         self.stop.setVisible(block.supported())
+        self.act.setEnabled(bool(e) and bool(e.get("pid") or e.get("exe") or e["kind"] in ("malware", "suspect")))
         self.stop.setEnabled(bool(self.address(e)) and not self.panel.block_busy)
         self.ask.setText(T["g_ask"].format(name=ai.PROVIDERS[self.panel.ai_provider]["name"]))
         self.ask.setVisible(self.panel.ai_connected())
@@ -181,6 +182,10 @@ class AlarmPage(QWidget):
         out = [f"<p style='font-size:15px; font-weight:600; color:{COLORS[level].name() if level > 1 else A.TEXT.name()}'>{html.escape(title(e))}</p>", f"<p>{html.escape(reason(e))}</p>"]
         out.append("<table cellspacing='3'>" + row(T["g_command"], e["what"] if e["what"] != reason(e) else "", True) + row(T["d_file" if re.match(r"/|[A-Za-z]:\\", e["more"]) else "g_from"], e["more"]) +
                    row("MITRE ATT&CK", e["attack"]) + row(T["last_day"] if e["count"] > 1 else "", f"{when(e['at'])} – {when(e['last'])}, {T['a_times'].format(n=e['count'])}" if e["count"] > 1 else "") + "</table>")
+        for what, error in e.get("done") or []:
+            if f"q_{what}" in TEXTS and (not error or f"q_{error}" in TEXTS or f"v_{error}" in TEXTS):
+                text = T[f"q_{what}"] + (f" {T['q_failed']} {T['q_' + error] if 'q_' + error in TEXTS else T['v_' + error]}" if error else "")
+                out.append(f"<p style='color:{(A.MAYBE if error else A.GOOD).name()}'>{html.escape(text)}</p>")
         if e.get("hand"):
             out.append(f"<p>{html.escape(T['g_hand'])}</p>")
         elif accepted:
@@ -199,6 +204,15 @@ class AlarmPage(QWidget):
     def block(self):
         if target := self.address(self.chosen()):
             self.panel.show_blocks(target)
+
+    def end(self):
+        e = self.chosen()
+        if not e:
+            return
+        if e["kind"] in ("malware", "suspect"):
+            self.panel.show_protection(0)
+        elif QMessageBox.question(self, "SysNet Monitoring", T["q_ask"].format(who=e["who"] or e.get("exe", ""))) == QMessageBox.StandardButton.Yes:
+            self.panel.act_on(e)
 
     def question(self):
         self.panel.show_ai()
@@ -345,6 +359,15 @@ class LogPage(Background):
         self.panel, self.events, self.items = panel, [], []
         self.view, self.period, self.search = QComboBox(), QComboBox(), QLineEdit()
         self.view.addItems(T["e_views"].split("|"))
+        self.parts = QListWidget()
+        self.parts.setFixedWidth(170)
+        self.parts.setStyleSheet("QListWidget { background: #10141c; color: #c9d3e0; border: 1px solid #2b3446; outline: none; } QListWidget::item { padding: 6px 8px; } QListWidget::item:selected { background: #27324a; color: #eef2f7; }")
+        for name in eventlog.PARTS:
+            item = QListWidgetItem(T["l_" + name])
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            self.parts.addItem(item)
+        self.parts.setCurrentRow(0)
+        self.parts.currentRowChanged.connect(self.turn_part)
         for key, seconds in (("last_hour", 3600), ("last_day", 86400), ("last_week", 7 * 86400), ("last_month", 30 * 86400)):
             self.period.addItem(T[key], seconds)
         self.period.setCurrentIndex(1)
@@ -378,20 +401,40 @@ class LogPage(Background):
         row.addWidget(self.search, 1)
         box.addLayout(row)
         box.addWidget(self.head)
-        box.addWidget(split, 1)
+        middle = QHBoxLayout()
+        middle.addWidget(self.parts)
+        middle.addWidget(split, 1)
+        box.addLayout(middle, 1)
+        self.make = button(T["r_from"], self.make_rule)
+        low.addWidget(self.make)
         low.addWidget(button(T["e_save"], self.save))
         low.addStretch()
         box.addLayout(low)
 
+    def turn_part(self, *_):
+        """In a part of the log everything is shown at first"""
+        if self.parts.currentRow() and self.view.currentIndex() == 0:
+            self.view.setCurrentIndex(self.view.count() - 1)      # reads anew by itself
+        else:
+            self.refresh()
+
     def refresh(self, *_):
         view, seconds = self.view.currentIndex(), self.period.currentData()
-        self.wanted = (view, seconds)
+        part = self.parts.currentItem().data(Qt.ItemDataRole.UserRole)
+        self.wanted = (view, seconds, part)
         if self.busy:
             return
         self.again.setEnabled(False)
         self.head.setText(T["wait"])
         wanted = self.wanted
-        self.ask(lambda: (wanted, eventlog.security(seconds) if view == 0 else eventlog.read(seconds, {1: eventlog.ERROR, 2: eventlog.WARNING}.get(view, eventlog.INFO))))
+        level = {1: eventlog.ERROR, 2: eventlog.WARNING}.get(view, eventlog.INFO)
+
+        def work():
+            if view == 0 and part == "all":
+                return wanted, eventlog.security(seconds)
+            found = eventlog.read(seconds, level) if part == "all" else eventlog.part(part, seconds, level)
+            return wanted, [e for e in found if view or (m := eventlog.explain(e)) and m.attack]
+        self.ask(work)
 
     def show_result(self, result):
         self.again.setEnabled(True)
@@ -424,9 +467,23 @@ class LogPage(Background):
             self.table.selectRow(0)
         self.explain()
 
-    def explain(self):
+    def chosen(self) -> eventlog.Event | None:
         rows = self.table.selectionModel().selectedRows()
-        e = self.items[rows[0].row()] if rows and rows[0].row() < len(self.items) else None
+        return self.items[rows[0].row()] if rows and rows[0].row() < len(self.items) else None
+
+    def make_rule(self):
+        from .rulepage import RuleDialog
+        if not (e := self.chosen()):
+            return
+        m = eventlog.explain(e)
+        d = RuleDialog(self.panel, rules.from_entry(e.source, e.id, e.text, T[f"e_{m.key}"].split("|")[0] if m else e.source))
+        if d.exec() == QDialog.DialogCode.Accepted:
+            self.panel.rules.put(d.rule)
+        d.deleteLater()
+
+    def explain(self):
+        e = self.chosen()
+        self.make.setEnabled(bool(e))
         if not e:
             self.text.setHtml("")
             return
@@ -460,7 +517,8 @@ class AlarmWindow(QDialog):
         self.setWindowTitle("SysNet Monitoring — " + T["g_menu"])
         self.resize(1080, 720)
         self.tabs = QTabWidget()
-        self.alarms, self.access, self.log = self.pages = AlarmPage(panel), AccessPage(panel), LogPage(panel)
+        from .rulepage import RulePage
+        self.alarms, self.access, self.log, self.rules = self.pages = AlarmPage(panel), AccessPage(panel), LogPage(panel), RulePage(panel)
         for name, page in zip(T["g_tabs"].split("|"), self.pages):
             self.tabs.addTab(page, name)
         self._opened = set()
@@ -492,7 +550,9 @@ class AlarmWindow(QDialog):
     def refresh(self):
         self._n += 1
         page = self.tabs.currentWidget()
-        if page is self.alarms:
+        if page is self.rules:
+            page.refresh()
+        elif page is self.alarms:
             page.refresh()
             if self.isActiveWindow():
                 self.panel.watchman.alarms.see()

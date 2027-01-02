@@ -304,6 +304,72 @@ def guard_pictures(w, end):
     s.close()
 
 
+def protection_shots(w: A.Panel, end: str):
+    """Virus protection, own rules and hardening"""
+    from sysnet import harden, rules, shield
+    from sysnet.alarmwindow import AlarmWindow
+    from sysnet.protectwindow import ProtectWindow
+    from sysnet.safetywindow import SafetyWindow
+    now, g = time.time(), w.shield
+    engine = type("Engine", (), {"name": "ClamAV", "tool": "/usr/bin/clamscan", "ready": lambda s: True, "signatures": lambda s: now - 7200})()
+    g.engine, g.downloads = engine, "/home/anna/Downloads"
+    g.known.names = dict.fromkeys(map(str, range(3076)), "x")
+    w.vt_key = "x"
+    sha = "7d1f0a53c2b94e88a6f1d3c5b7e9021f4a6c8e0d2b4f6a8c0e1d3f5b7a9c2e4d"
+    g.cases.rows = []
+    for minutes, name, source, size, state, verdict, form, why, engine_said, vt, step in (
+            (3900, "holiday.zip", "download", 48_300_000, "released", "fine", "ZIP", [], "clean", "0/64", ""),
+            (1500, "obs-studio.flatpakref", "download", 4200, "released", "fine", "", [], "clean", "unknown", ""),
+            (320, "updater", "started", 8_400_000, "locked", "bad", "Linux program", [["engine", "ClamAV: Unix.Trojan.Generic"], ["vt", "41/66 trojan.generic"], ["packer", "UPX"]], "Unix.Trojan.Generic", "41/66", ""),
+            (64, "LibreOffice_26.2_Linux.tar.gz", "download", 214_000_000, "released", "fine", "gzip", [], "clean", "0/61", ""),
+            (12, "invoice_2026-12.pdf.exe", "download", 912_000, "ask", "odd", "Windows program", [["vt", "3/71"], ["double", "pdf.exe"], ["inject", "WriteProcessMemory, CreateRemoteThread, VirtualAllocEx"], ["packed", ".text"], ["unsigned", ""]], "clean", "3/71", ""),
+            (0.4, "setup-tool.AppImage", "download", 96_200_000, "checking", "", "", [], "", "", "vt_send")):
+        r = g.cases.add(f"/home/anna/Downloads/{name}" if source == "download" else f"/home/anna/.cache/{name}", source, "/x" if state in ("checking", "ask") else "", size)
+        r.update(at=now - 60 * minutes, state=state, verdict=verdict, form=form, why=why, engine=engine_said, vt=vt, step=step, sha256=sha, sent=step == "vt_send")
+    g.cases.counts = {"files": 2318, "bad": 1}
+    g.cases.times = {"quick": now - 2 * 86400, "full": now - 20 * 86400}
+    g.vault.listed = lambda: [{"id": "1", "at": now - 60 * 320, "name": "updater", "path": "/home/anna/.cache/updater", "size": 8_400_000, "why": "engine ClamAV: Unix.Trojan.Generic", "sha256": sha, "mode": 0o755}]
+    x = ProtectWindow(w)
+    x._tick.stop()
+    x.resize(1000, 720)
+    x.files.table.selectRow(1)
+    qt.processEvents()
+    grab(x).save(str(OUT / f"protection{end}.png"))
+    x.tabs.setCurrentIndex(3)
+    x.resize(1000, 640)
+    qt.processEvents()
+    grab(x).save(str(OUT / f"protection-settings{end}.png"))
+    x.close()
+    w.rules.data = []
+    for key, on, hits, more in (("user", True, 1, {}), ("admin", True, 0, {}), ("login3", True, 2, {"act": "block"}), ("tool", True, 4, {"act": "stop"}), ("country", False, 0, {}), ("folder", True, 0, {"text": "/etc/ssh"}), ("cpu", True, 1, {})):
+        w.rules.data.append(rules.tidy({**dict(rules.TEMPLATES)[key], "name": A.T["r_t_" + key], "on": on, "hits": hits, "last": now - 5000 if hits else 0, **more}))
+    y = AlarmWindow(w, 3)
+    y._tick.stop()
+    y.resize(1080, 470)
+    y.rules.refresh()
+    y.rules.table.selectRow(2)
+    qt.processEvents()
+    grab(y).save(str(OUT / f"rules{end}.png"))
+    y.close()
+    I, O, G, M = harden.Item, harden.OPEN, harden.GOOD, harden.OURS
+    found = [I("updates", O, 3, "", "sudo dnf install dnf5-plugin-automatic && sudo systemctl enable --now dnf5-automatic.timer"), I("k_trace", O, 2, "kernel.yama.ptrace_scope=0", how="root"), I("k_routes", O, 2, "net.ipv4.conf.all.accept_redirects=1, net.ipv4.conf.all.send_redirects=1", how="root"),
+             I("k_secrets", M, 2, "", how="root"), I("k_files", M, 2, "", how="root"), I("keys", G, 3, "", how="own"), I("home", G, 2, "700", how="own")]
+    harden.look = lambda before: found
+    s = SafetyWindow(w, 4)
+    s._tick.stop()
+    s.turn()
+    for _ in range(200):
+        qt.processEvents()
+        if not s.harden.busy:
+            break
+        time.sleep(0.02)
+    s.resize(1000, 720)
+    s.ensurePolished()
+    qt.processEvents()
+    grab(s).save(str(OUT / f"hardening{end}.png"))
+    s.close()
+
+
 def panel(lang: str) -> A.Panel:
     tmp = Path(tempfile.mkdtemp())
     cfg = QSettings(str(tmp / "x.ini"), QSettings.Format.IniFormat)
@@ -338,7 +404,7 @@ def panel(lang: str) -> A.Panel:
 
 
 A.block.supported = lambda: True
-A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"},
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"}, "hard": {},
                                 "auto": {"battery": 60, "plugged": 100, "hot": 60}}
 A.block.cpu_now = lambda: 60
 A.block.charge_now = lambda: 80
@@ -635,6 +701,7 @@ for lang in LANGUAGES:
     qt.processEvents()
     grab(a).save(str(OUT / f"ai{end}.png"))
     guard_pictures(w, end)
+    protection_shots(w, end)
     log = w.traffic_log
     for ip, app, d, u in (("203.0.113.10", "firefox", 4.2e9, 31e6), ("203.0.113.35", "firefox", 212e6, 48e6),
                           ("203.0.113.21", "git", 86e6, 640e6), ("203.0.113.52", "chrome", 390e6, 22e6),

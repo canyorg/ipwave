@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import (__version__, advice, ai, block, boot, conns, cpulimit, diskhealth, flowlog, forensics, geo, health, heatlog, ioc, lan, net, newip, probe, proclog, programs, risk, speed,
-               stats, store, sysinfo, traffic, updates, watch)
+from . import (__version__, advice, ai, block, boot, conns, cpulimit, diskhealth, flowlog, engines, forensics, geo, harden, health, heatlog, ioc, lan, net, newip, probe, proclog, programs, respond,
+               risk, rules, shield, speed, stats, store, sysinfo, traffic, updates, watch)
 from .i18n import LANGUAGES, T
 from .qsafe import QMessageBox, plain, popup, retire
 
@@ -563,7 +563,71 @@ class IocWatch(QObject):
                 return
 
 
+class ShieldWatch(QObject):
+    """The protection: one thread notices, one examines, a third one scans when it is asked to"""
+    news = Signal(str, object)
+
+    def __init__(self, guard: shield.Shield):
+        super().__init__()
+        self.shield, self._stop = guard, threading.Event()
+        guard._tell = self.tell
+
+    def tell(self, kind: str, row: dict):
+        try:
+            self.news.emit(kind, row)
+        except RuntimeError:
+            self._stop.set()
+
+    def start(self):
+        for work in (self._look, self._work):
+            threading.Thread(target=work, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+        self.shield.close()
+
+    def scan(self, mode: str, paths=()) -> bool:
+        if not (job := self.shield.start_scan(mode, paths)):
+            return False
+
+        def run():
+            try:
+                job.run()
+            except Exception as e:                         # one odd file must not leave it running for ever
+                print(f"SysNet scan: {type(e).__name__}: {e}", file=sys.stderr)
+            self.tell("scanned", {"n": len(job.found), "worked": job.worked, "stopped": job.cancel.is_set(), "mode": mode, "looked": job.total})
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    def _try(self, work, said: list):
+        try:
+            return work()
+        except Exception as e:
+            text = f"SysNet protection: {type(e).__name__}: {e}"
+            if text not in said and len(said) < 20:
+                said.append(text)
+                print(text, file=sys.stderr)
+            return None
+
+    def _look(self):
+        said = []
+        while not self._stop.wait(1.0):
+            self._try(self.shield.look, said)
+
+    def _work(self):
+        said, due = [], 0.0
+        while not self._stop.wait(0.5):
+            self._try(lambda: self.shield.work(self.shield.cancel), said)
+            if time.monotonic() >= due:
+                due = time.monotonic() + 900
+                self._try(self.shield.known.refresh, said)
+                self._try(lambda: self.shield.vault.old(self.shield.options["days"]), said)
+                self._try(self.shield.cases.save_if, said)
+
+
 class Panel(QWidget):
+    scanner_done = Signal(bool, str)
+    acted = Signal(object, object)
     report_wanted = Signal(str)     # the button in a notification was pressed
     block_done = Signal(bool, str)
     newip_done = Signal(object, str)
@@ -575,7 +639,8 @@ class Panel(QWidget):
     lan_done = Signal(object)
 
     def __init__(self, settings: QSettings, folder: Path, watcher: Watcher | None = None,
-                 meter: Meter | None = None, tester: SpeedTest | None = None, systemwatch: SystemWatch | None = None):
+                 meter: Meter | None = None, tester: SpeedTest | None = None, systemwatch: SystemWatch | None = None,
+                 guard: shield.Shield | None = None):
         super().__init__()
         self.cfg, self.watcher, self.meter = settings, watcher, meter
         T.set(self.cfg.value("language", "", str) or system_language())
@@ -645,7 +710,20 @@ class Panel(QWidget):
         self.kill_on = bool(block.read_options()["kill"])
         self.tray, self.alert_report = None, ""
         self.lists = risk.Lists(folder)
-        self.watchman = ioc.Watchman(folder, lists=self.lists)
+        self.rules = rules.Rules(folder, name=lambda key: T["r_t_" + key])
+        self.watchman = ioc.Watchman(folder, lists=self.lists, follower=rules.Follower(folder, self.rules))
+        self.watchman.country = self.countries.code
+        self.shield = guard or shield.Shield(folder, "", engine=engines.local())       # without folders it watches nothing
+        for name, usual in shield.OPTIONS.items():
+            self.shield.options[name] = self.cfg.value("shield_" + name, usual, type(usual))
+        self.protector: ShieldWatch | None = None
+        self.scanner_busy, self.scanner_note, self.vt_key = False, "", ""
+        self._vt: engines.VirusTotal | None = None
+        self.shield._vt = lambda: self._vt
+        self.scanner_done.connect(self.scanner_installed)
+        self.acted.connect(self.note_acts)
+        self._tried: dict[tuple, float] = {}                 # program -> when it was last stopped
+        self._protect_window, self.hard_before, self.hard_items = None, harden.Before(folder), []
         self.processor = ioc.Processor(self.cfg.value("cpu_limit", ioc.HIGH_CPU, int))
         self._alarm_window, self.busiest = None, ("", 0.0)
         self.waiting: updates.Waiting | None = None
@@ -656,6 +734,8 @@ class Panel(QWidget):
         self.risk_quiet = 0.0                               # no notification before this moment
         self.risk_told = self._remembered("risk_told")      # address -> when
         self.analyst = Analyst(ai.Keys(folder))
+        if guard:
+            threading.Thread(target=lambda: self.use_vt_key(self.analyst.keys.get("virustotal")), daemon=True).start()       # the keyring may take its time
         self.analyst.done.connect(self.ai_done)
         self.reports = store.Reports(folder)
         self.reasons, self.applying = store.Reasons(folder), []
@@ -853,6 +933,9 @@ class Panel(QWidget):
         if self.processor.update(look.cpu) and self.tells("cpu"):
             who, cpu = self.busiest
             self.note(ioc.Sign("cpu", ioc.WARN, who or "?", key="cpu", values={"n": T.percent(round(self.processor.mean)), "cpu": T.percent(round(cpu))}))
+        for source, value in (("cpu", look.cpu), ("memory", look.memory.percent if look.memory else None), ("temperature", look.temp)):
+            if value is not None:
+                self.tell_rules(source, f"{value:.0f}{' °C' if source == 'temperature' else '%'} {self.busiest[0]}".strip(), number=value)
         if self.open:
             self.update()
 
@@ -869,10 +952,12 @@ class Panel(QWidget):
         for log in self.records:
             log.save()
         self.watchman.save(self.keep)
+        self.rules.save_if()
+        self.shield.cases.save_if()
 
     # -- signs of a break-in
 
-    KINDS = {"files": "files", "ram": "ram", "lowram": "ram", "cpu": "cpu"}              # all others: "ioc"
+    KINDS = {"files": "files", "ram": "ram", "lowram": "ram", "cpu": "cpu", "malware": "virus", "suspect": "virus", "trap": "virus", "rule": "rules"}              # all others: "ioc"
 
     def set_signs(self, found: list[ioc.Sign]):
         for s in found:
@@ -883,16 +968,157 @@ class Panel(QWidget):
         from .alarmwindow import reason, title
         if s.hand and s.level == ioc.NOTE and s.kind != "recon" and self.cfg.value("ioc_hand", False, bool):
             s.level = ioc.WARN
+        known = s.key in self.watchman.alarms.known
         e = self.watchman.alarms.add(s)
+        if not known:
+            self.respond_to(s)
         if not e:
             return
         if self.tells(self.KINDS.get(s.kind, "ioc")):
-            self.alert(title(e), "\n".join(x for x in (e["what"][:160], reason(e)[:260]) if x), report="alarms")
+            self.alert(title(e), "\n".join(x for x in (e["what"][:160], reason(e)[:260]) if x), report="protection" if s.kind in ("malware", "suspect") else "alarms")
         if e["level"] == ioc.DANGER and self.ai_on and time.time() - self.ai_last() > 1800:
             self.cfg.remove("ai_last")                   # let the AI have a look at it now
         if self._alarm_window and self._alarm_window.isVisible():
             self._alarm_window.refresh()
         self.update()
+
+    def tell_rules(self, source: str, text: str, **more):
+        """For the user's own rules: what other parts of the panel noticed"""
+        for s in self.rules.feed(source, text, **more):
+            self.note(s)
+
+    def respond_to(self, s: ioc.Sign):
+        """Stops what raised the alarm, if the user has switched that on"""
+        todo = respond.wanted(s) if self.shield.options["respond"] else set()
+        if not todo:
+            return
+        key, now = (s.pid, s.exe, s.ip), time.monotonic()
+        if now - self._tried.get(key, -1e9) < 600:
+            return
+        self._tried = {k: t for k, t in self._tried.items() if now - t < 600} | {key: now}
+        if rules.BLOCK in todo and s.ip and block.supported():
+            if not self.names.owner(s.ip) == "LAN" and not self.needed_for_network(s.ip):
+                self.root_step("add", s.ip, "86400")
+        if todo - {rules.BLOCK}:
+            self.carry_out(s)
+
+    def act_on(self, e: dict):
+        """By hand, from the alarm window"""
+        s = ioc.Sign(e["kind"], e["level"], e["who"], e["what"], key=e["key"], pid=int(e.get("pid") or 0), exe=e.get("exe") or "", act=rules.LOCK)
+        self.carry_out(s)
+
+    def carry_out(self, s: ioc.Sign):
+        def work():
+            try:
+                done = respond.intervene(s, self.shield)
+            except Exception as e:
+                print(f"SysNet response: {type(e).__name__}: {e}", file=sys.stderr)
+                return
+            try:
+                self.acted.emit(s, done)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def note_acts(self, s: ioc.Sign, done: list):
+        """What was done comes into the alarm and is told"""
+        if not done:
+            return
+        alarms = self.watchman.alarms
+        with alarms._lock:
+            for e in reversed(alarms.rows):
+                if e["key"] == s.key:
+                    e["done"], alarms._dirty = [list(x) for x in done], True
+                    break
+        good = [T["q_" + what] for what, error in done if not error]
+        if good and self.tells(self.KINDS.get(s.kind, "ioc")):
+            self.alert(T["q_title"].format(who=s.who or "?"), " ".join(good), report="alarms")
+        if self._alarm_window and self._alarm_window.isVisible():
+            self._alarm_window.refresh()
+
+    # -- virus protection
+
+    def protect(self, kind: str, row: dict):
+        """News from the protection"""
+        from .protectwindow import sign_text
+        window = self._protect_window if self._protect_window and self._protect_window.isVisible() else None
+        if kind in ("bad", "odd"):
+            bad, why = kind == "bad", "; ".join(sign_text(*w) for w in row["why"][:3])
+            s = ioc.Sign("malware" if bad else "suspect", ioc.DANGER if bad else ioc.WARN, row["name"], row["home"], "T1204", why, f"{kind}|{row['sha256'] or row['home']}", values={"why": why, "state": row["state"]}, exe=row["home"])
+            self.note(s)
+        elif kind == "fine" and row["source"] == "download" and self.tells("clean") and not (window and window.isActiveWindow()):
+            self.alert(T["p_ready"].format(name=row["name"]), T["p_ready_text"], report="protection")
+        elif kind == "ransom":
+            what = f"{row['who']} ({row['mb']} MB/s)" if row["who"] else ""
+            self.note(ioc.Sign("trap", ioc.DANGER, row["who"] or "?", row["home"], "T1486", what, f"trap|{row['home']}|{row['pid']}", pid=row["pid"]))
+        elif kind == "usb" and self.shield.options["usb"]:
+            self.start_scan("paths", [row["home"]])
+        elif kind == "scanned" and not row["stopped"]:
+            self.cfg.setValue("scan_told", time.time())
+            if self.tells("clean") and not window or row["n"]:
+                self.alert(T["p_scan_bad"].format(n=row["n"]) if row["n"] else T["p_scan_good" if row["worked"] else "p_scan_half"], T["p_scan_sum"].format(n=f"{row['looked']:n}"), report="scan")
+        if window:
+            window.refresh(0)
+        self.update()
+
+    def start_scan(self, mode: str, paths=()):
+        if self.protector:
+            self.protector.scan(mode, paths)
+        if self._protect_window and self._protect_window.isVisible():
+            self._protect_window.refresh(0)
+
+    def scan_due(self) -> bool:
+        """Once a week, when the computer has been on for a while and runs on mains power"""
+        if not (self.protector and self.shield.options["weekly"]) or self.shield.scan and self.shield.scan.running:
+            return False
+        last = max(self.shield.cases.times.get("quick", 0), self.shield.cases.times.get("full", 0), self.cfg.value("scan_began", 0.0, float))
+        battery = psutil.sensors_battery()
+        return not 0 <= time.time() - last < 7 * 86400 and time.time() - psutil.boot_time() > 900 and (not battery or battery.power_plugged is not False)
+
+    def set_protection(self, name: str, value):
+        self.cfg.setValue("shield_" + name, value)
+        self.shield.options[name] = value
+        if name == "trap":
+            self.lay_traps()
+
+    def lay_traps(self):
+        places = [QStandardPaths.writableLocation(p) for p in (QStandardPaths.StandardLocation.DocumentsLocation, QStandardPaths.StandardLocation.PicturesLocation, QStandardPaths.StandardLocation.DesktopLocation)]
+        if self.protector:
+            self.shield.trap.lay(places) if self.shield.options["trap"] else self.shield.trap.remove()
+
+    def use_vt_key(self, key: str):
+        self.vt_key = key
+        self._vt = engines.VirusTotal(key) if key else None
+
+    def set_vt_key(self, key: str):
+        self.analyst.keys.set("virustotal", key)
+        self.use_vt_key(key)
+
+    def install_scanner(self):
+        if self.scanner_busy or QMessageBox.question(self._protect_window, "SysNet Monitoring", T["p_install_ask"]) != QMessageBox.StandardButton.Yes:
+            return
+        self.scanner_busy, self.scanner_note = True, ""
+
+        def work():
+            done = block.ask_root("clamav", timeout=3600)
+            try:
+                self.scanner_done.emit(*done)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def scanner_installed(self, ok: bool, error: str):
+        self.scanner_busy = False
+        self.scanner_note = T["p_installed"] if ok else f"{T['root_failed']}: {error}" if error else T["act_cancelled"]
+
+    def show_protection(self, tab=0):
+        from .protectwindow import ProtectWindow
+        if not (self._protect_window and self._protect_window.isVisible()):
+            retire(self._protect_window)
+            self._protect_window = ProtectWindow(self, tab)
+            self._protect_window.show()
+        self._protect_window.tabs.setCurrentIndex(tab)
+        self._protect_window.raise_()
 
     def log_alarm(self, kind: str, level: int, title: str, text: str, attack="", key=""):
         """What other parts of SysNet noticed comes into the same list; they tell about it themselves"""
@@ -997,11 +1223,15 @@ class Panel(QWidget):
                 self.log_alarm("disk", ioc.DANGER, T["k_title"].format(name=bad[0].name), T["k_alarm"])
         if name == "starts":
             for x in found:
+                self.tell_rules("start", f"{x['name']} {x['does'] or x['file']}")
                 self.log_alarm("start", ioc.DANGER if watch.persist.odd(x) else ioc.WARN, f"{T['w_start_' + x['what']]}: {x['name']}", x["does"] or x["file"], watch.persist.ATTACK.get(x["kind"], ""))
         elif name == "usb":
             for d in found:
+                self.tell_rules("usb", f"{d['name']} {' '.join(d['kinds'])}")
                 self.log_alarm("usb", ioc.WARN if "keyboard" in d["kinds"] else ioc.NOTE, T["w_usb_title"].format(name=d["name"]), T["w_usb_keys" if "keyboard" in d["kinds"] else "w_usb_text"], "T1200")
         elif name == "logins" and "wrong" in found:
+            for x in found["wrong"][:50]:
+                self.tell_rules("login", f"{x.way} {x.user} {x.address}", ip=x.address if re.fullmatch(r"[0-9a-fA-F.:]{3,45}", x.address or "") else "")
             self.log_alarm("login", ioc.WARN, T["w_login_title"].format(n=len(found["wrong"])), ", ".join(sorted({x.address or x.user for x in found["wrong"]}))[:300], "T1110", "login|wrong")
         elif name == "logins":
             self.log_alarm("login", ioc.WARN, T["w_entered_title"], T["w_entered_text"].format(user=found["entered"].user, address=found["entered"].address), "T1078")
@@ -1351,6 +1581,8 @@ class Panel(QWidget):
         loose = [e["name"] for e in self.programs.entries() if e.get("package") == "" and e.get("last", 0) > day]
         facts = (self.vpn, self.verdict(), bad, loose, (len(self.waiting.items), self.waiting.security) if self.waiting and self.waiting.asked else None)
 
+        before = dict(self.hard_before.data)
+
         def work():
             self.programs.find_packages()
             try:
@@ -1358,6 +1590,10 @@ class Panel(QWidget):
             except Exception as e:           # one odd system must not end the checks for good
                 print(f"SysNet security check: {e}", file=sys.stderr)
                 found = []
+            try:
+                self.hard_items = harden.look(before)
+            except Exception as e:
+                print(f"SysNet hardening: {e}", file=sys.stderr)
             try:
                 self.health_done.emit(found)
             except RuntimeError:
@@ -1514,6 +1750,9 @@ class Panel(QWidget):
         self.name_traffic()
         self.programs.save_if(self.keep)
         self.watch.keep = self.keep
+        if self.scan_due():
+            self.cfg.setValue("scan_began", time.time())
+            self.start_scan("quick")
         if self.week_due():
             from .weekwindow import collect
             notice = collect(self)["notice"]
@@ -1521,6 +1760,7 @@ class Panel(QWidget):
         self.kill_on = bool(block.read_options()["kill"])
         if time.monotonic() - self.health_at > 6 * 3600 or not self.health_at:
             self.check_health()
+        self.shield.thrifty = metered()
         self.ask_network()
         self.watch_lan()
         if not 0 <= time.time() - self.cfg.value("updates_at", 0.0, float) < UPDATES_EVERY and not metered():
@@ -1695,6 +1935,12 @@ class Panel(QWidget):
             out["alarms"] = [{"minutes_ago": ago(e["last"]), "first_minutes_ago": ago(e["at"]), "times": e["count"], "level": e["level"], "kind": e["kind"], "title": ai.private(title(e)),
                               "detail": ai.private(e["what"] or e.get("text", ""))[:300], "parents": e["more"][:150], "technique": e["attack"], "typed_by_user": bool(e.get("hand")),
                               "accepted": e["key"] in guard.alarms.known} for e in guard.alarms.listed(now - 7 * 86400)[:120]]
+            s = self.shield
+            out["virus_protection"] = {"scanner": s.engine.name if s.engine.ready() else None, "signatures_hours_old": round((now - s.engine.signatures()) / 3600) if s.engine.signatures() else None, "virustotal": bool(self.vt_key),
+                                       "on": [k for k in ("downloads", "active", "usb", "trap", "weekly", "respond") if s.options[k]], "examined": s.cases.counts.get("files", 0),
+                                       "noticed": [{"minutes_ago": ago(r["at"]), "file": ai.private(r["home"]), "state": r["state"], "verdict": r["verdict"], "why": ["; ".join(x) for x in r["why"][:6]], "virustotal": r["vt"]}
+                                                   for r in s.cases.listed() if r["verdict"] in ("bad", "odd")][:30]}
+            out["own_rules"] = [f"{r['name']} ({r['source']}): {r['hits']} hits" for r in self.rules.listed() if r["on"]][:30]
             out["alarms_complete"] = {"commands": guard.sees_commands, "files": guard.sees_files}
         if self.ai_part("access"):
             out["file_access"] = [{"program": e["app"], "file": e["exe"], "script": e["script"], "opened": e["path"], "kind": e["kind"], "times": round(e["count"]), "minutes_ago": ago(e["last"]),
@@ -1705,6 +1951,7 @@ class Panel(QWidget):
             w = self.waiting
             out["updates"] = {"waiting": len(w.items), "for_security": w.security, "names": [u.name for u in w.items if u.security][:30], "newer_sysnet": w.newer or None} if w and w.asked else None
             out["programs_busy_last_day"] = self.ai_busy()
+            out["hardening"] = {"points": harden.score(self.hard_items), "open": [f"{i.key}: {ai.private(i.value)}"[:160] for i in self.hard_items if i.state == harden.OPEN]} if self.hard_items else None
         return out
 
     def ai_busy(self) -> list[dict]:
@@ -1914,7 +2161,7 @@ class Panel(QWidget):
         self._ai_window.raise_()
 
     def open_from_alert(self, what: str):
-        {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1), "updates": lambda: self.show_safety(3), "alarms": self.show_alarms,
+        {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1), "updates": lambda: self.show_safety(3), "alarms": self.show_alarms, "protection": self.show_protection, "scan": lambda: self.show_protection(1),
          "lan": self.show_lan, "system": self.show_system, "week": self.show_week, "disks": lambda: self.show_system(page=7),
          "starts": self.show_watch, "eyes": lambda: self.show_watch(1), "usb": lambda: self.show_watch(2), "logins": lambda: self.show_watch(3)}[what]()
 
@@ -2533,6 +2780,8 @@ class Panel(QWidget):
         add(T["safety"] + ("…" if points is None else f" ({points}/100)…"), lambda: self.show_safety())
         new = len(self.watchman.alarms.unseen())
         add(T["g_menu"] + (f" ({new})…" if new else "…"), lambda: self.show_alarms())
+        held = sum(r["state"] == shield.ASKING for r in self.shield.cases.listed())
+        add(T["p_menu"] + (f" ({held})…" if held else "…"), lambda: self.show_protection())
         if watch.SUPPORTED:
             add(T["w_menu"], lambda: self.show_watch())
         add(T["sys_menu"], lambda: self.show_system())
@@ -2600,7 +2849,7 @@ class Panel(QWidget):
         option(T["risk_menu"], self.toggle_risk, self.risk_on)
         option(T["prog_alert"], self.toggle_new, self.tell_new)
         sub = box.addMenu(T["n_menu"])
-        for name in ("ioc", "files", "ram", "starts", "eyes", "usb", "logins", "disk", "updates", "week"):
+        for name in ("virus", "clean", "rules", "ioc", "files", "ram", "starts", "eyes", "usb", "logins", "disk", "updates", "week"):
             a = QAction(T["n_" + name], sub)
             a.setCheckable(True)
             a.setChecked(self.tells(name))
@@ -2634,7 +2883,7 @@ class Panel(QWidget):
         self.cfg.setValue("language", code)
         for window in (self._history_window, self._report_window, self._flows_window,
                        self._block_window, self._ai_window, self._traffic_window,
-                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, self._boost_window, self._alarm_window, *self._detail_windows):
+                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, self._boost_window, self._alarm_window, self._protect_window, *self._detail_windows):
             if window:
                 window.close()
         self._tooltip()
@@ -3770,7 +4019,9 @@ def main() -> int:
     cfg = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "sysnet", "sysnet")
     private(Path(cfg.fileName()), 0o600)
     watcher, meter, tester, systemwatch = Watcher(), Meter(), SpeedTest(), SystemWatch()
-    panel = Panel(cfg, folder, watcher, meter, tester, systemwatch)
+    places = {name: QStandardPaths.writableLocation(getattr(QStandardPaths.StandardLocation, name + "Location")) for name in ("Download", "Desktop")}
+    guard = shield.Shield(folder, places["Download"] if os.path.isdir(places["Download"]) and os.path.realpath(places["Download"]) != os.path.realpath(Path.home()) else "", shield.usual_spots(places["Desktop"]))
+    panel = Panel(cfg, folder, watcher, meter, tester, systemwatch, guard)
     panel.show()
     if sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable():
         tray_menu = QMenu()          # Windows shows notifications through a tray icon
@@ -3793,6 +4044,12 @@ def main() -> int:
     app.aboutToQuit.connect(panel.traffic_log.save)
     app.aboutToQuit.connect(lambda: panel.flow_log.save() if panel.keep else None)
     app.aboutToQuit.connect(panel.save_records)
+    panel.protector = ShieldWatch(panel.shield)
+    panel.protector.news.connect(panel.protect)
+    panel.protector.start()
+    app.aboutToQuit.connect(panel.protector.stop)
+    if "--smoke-test" not in sys.argv:
+        panel.lay_traps()
     guard = GuardWatch(panel.watch, panel.disk_log)
     guard.found.connect(panel.set_found)
     guard.start()

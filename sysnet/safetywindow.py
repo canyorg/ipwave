@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMenu, Q
 from . import app as A
 from . import block, conns, health, lan, net, updates
 from .conns import Flow
+from .hardenpage import HardenPage
 from .i18n import T
 from .qsafe import QMessageBox, plain, popup
 
@@ -55,6 +56,9 @@ class SafetyWindow(QDialog):
         self.devices: list[lan.Device] = []
         for name, make in zip([*T["safety_tabs"].split("|"), T["u_tab"]], (self._score_tab, self._program_tab, self._lan_tab, self._update_tab)):
             self.tabs.addTab(make(), name)
+        self.harden = HardenPage(panel)
+        self.tabs.addTab(self.harden, T["d_tab"])
+        self.tabs.currentChanged.connect(self.turn)
         self.tabs.setCurrentIndex(tab)
         box = QVBoxLayout(self)
         box.addWidget(self.tabs)
@@ -73,6 +77,11 @@ class SafetyWindow(QDialog):
     def closeEvent(self, e):
         self._tick.stop()
         super().closeEvent(e)
+
+    def turn(self, *_):
+        """Hardening is only looked at when somebody wants to see it"""
+        if self.tabs.currentWidget() is self.harden and not self.harden.asked:
+            self.harden.refresh()
 
     # -- updates
 

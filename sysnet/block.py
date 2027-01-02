@@ -141,9 +141,18 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
-NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}}
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}, "hard": {}}
 # Settings for a faster internet. "net" holds each one that is on, together with what was there before.
 TUNING = ("wifi", "buffers", "bbr", "mtu")
+# Settings of the kernel that make an attack harder: {group: {file below /proc/sys: (value to set, values that are good as they are)}}
+HARD = {"secrets": {"kernel/kptr_restrict": ("1", "12"), "kernel/dmesg_restrict": ("1", "1"), "kernel/perf_event_paranoid": ("2", "234")},
+        "bpf": {"kernel/unprivileged_bpf_disabled": ("2", "12"), "net/core/bpf_jit_harden": ("1", "12")},
+        "trace": {"kernel/yama/ptrace_scope": ("1", "123")},
+        "files": {"fs/protected_symlinks": ("1", "1"), "fs/protected_hardlinks": ("1", "1"), "fs/protected_fifos": ("1", "12"), "fs/protected_regular": ("1", "12"), "fs/suid_dumpable": ("0", "02")},
+        "routes": {f"net/{v}/conf/{area}/{name}": ("0", "0") for area in ("all", "default") for v, name in
+                   (("ipv4", "accept_redirects"), ("ipv4", "secure_redirects"), ("ipv4", "send_redirects"), ("ipv4", "accept_source_route"), ("ipv6", "accept_redirects"), ("ipv6", "accept_source_route"))},
+        "spoof": {"net/ipv4/conf/all/rp_filter": ("2", "12"), "net/ipv4/conf/default/rp_filter": ("2", "12"), "net/ipv4/tcp_syncookies": ("1", "12"), "net/ipv4/icmp_echo_ignore_broadcasts": ("1", "1"),
+                  "net/ipv4/icmp_ignore_bogus_error_responses": ("1", "1")}}
 BUFFERS = {"core/rmem_max": 7_500_000, "ipv4/tcp_rmem": 33_554_432, "ipv4/tcp_wmem": 16_777_216}      # bytes, only ever raised
 WIFI_TEXT = b"# written by SysNet, delete this file to undo\n[connection]\nwifi.powersave = 2\n"
 LEAST_CHARGE = 50                           # percent; the battery stops charging at 50 to 95
@@ -177,11 +186,15 @@ def is_before(name: str, x) -> bool:
     return isinstance(x, str) and bool(re.fullmatch({"wifi": "on|off", "bbr": "[a-z0-9_-]{1,15}", "mtu": "[012]"}[name], x))
 
 
+def is_hard(group: str, x) -> bool:
+    return isinstance(x, dict) and all(k in HARD[group] and isinstance(v, str) and re.fullmatch(r"-?[0-9]", v) for k, v in x.items())
+
+
 def read_options(file: Path | None = None) -> dict:
     """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}],
     "cpu": highest speed of the processor in percent or None, "auto": {"battery", "plugged", "hot"} in its place or None,
     "charge": where the battery stops charging or None, "off": services not started,
-    "net": {setting for the internet: what was there before}}, each part checked again"""
+    "net": {setting for the internet: what was there before}, "hard": {group: {file: value before}}}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
@@ -193,7 +206,8 @@ def read_options(file: Path | None = None) -> dict:
                 "auto": {k: auto[k] for k in ("battery", "plugged", "hot")} if is_auto(auto := raw.get("auto")) else None,
                 "charge": stop if type(stop := raw.get("charge")) is int and LEAST_CHARGE <= stop <= 95 else None,
                 "off": [n for n in raw.get("off") or [] if n in OPTIONAL],
-                "net": {n: raw["net"][n] for n in TUNING if n in (raw.get("net") or {}) and is_before(n, raw["net"][n])}}
+                "net": {n: raw["net"][n] for n in TUNING if n in (raw.get("net") or {}) and is_before(n, raw["net"][n])},
+                "hard": {g: raw["hard"][g] for g in HARD if g in (raw.get("hard") or {}) and is_hard(g, raw["hard"][g])}}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return dict(NOTHING)
 
@@ -431,7 +445,7 @@ def set_hosts(blocks: list[dict]):
 def set_timer(on: bool):
     units = ROOT / "etc/systemd/system"
     options = read_options()
-    if on or options["kill"] or options["apps"] or options["cpu"] or options["charge"] or options["net"]:
+    if on or options["kill"] or options["apps"] or options["cpu"] or options["charge"] or options["net"] or options["hard"]:
         put(helper_file(), Path(__file__).read_bytes(), 0o755)
         put(units / "sysnet-block.service", SERVICE.encode(), 0o644)
         put(units / "sysnet-block.timer", TIMER.encode(), 0o644)
@@ -563,6 +577,11 @@ def set_options(old: dict, new: dict):
                 net_on(name)
             elif name in old["net"] or name in new["net"]:
                 net_off(name, {**new["net"], **old["net"]}[name])
+        for group in HARD if old["hard"] != new["hard"] else ():
+            if group in o["hard"]:
+                hard_on(group)
+            elif group in old["hard"] or group in new["hard"]:
+                hard_off(group, {**new["hard"], **old["hard"]}[group])
         for name in sorted({*old["off"], *new["off"]} if old["off"] != new["off"] else ()):
             tool("systemctl", "disable" if name in o["off"] else "enable", name, check=name in o["off"])      # it may be uninstalled by now
         if any(o[k] for k in o if k != "view") or o["view"] is not None:
@@ -710,6 +729,43 @@ def set_net(names: list[str]):
         options["net"] = {**options["net"], "wifi": "on"}
     new = {n: options["net"][n] if n in options["net"] else net_before(n) for n in TUNING if n in names}
     set_options(options, {**options, "net": new})
+
+
+def hard_now(name: str) -> str:
+    """One setting of the kernel, "" when this kernel does not have it"""
+    try:
+        return (ROOT / "proc/sys" / name).read_text().strip()
+    except OSError:
+        return ""
+
+
+def hard_on(group: str):
+    for name, (value, good) in HARD[group].items():
+        now = hard_now(name)
+        if now and now not in good:                # a stricter one stays
+            try:
+                (ROOT / "proc/sys" / name).write_text(value)
+            except OSError as e:
+                raise Failed(f"{name}: {e.strerror}") from None
+
+
+def hard_off(group: str, before: dict):
+    """Back to what was there, but only where our value still stands"""
+    for name, value in before.items():
+        if hard_now(name) == HARD[group][name][0] != value:
+            try:
+                (ROOT / "proc/sys" / name).write_text(value)
+            except OSError as e:
+                raise Failed(f"{name}: {e.strerror}") from None
+
+
+def set_hard(groups: list[str]):
+    """Exactly these groups are on"""
+    if len(set(groups)) != len(groups) or not set(groups) <= set(HARD):
+        raise Failed("unknown setting")
+    options = read_options()
+    new = {g: options["hard"][g] if g in options["hard"] else {n: now for n, (_, good) in HARD[g].items() if re.fullmatch(r"-?[0-9]", now := hard_now(n)) and now not in good} for g in HARD if g in groups}
+    set_options(options, {**options, "hard": new})
 
 
 NO_LIMIT = "the speed of this processor cannot be limited here"
@@ -963,7 +1019,7 @@ def command(args: list[str]):
     if args == ["apply"]:
         ips = any(b["kind"] == "ip" for b in blocks)
         options = read_options()
-        if blocks != old or not (blocks or options["kill"] or options["cpu"] or options["charge"] or options["net"]):
+        if blocks != old or not (blocks or options["kill"] or options["cpu"] or options["charge"] or options["net"] or options["hard"]):
             change(old, blocks)
         else:                     # after a restart, or when another program removed them
             if ips and not tool("nft", "list", "table", "inet", "sysnet", check=False):
@@ -985,6 +1041,11 @@ def command(args: list[str]):
             except (Failed, OSError) as e:
                 print(e, file=sys.stderr)
         net_again(options["net"])
+        for group in options["hard"]:
+            try:
+                hard_on(group)
+            except (Failed, OSError) as e:
+                print(e, file=sys.stderr)
     elif args == ["migrate"]:
         migrate()
     elif args == ["clear"]:
@@ -1048,6 +1109,8 @@ def command(args: list[str]):
             set_options(options, {**options, "charge": stop})
     elif len(args) >= 2 and args[0] == "net":
         set_net([] if args[1:] == ["off"] else args[1:])
+    elif len(args) >= 2 and args[0] == "harden":
+        set_hard([] if args[1:] == ["off"] else args[1:])
     elif len(args) == 3 and args[0] == "boot" and args[1] in ("on", "off") and args[2] in OPTIONAL:
         options = read_options()
         off = [n for n in options["off"] if n != args[2]] + ([args[2]] if args[1] == "off" else [])
@@ -1074,7 +1137,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | reset")
 
 
 # --------------------------------------------------- the service behind the full view
@@ -1864,15 +1927,32 @@ def updater() -> str:
     return next((name for name in UPDATERS if shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin")), "")
 
 
+CLAMAV = {"dnf": (("dnf", "-y", "install", "clamav", "clamav-freshclam"), ("systemctl", "enable", "--now", "clamav-freshclam.service")),
+          "apt-get": (("apt-get", "update"), ("apt-get", "-y", "install", "clamav", "clamav-freshclam"), ("systemctl", "enable", "--now", "clamav-freshclam.service"))}
+
+
+def install_clamav() -> int:
+    """The free virus scanner from the system's own packages, and the service that renews its signatures"""
+    name = updater()
+    if not name:
+        print("install the package clamav with your package manager", file=sys.stderr)
+        return 1
+    return as_unit(CLAMAV[name])
+
+
 def update(args: list[str]) -> int:
-    """Installs the updates of the system. Runs as a unit of its own, so that closing the panel or logging out cannot break it off half-way."""
+    """Installs the updates of the system"""
     name = updater()
     if args not in ([], ["security"]) or not name or (args and name != "dnf"):
         print("usage: sysnet-block update [security]", file=sys.stderr)
         return 1
+    return as_unit([("apt-get", "update"), UPDATERS[name]] if name == "apt-get" else [(*UPDATERS[name], *(["--security"] if args else []))])
+
+
+def as_unit(steps) -> int:
+    """Each step as a unit of its own, so that closing the panel or logging out cannot break it off half-way. Prints the reason when one fails."""
     unit = ["systemd-run", "--wait", "--collect", "--quiet", "--unit=sysnet-update", "--setenv=DEBIAN_FRONTEND=noninteractive", "--setenv=NEEDRESTART_MODE=l",
             "--property=KillMode=process", "--property=TimeoutStopSec=30min", "--"]
-    steps = [("apt-get", "update"), UPDATERS[name]] if name == "apt-get" else [(*UPDATERS[name], *(["--security"] if args else []))]
     began = f"@{time.time():.0f}"
     for step in steps:
         try:
@@ -1901,6 +1981,8 @@ def main() -> int:
         return power()
     if sys.argv[1:2] == ["update"]:             # takes minutes; the timer must not wait for it
         return update(sys.argv[2:])
+    if sys.argv[1:] == ["clamav"]:
+        return install_clamav()
     with open("/run/sysnet-block.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)        # the timer may run at the same moment
         try:

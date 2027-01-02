@@ -83,6 +83,10 @@ class Sign:
     key: str = ""                   # the same key is the same matter
     hand: bool = False              # typed by the user in a terminal
     values: dict = field(default_factory=dict)
+    pid: int = 0                    # for stopping it, if the user wants that
+    exe: str = ""
+    ip: str = ""
+    act: str = ""                   # what a rule of the user asks for
 
     def __post_init__(self):
         self.who, self.what, self.more = clean(self.who, 80), clean(self.what, 400), clean(self.more, 300)
@@ -102,7 +106,7 @@ class Alarms(_JsonFile):
     @staticmethod
     def good(e: dict) -> bool:
         return is_number(e.get("at")) and is_number(e.get("last")) and is_number(e.get("count")) and e.get("level") in (NOTE, WARN, DANGER) and \
-            all(isinstance(e.get(k), str) for k in ("kind", "who", "what", "attack", "more", "key")) and texts(e, "title", "text") and isinstance(e.get("values", {}), dict)
+            all(isinstance(e.get(k), str) for k in ("kind", "who", "what", "attack", "more", "key")) and texts(e, "title", "text", "exe") and is_number(e.get("pid", 0)) and isinstance(e.get("values", {}), dict)
 
     def add(self, s: Sign, title="", text="") -> dict | None:
         """Writes it down. Returns the entry if it is worth a message now."""
@@ -120,6 +124,8 @@ class Alarms(_JsonFile):
                 return dict(old)
             e = {"at": now, "last": now, "count": 1, "level": level, "kind": s.kind, "who": s.who, "what": s.what, "attack": s.attack, "more": s.more, "key": s.key,
                  "seen": level == NOTE, "told": now if level > NOTE else 0, "hand": s.hand, "values": s.values}
+            if s.pid or s.exe:
+                e.update(pid=s.pid, exe=s.exe[:1000])
             if title:
                 e.update(title=clean(title, 200), text=clean(text, 600))
             self.rows = [*self.rows, e][-LIMIT:]
@@ -213,7 +219,8 @@ def of_command(e: dict) -> list[Sign]:
         quiet = e.get("install") and weight < HOSTILE
         level = NOTE if e.get("hand") or quiet else DANGER if weight == HOSTILE else WARN
         who = block.plain_name(e.get("exe") or e["cmd"].split(" ")[0]) or "?"
-        out.append(Sign(kind, level, who, e["cmd"], attack, " ← ".join(e.get("from", [])[:5]), f"{kind}|{attack}|{e['cmd'][:80]}", bool(e.get("hand"))))
+        out.append(Sign(kind, level, who, e["cmd"], attack, " ← ".join(e.get("from", [])[:5]), f"{kind}|{attack}|{e['cmd'][:80]}", bool(e.get("hand")),
+                        pid=e["pid"] if type(e.get("pid")) is int else 0, exe=str(e.get("exe") or "")))
     return out[:1]                       # the strongest says it all
 
 
@@ -292,7 +299,7 @@ def of_flow(f: conns.Flow, peers: int, c2: bool, hand: bool, signed=None) -> Sig
     spot, who = f"{f.address} {f.proto}", f.app or "?"
 
     def sign(kind, level, attack, key=""):
-        return Sign(kind, NOTE if hand and kind not in ("c2", "revshell") else level, who, spot, attack, f.exe, key or f"{kind}|{who}|{f.ip}", hand)
+        return Sign(kind, NOTE if hand and kind not in ("c2", "revshell") else level, who, spot, attack, f.exe, key or f"{kind}|{who}|{f.ip}", hand, pid=f.pid, exe=f.exe or "", ip=f.ip)
     if c2 and outside:
         return sign("c2", DANGER, "T1071")
     if f.proto == "TCP" and name in LIVING_OFF and (outside or (name in block.SHELLS and not ip.is_loopback)):
@@ -316,7 +323,7 @@ def of_door(d, hand: bool) -> Sign | None:
     if d.proto != "TCP" or d.port not in BACKDOOR or d.port in KNOWN_USE or d.reach != "network":
         if not (d.proto == "TCP" and d.reach == "network" and block.plain_name(d.app) in ("nc", "ncat", "netcat", "socat", *block.SHELLS)):
             return None
-    return Sign("listen", NOTE if hand else DANGER if d.port in BACKDOOR else WARN, d.app or "?", f"{d.port}/TCP", "T1571", d.exe, f"listen|{d.app}|{d.port}", hand)
+    return Sign("listen", NOTE if hand else DANGER if d.port in BACKDOOR else WARN, d.app or "?", f"{d.port}/TCP", "T1571", d.exe, f"listen|{d.app}|{d.port}", hand, pid=d.pid or 0, exe=d.exe or "")
 
 
 class Uploads:
@@ -542,8 +549,8 @@ class Processor:
 class Watchman:
     """Puts all of it together. look() is called about once a second from a thread of its own."""
 
-    def __init__(self, folder: Path, clock=time.time, lists=None):
-        self._clock, self.lists = clock, lists
+    def __init__(self, folder: Path, clock=time.time, lists=None, follower=None):
+        self._clock, self.lists, self.follower = clock, lists, follower                 # follower: looks for what the user's own rules ask
         self.alarms, self.access = Alarms(folder, clock), Access(folder, clock)
         self.uploads, self.memory = Uploads(folder, clock), Memory(folder)
         self.looking, self.newcomers = Looking(), Newcomers()
@@ -552,6 +559,7 @@ class Watchman:
         self._hands: OrderedDict[int, tuple] = OrderedDict()
         self._signed: dict[str, bool] = {}
         self._checked: dict[int, float] = {}
+        self.country = lambda ip: ""
         self.sees_commands = self.sees_files = False           # does the root service tell us?
 
     def due(self, name: str, every: float) -> bool:
@@ -571,10 +579,14 @@ class Watchman:
         if self.snapshot is not None and self.snapshot is not self._seen:
             self._seen = self.snapshot
             out += self.flows(self._seen)
+            if self.follower:
+                out += self.follower.flows([*self._seen.flows, *self._seen.beside], self.country)
         if self.due("processes", 20):
             out += self.processes()
         if self.due("doors", 60):
             out += self.doors()
+        if self.follower:
+            out += self.follower.look()
         return out
 
     # -- commands and files from the root service
@@ -583,6 +595,8 @@ class Watchman:
         out = of_command(e)
         if any(h[0] == "looking" for h in e["hits"]) and (s := self.looking.add(e)):
             out.append(s)
+        if self.follower:
+            out += self.follower.told(e)
         return out
 
     def take(self, data: dict | None) -> list[Sign]:
@@ -614,6 +628,8 @@ class Watchman:
                                  "script": forensics.tidy(e["script"])}, odd, max(1, by))
                 if sign:
                     out.append(sign)
+                if self.follower and by > 0:
+                    out += self.follower.rules.feed("file", f"{app} {forensics.tidy(e['path'])}", forensics.tidy(e["exe"]))
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
         return out
@@ -664,7 +680,8 @@ class Watchman:
 
     def doors(self) -> list[Sign]:
         from . import doors
-        return [s for d in doors.look()[0] if (s := of_door(d, self.origin(d.pid)[0]))]
+        found = doors.look()[0]
+        return [*(s for d in found if (s := of_door(d, self.origin(d.pid)[0]))), *(self.follower.doors(found) if self.follower else ())]
 
     def processes(self) -> list[Sign]:
         """Each process once, soon after it began; a shell on a connection also later"""
@@ -691,10 +708,11 @@ class Watchman:
             except (OSError, psutil.Error):
                 args, parent = [], ""
             if s := of_process(name.removesuffix(".exe"), exe, args, parent.removesuffix(".exe")):
+                s.pid, s.exe = key, exe
                 out.append(s)
             elif shell and block.wired(key):
                 line = block.family(key)
-                out.append(Sign("revshell", DANGER, name, block.mask(" ".join(args)), "T1059", " ← ".join(n for _, n in line[1:6]), f"revshell|{key}|{alive[key]:.0f}"))
+                out.append(Sign("revshell", DANGER, name, block.mask(" ".join(args)), "T1059", " ← ".join(n for _, n in line[1:6]), f"revshell|{key}|{alive[key]:.0f}", pid=key, exe=exe))
         self._checked = alive
         return out
 

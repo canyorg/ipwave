@@ -25,7 +25,7 @@ def w(tmp_path, monkeypatch):
 
 def wait(page):
     end = time.monotonic() + 5
-    while page.busy and time.monotonic() < end:
+    while getattr(page, "busy", False) and time.monotonic() < end:
         A.QApplication.processEvents()
         time.sleep(0.01)
     A.QApplication.processEvents()
@@ -62,12 +62,12 @@ def test_own_terminal_is_quiet_unless_wanted(w):
 
 
 def test_every_page_in_every_language(w):
-    w.set_signs([ioc.Sign(k.removeprefix("i_"), 2, "x", "y", "T1", values={"gb": 1, "usual": 2, "percent": 3, "free": 4, "seconds": 5, "n": 6, "cpu": 7})
+    w.set_signs([ioc.Sign(k.removeprefix("i_"), 2, "x", "y", "T1", values={"gb": 1, "usual": 2, "percent": 3, "free": 4, "seconds": 5, "n": 6, "cpu": 7, "why": "w", "state": "s"})
                  for k in alarmwindow.TEXTS if k.startswith("i_") and not k.endswith("_why")])
     w.waiting = updates.Waiting([updates.Update("kernel", "2", "1", True, "system"), updates.Update("7-Zip", "2", "1", False, "winget", "7zip.7zip")], "9.9.9", "dnf", "x", True)
     for code in LANGUAGES:
         w.set_language(code)
-        for tab in range(3):
+        for tab in range(4):
             w.show_alarms(tab)
             page = w._alarm_window.pages[tab]
             if tab:

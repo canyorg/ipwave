@@ -12,7 +12,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QAbstractListModel, QSettings
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QMenu, QWidget
 
 from sysnet import ai, block, conns, devices, forensics, lan, net, netlog, probe, programs, qsafe, risk, store, sysinfo
@@ -118,7 +118,7 @@ def test_nothing_from_outside_becomes_markup(tmp_path, monkeypatch):
             shown = [x.toolTip()] + ([x.text()] if isinstance(x, QLabel) else [])
             if isinstance(x, QAbstractItemView) and x.model():
                 m = x.model()
-                shown += [str(m.index(r, c).data(A.Qt.ItemDataRole.ToolTipRole) or "") for r in range(m.rowCount()) for c in range(m.columnCount())]
+                shown += [str(m.index(r, c).data(A.Qt.ItemDataRole.ToolTipRole) or "") for r in range(m.rowCount()) for c in range(1 if isinstance(m, QAbstractListModel) else m.columnCount())]
             for text in shown:
                 assert "<img" not in text, (type(x).__name__, text[:200])
                 checked += "&lt;img" in text

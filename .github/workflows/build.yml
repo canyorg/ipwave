@@ -214,6 +214,26 @@ jobs:
           assert len(e) > 50
           w = updates.look(); print("::notice::updates", w.tool, w.asked, len(w.items), w.security, w.items[:2]); assert w.tool == "apt-get" and w.asked
           PY
+      - name: Virus scanner, test virus, rules and hardening for real
+        run: |
+          b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
+          b clamav
+          for i in $(seq 60); do ls /var/lib/clamav/daily.c?d > /dev/null 2>&1 && ls /var/lib/clamav/main.c?d > /dev/null 2>&1 && break; sleep 5; done
+          ls -l /var/lib/clamav
+          sudo journalctl -u clamav-freshclam --no-pager | tail -5
+          sudo apt-get install -y bubblewrap > /dev/null
+          bwrap --unshare-all --ro-bind / / true && echo "::notice::bubblewrap works here" || echo "::notice::this system allows no bubblewrap to ordinary users"
+          python tests/virus.py $(ls /var/lib/clamav/daily.c?d > /dev/null 2>&1 && echo ClamAV)
+          now() { sysctl -n kernel.kptr_restrict kernel.yama.ptrace_scope kernel.unprivileged_bpf_disabled fs.protected_regular net.ipv4.conf.all.accept_redirects net.ipv4.conf.all.rp_filter | xargs; }
+          before=$(now)
+          b harden secrets bpf trace files routes spoof
+          echo "::notice::hardening $before -> $(now)"
+          test "$(sysctl -n net.ipv4.conf.all.accept_redirects)" = 0
+          python -c "from sysnet import harden; i = harden.look({}); print('::notice::hardening', harden.score(i), [(x.key, x.state) for x in i]); assert all(x.state in ('ours', 'good') for x in i if x.key.startswith('k_'))"
+          curl -sm 10 -o /dev/null https://1.1.1.1
+          b harden off
+          test "$(now)" = "$before"
+          test ! -e /usr/local/libexec/sysnet-block
       - name: Update for real, by way of the root part
         if: matrix.python == '3.14'
         run: |
@@ -284,12 +304,30 @@ jobs:
           wait %1
       - name: Event log and updates for real
         run: python -c "import time; from sysnet import eventlog, updates, eyes; t = time.time(); e = eventlog.read(7 * 86400); print('::notice::event log', len(e), round(time.time() - t), 's', sorted({(x.source, x.id) for x in e})[:12]); assert e; s = eventlog.security(86400); print('::notice::security', len(s), eventlog.summary(s, 4)); t = time.time(); w = updates.look(); print('::notice::updates', w.tool, w.asked, len(w.items), w.security, w.items[:3], round(time.time() - t), 's'); print('::notice::consents', eyes.consents()[:3]); assert w.asked"
+      - name: Test virus, rules and hardening for real
+        shell: bash
+        run: |
+          python tests/virus.py
+          python - <<'PY'
+          import tempfile
+          from sysnet import harden
+          def show(): return {i.key: (i.state, i.value) for i in harden.look(b.data)}
+          b = harden.Before(tempfile.mkdtemp()); first = show(); print("::notice::hardening", harden.score(harden.look({})), first)
+          e = harden.windows_change(["llmnr", "endings", "autorun"], True, b); then = show(); print("::notice::changed", e, {k: then[k] for k in ("w_llmnr", "w_endings", "w_autorun")}); assert not e
+          e = harden.windows_change(["llmnr", "endings", "autorun"], False, b); assert not e and show() == first, (e, show())
+          PY
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py
       - name: Start the exe once
         run: |
           $p = Start-Process dist/SysNetMonitoring.exe -ArgumentList "--smoke-test" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); exit 1 }
           exit $p.ExitCode
+      - name: The exe examines a file in a process of its own
+        shell: bash
+        run: |
+          printf 'MZ%0300d' 0 > invoice.pdf.exe
+          time ./dist/SysNetMonitoring.exe --analyse invoice.pdf.exe invoice.pdf.exe answer.json
+          cat answer.json; grep -q '"double"' answer.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: {name: SysNetMonitoring-windows, path: dist/SysNetMonitoring.exe}
       - if: startsWith(github.ref, 'refs/tags/v')      # proves that this file was built here from this source
