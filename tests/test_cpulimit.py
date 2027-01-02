@@ -301,7 +301,7 @@ def test_reports_as_text_and_file(tmp_path, monkeypatch):
             w.set_language(code)
             w.show_system()
             r = w._system_window.load_report
-            w._system_window.tabs.setCurrentIndex(2)
+            w._system_window.tabs.setCurrentIndex(3)
             for i in range(4):
                 r.period.setCurrentIndex(i)
                 r.grab()
@@ -309,7 +309,7 @@ def test_reports_as_text_and_file(tmp_path, monkeypatch):
                 assert T.percent("25–50") in [n for n, _ in r.scale.bands()]
             text = r.text()
             assert T["c_use"] in text and "66 °C" in text and T.percent(70) in text
-            w._system_window.tabs.setCurrentIndex(1)
+            w._system_window.tabs.setCurrentIndex(2)
             assert w._system_window.report.period.currentIndex() == 3        # one period for both
         r.write(tmp_path / "a", True)
         r.write(tmp_path / "b.csv")

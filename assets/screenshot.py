@@ -17,7 +17,7 @@ from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu
 
 from sysnet import app as A
-from sysnet import boost, traffic
+from sysnet import boost, doors, holders, traffic
 from sysnet.aiwindow import AiWindow
 from sysnet.boostwindow import BoostWindow
 from sysnet.browserwindow import BrowserWindow
@@ -26,6 +26,7 @@ from sysnet.i18n import LANGUAGES
 from sysnet.net import Geo
 from sysnet.health import Check
 from sysnet.lan import Device
+from sysnet.live import DiskNow, Live
 from sysnet.sysinfo import Battery, Disk, Look, Process
 from sysnet.syswindow import SystemWindow
 from sysnet.flowlog import Entry
@@ -40,6 +41,8 @@ RISK = {"203.0.113.60": (9, [("r_lists", 5), ("r_port", 4444)]), "203.0.113.77":
 FLOWS = [Flow("firefox", "TCP", "203.0.113.10", 443, 5.8e6, 41e3), Flow("git", "TCP", "203.0.113.21", 22, 3.1e3, 212e3),
          Flow("firefox", "TCP", "203.0.113.35", 443, 88e3, 2.4e3), Flow("dnf", "TCP", "203.0.113.77", 80, 1.2e3, 310),
          Flow("updater", "TCP", "203.0.113.60", 4444, 240, 1.9e3), Flow("chrome", "UDP", "203.0.113.52", 443, 1.1e6, 38e3)]
+for flow, rtt, parts, again in zip(FLOWS, (14, 96, 11, 31, 212, None), (4100, 900, 750, 60, 240, 0), (0, 2, 0, 0, 11, 0)):
+    flow.rtt, flow.parts, flow.again = rtt, parts, again
 NORD = Flow("nordvpnd", "TCP", "203.0.113.80", 443, 7, 12, 4321, "/usr/sbin/nordvpnd", "root", "/system.slice/nordvpnd.service")
 BESIDE = [Flow("", "UDP", "198.51.100.77", 51820, 5.9e6, 260e3, beside="tunnel"),
           Flow("kdeconnectd", "TCP", "192.168.178.31", 1716, 90, 120, beside="lan", user="1000")]
@@ -112,7 +115,8 @@ PAST = {
            "программа не сможет к нему обратиться; если это ваш инструмент, он перестанет работать.",
            "Энергосбережение включено, и скорость сильно колеблется. Без него Wi-Fi не засыпает; батареи хватит чуть меньше.")}
 Mem = namedtuple("Mem", "total available percent free")
-PROCS = [Process(4100 + i, n, u, c, int(m * 1e6), t, s, 1.0, mine=u == "anna") for i, (n, u, c, m, t, s) in enumerate(
+MOVED = {"firefox": (1.1e6, 3.1e5), "git": (2.6e6, 1.2e5), "updater": (2.1e5, 0)}
+PROCS = [Process(4100 + i, n, u, c, int(m * 1e6), t, s, 1.0, mine=u == "anna", read=MOVED.get(n, (0, 0))[0] if u == "anna" else None, write=MOVED.get(n, (0, 0))[1] if u == "anna" else None) for i, (n, u, c, m, t, s) in enumerate(
     [("firefox", "anna", 5.2, 912, 84, "sleeping")] + [("Web Content", "anna", 0.9, 180, 27, "sleeping")] * 11 +
     [("gnome-shell", "anna", 2.8, 402, 31, "sleeping"), ("updater", "anna", 1.6, 38, 3, "running"), ("nordvpnd", "root", 0.4, 96, 22, "sleeping"),
      ("git", "anna", 0.7, 24, 1, "running"), ("pipewire", "anna", 0.3, 19, 3, "sleeping"), ("NetworkManager", "root", 0.1, 21, 4, "sleeping"),
@@ -123,7 +127,9 @@ def machine(i: int, processes=None) -> Look:
     cores = [max(2, min(98, 15 + 11 * math.sin(i / 4 + 1.7 * c) + 25 * (c == 3) * (math.sin(i / 9) > .3) + (i * 7 + c * 5) % 9)) for c in range(8)]
     heat = [round(61 + 4 * math.sin(i / 11 + c % 4)) for c in range(8)]
     return Look(sum(cores) / 8, cores, max(heat), heat, 3.4, (2.12, 2.31, 2.40), Mem(16.4e9, 8.9e9, 46.0, 1.2e9), Mem(8.2e9, 7.6e9, 7.0, 7.6e9),
-                [Disk("/", 510 * 10**9, 214 * 10**9, 291 * 10**9)], Battery(82, "discharging", 4.4, 9.3, 81.0, 41.3, 51.0, 312), processes, 2640.0)
+                [Disk("/", 510 * 10**9, 214 * 10**9, 291 * 10**9)], Battery(82, "discharging", 4.4, 9.3, 81.0, 41.3, 51.0, 312), processes, 2640.0,
+                Live([DiskNow("nvme0n1", max(0, 9e6 * math.sin(i / 5) + 1.1e7 * (i % 17 < 4) + i * 1.2e5), max(4.6e5, 6e6 * math.cos(i / 7) + 3e6), min(97, 12 + 30 * abs(math.sin(i / 5)) + 20 * (i % 17 < 4)))],
+                     max(0, 4 * math.sin(i / 3)), 62 + 20 * math.sin(i / 6)))
 
 
 OUT = Path(__file__).resolve().parent
@@ -309,7 +315,7 @@ for lang in LANGUAGES:
     w.speeds.data.pop()
     w.flows = Snapshot(FLOWS + [NORD], "198.51.100.77:51820", True, beside=BESIDE, full=True)
     f = A.FlowsWindow(w)
-    f.resize(1100, 440)
+    f.resize(1200, 440)
     f.ensurePolished()
     qt.processEvents()
     grab(f).save(str(OUT / f"connections{end}.png"))
@@ -341,17 +347,46 @@ for lang in LANGUAGES:
         qt.processEvents()
         grab(f).save(str(OUT / f"{name}{end}.png"))
     f.past.stop()
+    f.resize(1100, 460)
+    f.doors.ask = lambda work: None
+    f.tabs.setCurrentWidget(f.doors)
+    d = doors.Door
+    f.doors.show_result(([d("TCP", 6379, "redis-server", 2301, "redis", unit="/system.slice/redis.service", addresses=["0.0.0.0"], reach="network"),
+                          d("TCP", 22, "sshd", 1201, "root", unit="/system.slice/sshd.service", addresses=["0.0.0.0", "::"], reach="network"),
+                          d("TCP", 1716, "kdeconnectd", 3120, "anna", addresses=["*"], reach="network"), d("UDP", 5353, "avahi-daemon", 940, "avahi", unit="/system.slice/avahi-daemon.service",
+                            addresses=["0.0.0.0", "::"], reach="network"), d("TCP", 631, "cupsd", 1102, "root", unit="/system.slice/cups.service", addresses=["127.0.0.1", "::1"]),
+                          d("TCP", 8080, "python3", 6220, "anna", addresses=["127.0.0.1"])], 7))
+    qt.processEvents()
+    grab(f).save(str(OUT / f"ports{end}.png"))
     facts = {"app": "nordvpnd", "exe": "/usr/sbin/nordvpnd", "service": "nordvpnd.service", "description": "NordVPN Daemon", "user": "root",
              "package": "nordvpn", "version": "6.0.1", "maker": "NordVPN", "started": NOW.timestamp() - 9000, "parent": "systemd"}
     m = SystemWindow(w)
     for i in range(61):
         m.view.show_look(machine(i))
     m.show_look(machine(61, PROCS))
+    begin_live = time.monotonic()
+    m.live_page.rates = lambda: (w.down[-1 - int(step) % 60] if step < 61 else 5.9e6, w.up[-1 - int(step) % 60] if step < 61 else 1.1e6)
+    for step in range(62):
+        m.live_page.show_look(machine(step, PROCS if step > 58 else None), begin_live - 61 + step)
     m.table.selectRow(2)
-    m.resize(980, 700)
+    m.resize(1060, 700)
     m.ensurePolished()
     qt.processEvents()
     grab(m).save(str(OUT / f"system{end}.png"))
+    m.tabs.setCurrentWidget(m.live_page)
+    m.resize(1060, 860)
+    m.ensurePolished()
+    qt.processEvents()
+    grab(m).save(str(OUT / f"live{end}.png"))
+    m.tabs.setCurrentWidget(m.file_page)
+    m.file_page.input.setText("/run/media/anna/USB")
+    m.file_page.show_result(holders.Answer([holders.Holder(Process(5120, "evince", "anna", mine=True), "/run/media/anna/USB/thesis.pdf", {"open"}),
+                                            holders.Holder(Process(5307, "libreoffice", "anna", mine=True), "/run/media/anna/USB/budget.ods", {"writes"}),
+                                            holders.Holder(Process(5444, "bash", "anna", mine=True), "/run/media/anna/USB", {"inside"})], 212))
+    m.resize(1060, 700)
+    m.ensurePolished()
+    qt.processEvents()
+    grab(m).save(str(OUT / f"files{end}.png"))
     clock = [time.time() - 7 * 86400]
     for log in w.records:
         log._clock = lambda: clock[0]
@@ -368,17 +403,17 @@ for lang in LANGUAGES:
             w.program_log.add([Process(1, "blender", "anna", 70 * peak, 1.2e9 + 3.4e9 * peak), Process(2, "firefox", "anna", 5 + lucky.expovariate(1 / 4), 2.6e9),
                                Process(3, "gnome-shell", "anna", 2.2, 4.1e8), Process(4, "code", "anna", 1.7, 9.5e8), Process(5, "dnf5", "root", 6 * (hour == 11), 2.1e8),
                                Process(6, "pipewire", "anna", 0.5, 4e7), Process(7, "updater", "anna", 0.9, 9e7)])
-    m.tabs.setCurrentIndex(1)
+    m.tabs.setCurrentIndex(2)
     m.report.period.setCurrentIndex(1)
     m.report.fill()
-    m.resize(980, 860)
+    m.resize(1060, 860)
     qt.processEvents()
     grab(m).save(str(OUT / f"heat{end}.png"))
     today = A.datetime.now().toordinal()
     w.disk_log.data = {"/": [[today - 29 + i, int(2.04e11 + 1.3e9 * i), int(2.91e11 + 1.3e9 * (29 - i))] for i in range(30)]}
     w.boot_log.data = [{"id": str(i), "at": 1.0 * i, "total": t} for i, t in enumerate((31.2, 29.8, 30.4, 28.1))]
     w.boot_log.add = lambda *_: None
-    for page, name in ((2, "cpu"), (3, "memory"), (4, "fan"), (5, "limit"), (6, "disks"), (7, "start")):
+    for page, name in ((3, "cpu"), (4, "memory"), (5, "fan"), (6, "limit"), (7, "disks"), (8, "start")):
         m.tabs.setCurrentIndex(page)
         if name == "fan":                                       # a point in the evening was clicked
             m.fan_report.pick(max(m.fan_report.chart.parts, key=lambda q: q.mean))

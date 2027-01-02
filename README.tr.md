@@ -21,6 +21,7 @@
   - [Bağlantılar: kim kiminle konuşuyor](#bağlantılar-kim-kiminle-konuşuyor)
   - [Geçmiş ve en çok bağlanılanlar](#geçmiş-ve-en-çok-bağlanılanlar)
   - [Beaconing: düzenli haber verenler](#beaconing-düzenli-haber-verenler)
+  - [Açık kapılar (portlar)](#açık-kapılar-portlar)
   - [Risk puanı](#risk-puanı)
   - [Tam görünüm (root yetkisi)](#tam-görünüm-root-yetkisi)
   - [Adres, site ve program bloklama](#adres-site-ve-program-bloklama)
@@ -37,6 +38,8 @@
   - [Güvenlik izleme: otomatik başlayanlar, kamera, USB, girişler](#güvenlik-izleme-otomatik-başlayanlar-kamera-usb-girişler)
 - **Sistem**
   - [Prosesler ve canlı görünüm](#prosesler-ve-canlı-görünüm)
+  - [Son dakika: bilgisayarı ne zorluyor?](#son-dakika-bilgisayarı-ne-zorluyor)
+  - [Bu dosyayı kim kullanıyor?](#bu-dosyayı-kim-kullanıyor)
   - [Sıcaklık, CPU, RAM ve fan geçmişi](#sıcaklık-cpu-ram-ve-fan-geçmişi)
   - [Güç: işlemci sınırı ve pil koruması](#güç-işlemci-sınırı-ve-pil-koruması)
   - [Diskler](#diskler)
@@ -57,9 +60,9 @@
 
 | Alan | Neler var |
 |---|---|
-| **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
+| **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · bağlantı başına gecikme ve kayıp · açık kapılar · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
 | **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar |
-| **Sistem** | Prosesler · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
+| **Sistem** | Disk kullanımıyla prosesler · bilgisayarı neyin zorladığını söyleyen canlı grafikler · dosyayı kimin kullandığı · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
 | **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla yapay zekâ analisti |
 
 ## Kurulum
@@ -130,6 +133,10 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
 | İnternet neden yavaş? | **Bağlantı raporu** ve **Hız raporu** |
 | İnterneti nasıl hızlandırırım? | **İnterneti hızlandır** |
+| Bilgisayar şu an neden yavaş? | **Sistem ve prosesler** → **Canlı** |
+| Diski hangi program kullanıyor? | **Sistem ve prosesler** → **Canlı** ya da **Okuma** ve **Yazma** sütunları |
+| Ağdakiler hangi programlarıma ulaşabilir? | **Bağlantılar** → **Açık kapılar** |
+| Bu dosyayı neden silemiyorum, USB neden çıkmıyor? | **Sistem ve prosesler** → **Dosya ara** |
 | Saat 15'te bilgisayarı ne ısıttı? | **Sistem ve prosesler** → **Sıcaklık**, sonra o noktaya tıkla |
 | Nasıl daha serin ve sessiz yaparım? | **Sistem ve prosesler** → **Güç** |
 | Diskim bozuluyor mu, doluyor mu? | **Sistem ve prosesler** → **Diskler** |
@@ -166,6 +173,7 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 - **Siteler adreslerinden tanınır.** Pek çoğu Cloudflare veya Amazon arkasındadır. SysNet yaklaşık 400 popüler adresle karşılaştırır, böylece `chatgpt.com (Cloudflare)` görürsün. Diğerleri "site bilinmiyor (Cloudflare)" diye çıkar.
 - **Ülke**, adresin kayıtlı olduğu yerdir. Tablo uygulamanın içindedir, internette sorgu yapılmaz. Cloudflare, Google gibi firmalar aynı adresi bütün dünyada kullanır, yani sunucu çok daha yakında olabilir.
 - **Port 443** normal şifreli web trafiğidir, 22 SSH, 53 DNS'tir.
+- **Gecikme** ve **Kayıp** (Linux), bu sunucuya gidiş dönüşün ne kadar sürdüğünü ve kaç paketin yeniden gönderildiğini söyler. 150 ms veya %2'den sonra sarı olur. Yalnızca bir sunucu yavaşsa sorun oradadır, senin hattında değil.
 - **"(sistem)"** sistem servisidir, örneğin `nordvpnd (sistem)` NordVPN'in kendisidir. **"Çekirdek ya da yeni kapandı"**: satırın programı artık yoktur.
 - **"VPN/proxy"** (198.18.x.x) bilgisayarının içindeki sanal bir adrestir.
 - **Altta soluk yazılanlar** VPN'den geçmez: tünelin kendisi ve ev ağın. Sarı **"VPN DIŞINDAN"** VPN'i kullanmıyor demektir, ona bak.
@@ -199,6 +207,16 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 E-posta, sohbet, bildirim ve güncellemeler de düzenlidir, yani ritim tek başına bir şey kanıtlamaz; "büyük ihtimalle normal" de garanti değildir. En az 11 bağlantı gerekir ve 25 saniyeden kısa aralıklar sürekli trafikten ayırt edilemez. Simülasyonlarda, aralığı %20'ye kadar oynayanlar neredeyse her seferinde bulundu, rastgele trafik ise en fazla 100'de 2 kez düzenli sanıldı. Aralık yarı yarıya oynuyorsa 30 veya daha fazla bağlantı gerekir.
 
 </details>
+
+## Açık kapılar (portlar)
+
+![Açık kapılar](assets/ports.tr.png)
+
+**Nedir?** Başkalarının bağlanmasını bekleyen programların listesi ve onlara kimin ulaşabildiği: ağdakiler mi, yalnızca bu bilgisayar mı.
+
+**Ne işe yarar?** Ağa açık her port saldırgan için bir kapıdır. Gerekmeyen kapıları burada görürsün.
+
+**Nasıl kullanılır?** **Bağlantılar** → **Açık kapılar**. Yeşil yalnızca bu bilgisayar, sarı ağdakiler, kırmızı ise Redis veya MongoDB gibi çoğu zaman şifre istemeyen bir servis demektir. Hangi program olduğunu görmek için satıra çift tıkla. Güvenlik duvarın bir kapıyı dışarıya yine de kapatıyor olabilir; SysNet programların ne sunduğunu gösterir.
 
 ## Risk puanı
 
@@ -446,6 +464,34 @@ Menü → **Sistem ve prosesler** ya da **Sistem** satırına tıkla.
 
 </details>
 
+## Son dakika: bilgisayarı ne zorluyor?
+
+![Canlı grafikler](assets/live.tr.png)
+
+**Nedir?** Son 60 saniyenin dört grafiği: işlemci, disk, ağ ve bellek; her birinde en çok kullanan programlar. Windows Kaynak İzleyicisi'nin gösterdiklerini gösterir, üstüne ne anlama geldiğini söyler.
+
+**Ne işe yarar?** "Şu an neden yavaş?" En üstteki cümle yanıtlar, örneğin diskin yetişemediğini söyler ve programın adını verir.
+
+**Nasıl kullanılır?** **Canlı** sekmesi. Mor çizgi, işlemcinin en yüksek hızına göre yüzde kaçta çalıştığıdır. Mavi okuma ve indirme, turuncu yazma ve yüklemedir.
+
+| Kelime | Anlamı | Ne zaman bakmalı |
+|---|---|---|
+| Disk meşgul | Diskin zamanının ne kadarında işi vardı | Sürekli %90'ın üstündeyse: programlar bekliyor |
+| Katı hata | Aranan şey bellekte yoktu, diskten alındı | Saniyede yüzlerce ve bellek %80'in üstündeyse: RAM yetmiyor ya da çok program açık |
+| Hat dolu | Trafiğin sözleşmene veya her zamanki hız testine oranı | Sürekli %100'e yakınsa: internetteki her şey yavaşlar |
+
+Proses listesinde de **Okuma** ve **Yazma** sütunları var. Linux'ta yalnızca kendi programların için dolar; sistemin yaptıkları "Sistem ve diğerleri" olarak görünür. Windows'ta ağ ve diğer cihazlar da dahildir.
+
+## Bu dosyayı kim kullanıyor?
+
+![Dosya arama](assets/files.tr.png)
+
+**Nedir?** Bir dosyayı veya klasörü açık tutan programları bulur.
+
+**Ne işe yarar?** "Dosya kullanımda" deniyor ya da USB bellek çıkarılamıyorsa kimin tuttuğunu burada görürsün.
+
+**Nasıl kullanılır?** **Dosya ara** sekmesi. Dosya veya klasör seç ya da Linux'ta adın bir parçasını yaz. Programı normal yoldan kapat; olmazsa buradan bitir. Başka kullanıcıların programları görünmez, sayfa kaç tane olduğunu söyler.
+
 ## Sıcaklık, CPU, RAM ve fan geçmişi
 
 ![Sıcaklık raporu](assets/heat.tr.png)
@@ -564,6 +610,9 @@ Her sorunu önem derecesi, ne kadar emin olduğu, nedeni, dayanağı, ATT&CK tek
 | Bağlantılar, geçmiş, beaconing, risk puanı | ✓ | ✓, veri miktarı olmadan |
 | VPN ışığı, DNS testi, hız testi | ✓ | ✓ |
 | İnterneti hızlandırma | ✓, en çok 7 ayar | ✓, 2 ayar |
+| Canlı grafikler, disk kullanımı, dosya araması | ✓ | ✓, dosya araması yalnızca yolla |
+| Açık kapılar | ✓ | ✓ |
+| Bağlantı başına gecikme ve kayıp | ✓ | – |
 | Tam görünüm, bloklama, kill switch, trafik raporu | ✓ | – |
 | Tarayıcı kaydı | ✓ | ✓, elle kaydedilir |
 | Güvenlik puanı, yeni programlar, ev ağı | ✓ | ✓, daha az kontrol |

@@ -4,20 +4,23 @@ from __future__ import annotations
 from collections import deque
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout, QWidget)
 
 from . import app as A
 from . import block, conns, cpulimit, net, sysinfo
+from .drawn import Drawn
 from .i18n import T
+from .livepage import FilePage, LivePage
 from .qsafe import QMessageBox, popup
 from .machinepages import DiskPage, StartPage
 from .powerpage import LimitPage
-from .reports import EMPTY, FRAME, FanReport, HeatReport, LoadReport, MemoryReport, Report, fan_text, heat_color, hours, load_color
+from .reports import FanReport, HeatReport, LoadReport, MemoryReport, Report, fan_text, heat_color, hours, load_color
 from .sysinfo import Look, Process
 
-class Overview(QWidget):
+
+class Overview(Drawn):
     """Drawn like a terminal monitor"""
     KEEP, ROW = 60, 22
 
@@ -65,50 +68,6 @@ class Overview(QWidget):
         y += tall[1] + 12
         self._battery(p, QRectF(x, y, w, rest))
 
-    def _box(self, p, r: QRectF, title: str, right: str = "", tint: QColor | None = None):
-        p.setBrush(QColor("#10141c"))
-        p.setPen(QPen(FRAME, 1))
-        p.drawRoundedRect(r, 6, 6)
-        p.setFont(A.ui_font(12, True, True))
-        fm = p.fontMetrics()
-        for text, left in ((title, True), (right, False)):
-            if text:
-                w = fm.horizontalAdvance(text)
-                x = r.left() + 14 if left else r.right() - 14 - w
-                p.fillRect(QRectF(x - 5, r.top() - 2, w + 10, 4), QColor("#161b26"))
-                p.fillRect(QRectF(x - 5, r.top() + 0.5, w + 10, 3), QColor("#10141c"))
-                self._text(p, x, r.top() - 8, w + 2, text, A.TEXT if left or not tint else tint, True)
-
-    @staticmethod
-    def _text(p, x, y, w, text, color, bold=False, right=False, size=11):
-        p.setFont(A.ui_font(size, bold, True))
-        p.setPen(color)
-        text = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(w) + 1)
-        p.drawText(QRectF(x, y, w, 16), Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft), text)
-
-    @staticmethod
-    def _blocks(p, x, y, w, percent, color=load_color, h=9.0):
-        """■■■■□□□□"""
-        n = max(1, int(w // 8))
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(n):
-            on = percent > 0 and i < max(1, round(n * percent / 100))
-            p.setBrush(color(100 * (i + 1) / n) if on else EMPTY)
-            p.drawRoundedRect(QRectF(x + i * 8, y, 6, h), 1, 1)
-
-    @staticmethod
-    def _spark(p, x, y, w, h, values, low, high, color):
-        """Newest on the right, a dot line where nothing happens"""
-        n = int(w // 4)
-        shown = list(values)[-n:]
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(n):
-            j = i - (n - len(shown))
-            v = shown[j] if j >= 0 else None
-            tall = 2.0 if v is None else max(2.0, h * min(1.0, max(0.0, (v - low) / (high - low))))
-            p.setBrush(EMPTY if v is None else color(v))
-            p.drawRect(QRectF(x + i * 4, y + h - tall, 3, tall))
-
     def _heat(self, p, right, y, temp):
         if temp is not None:
             self._text(p, right - 46, y, 46, f"{temp:.0f}°C", heat_color(temp), right=True)
@@ -146,7 +105,8 @@ class Overview(QWidget):
             self._heat(p, cx + cw, cy, temp)
         if k.ghz:
             fan = f"  ·  {T['fan_report']} {fan_text(k.fan)}" if k.fan is not None else ""
-            self._text(p, x, r.bottom() - 22, w * 0.62, T["clock"].format(n=f"{k.ghz:.1f}") + fan, A.DIM)
+            share = f" ({T.percent(round(k.live.clock))})" if k.live.clock is not None else ""
+            self._text(p, x, r.bottom() - 22, w * 0.62, T["clock"].format(n=f"{k.ghz:.1f}") + share + fan, A.DIM)
         if k.load:
             self._text(p, x, r.bottom() - 22, w, f"{T['load_avg']}: " + " ".join(f"{v:.2f}" for v in k.load), A.DIM, right=True)
 
@@ -167,7 +127,8 @@ class Overview(QWidget):
                                T["free_of"].format(free=net.human_size(free), total=net.human_size(m.total)))
 
     def _disks(self, p, r, disks):
-        self._box(p, r, T["disk"])
+        busy = self.look.live.busy
+        self._box(p, r, T["disk"], T["v_busy"].format(n=T.percent(round(busy))) if busy is not None else "", load_color(busy or 0))
         for i, d in enumerate(disks):
             name = d.path if len(d.path) < 9 else d.path.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1]
             self._bar_line(p, r, r.top() + 14 + 22 * i, name, d.percent,
@@ -229,7 +190,7 @@ class SystemWindow(QDialog):
         super().__init__()
         self.panel = panel
         self.setWindowTitle("SysNet Monitoring — " + T["sys_title"])
-        self.resize(980, 860)
+        self.resize(1060, 900)
         self.view = Overview(panel.cpu_name)
         self.search = QLineEdit(search)
         self.search.setPlaceholderText(T["proc_search"])
@@ -241,7 +202,7 @@ class SystemWindow(QDialog):
         self.count = QLabel()
         self.table = A.HistoryWindow._table(T["proc_cols"], stretch=0)
         head = self.table.horizontalHeader()
-        for x, wide in enumerate((0, 80, 120, 80, 90, 110, 90)):       # fixed: measuring every cell each time costs a lot
+        for x, wide in enumerate((0, 75, 110, 75, 85, 90, 90, 100, 85)):       # fixed: measuring every cell each time costs a lot
             if wide:
                 head.setSectionResizeMode(x, QHeaderView.ResizeMode.Interactive)
                 self.table.setColumnWidth(x, wide)
@@ -277,8 +238,9 @@ class SystemWindow(QDialog):
         reports = (self.report, self.load_report, self.memory_report, self.fan_report)
         for report in reports:
             report.limit_wanted.connect(lambda: self.tabs.setCurrentWidget(self.limit_page))
+        self.live_page, self.file_page = LivePage(panel), FilePage(panel, self)
         self.tabs = QTabWidget()
-        for part, name in zip((page, *reports, self.limit_page, self.disk_page, self.start_page), T["sys_tabs"].split("|")):
+        for part, name in zip((page, self.live_page, *reports, self.limit_page, self.disk_page, self.start_page, self.file_page), T["sys_tabs"].split("|")):
             self.tabs.addTab(part, name)
         self.tabs.currentChanged.connect(self.changed_tab)
         box = QVBoxLayout(self)
@@ -302,6 +264,7 @@ class SystemWindow(QDialog):
     def look_again(self):
         """Only what is visible; the processes come by themselves"""
         seen = self.tabs.currentWidget()
+        self.panel.watch_flows()
         if isinstance(seen, Report):
             limit = cpulimit.now()
             seen.limit.setText(T["l_button"].format(n=T.percent(limit)) if limit else T["l_open"])
@@ -313,9 +276,11 @@ class SystemWindow(QDialog):
         self._tick.stop()
         super().closeEvent(e)
         self.panel.watch_system(False)
+        A.QTimer.singleShot(0, self.panel.watch_flows)
 
     def show_look(self, look: Look):
         self.view.show_look(look)
+        self.live_page.show_look(look)
         if look.processes is not None:
             self.processes = look.processes
             self.fill()
@@ -345,15 +310,19 @@ class SystemWindow(QDialog):
         t.setRowCount(len(rows))
         for y, (key, members) in enumerate(rows):
             first, cpu, memory = members[0], sum(p.cpu for p in members), sum(p.memory for p in members)
-            many = len(members) > 1
+            many, moved = len(members) > 1, [sysinfo.total(getattr(p, side) for p in members) for side in ("read", "write")]
             users = sorted({p.user for p in members})
             name = QTableWidgetItem(f"{first.name}  ×{len(members)}" if many else first.name)
             name.setData(Qt.ItemDataRole.UserRole, key)
             states = {p.state for p in members}
             items = [name, Meterbar("—" if many else str(first.pid), min(p.pid for p in members)),
                      QTableWidgetItem(users[0].rsplit("\\", 1)[-1] + (" …" if len(users) > 1 else "")), Meterbar(f"{cpu:.1f}%", cpu),
-                     Meterbar(net.human_size(memory), memory), Meterbar(str(sum(p.threads for p in members)), sum(p.threads for p in members)),
+                     Meterbar(net.human_size(memory), memory), *(Meterbar("—" if v is None else net.human_rate(v) if v else "0", -1 if v is None else v) for v in moved),
+                     Meterbar(str(sum(p.threads for p in members)), sum(p.threads for p in members)),
                      QTableWidgetItem("running" if "running" in states else "zombie" if states == {"zombie"} else first.state)]
+            for x, v, color in zip((5, 6), moved, (A.DOWN, A.UP)):
+                if v:
+                    items[x].setForeground(color)
             if cpu >= 1:
                 items[3].setForeground(load_color(min(100, cpu * 2)))
             for x, item in enumerate(items):
@@ -410,8 +379,8 @@ class SystemWindow(QDialog):
             popup(self.build_menu(), self.table.viewport().mapToGlobal(pos))
             self.paused = False
 
-    def end(self, force: bool):
-        found = self.chosen()
+    def end(self, force: bool, found: list[Process] | None = None):
+        found = found or self.chosen()
         if not found:
             return
         names = list(dict.fromkeys(p.name for p in found))

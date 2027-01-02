@@ -140,6 +140,22 @@ jobs:
           test ! -e /etc/systemd/system/sysnet-power.service
           test ! -e /usr/local/libexec/sysnet-block
           test ! -e /etc/systemd/system/sysnet-block.service
+      - name: Live view, open ports and file search for real
+        run: |
+          python - <<'PY'
+          import os, socket, subprocess, sys, tempfile, time
+          from sysnet import conns, doors, holders, live, sysinfo
+          r = sysinfo.Reader(4.0); r.look(True)
+          f = tempfile.NamedTemporaryFile(dir="/var/tmp"); f.write(os.urandom(200_000_000)); f.flush(); os.fsync(f.fileno()); time.sleep(1)
+          look = r.look(True); me = next(p for p in look.processes if p.pid == os.getpid())
+          print("::notice::live", look.live, "busiest", sorted(((p.write or 0, p.name) for p in look.processes), reverse=True)[:3])
+          assert look.live.write > 10_000_000 and look.live.busy is not None and look.live.faults is not None and me.write > 10_000_000
+          s = socket.create_server(("127.0.0.1", 0)); mine = s.getsockname()[1]
+          found, _ = doors.look(); print("::notice::ports", [(d.proto, d.port, d.app, d.reach) for d in found][:12])
+          assert next(d for d in found if d.port == mine).reach == "self"
+          answer = holders.find(f.name); print("::notice::file", answer)
+          assert [(h.process.pid, h.how) for h in answer.found] == [(os.getpid(), {"writes"})]
+          PY
       - name: Internet settings for real
         run: |
           b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
@@ -187,6 +203,22 @@ jobs:
         run: python -c "from sysnet import cpulimit as c; before = c.now(); print(before, c.powercfg('/qh', *c.WINDOWS)); r = c.set_windows(70); assert r[0] and c.now() == 70 or before is None, (r, c.now()); print('::notice::processor limit before', before, 'then', c.now(), 'reset', c.set_windows(100), c.now())"
       - name: Internet settings for real
         run: python -c "from sysnet import boost as b; l = b.look({}); print('::notice::internet settings', [(i.key, i.state) for i in l.items], 'wifi plan', b.wifi_plan(), 'window', b.window_word()); assert any(i.key == 'window' for i in l.items); k = {}; p = b.wifi_plan(); r = b.change('wifi', True, k) if p else None; print('::notice::wifi', r, b.wifi_plan(), k); assert p is None or (b.wifi_plan() == [0, 0] and b.change('wifi', False, k)[0] and b.wifi_plan() == p); b.run('netsh', 'interface', 'tcp', 'set', 'global', 'autotuninglevel=restricted', timeout=20); w = b.window_word(); r = b.change('window', True, k); print('::notice::window', w, r, b.window_word(), k); assert b.window_word() == 'Normal'"
+      - name: Live view, open ports and file search for real
+        shell: python
+        run: |
+          import os, socket, tempfile, time
+          from sysnet import doors, holders, live, sysinfo
+          r = sysinfo.Reader(); r.look(True); time.sleep(1)
+          f = open(os.path.join(tempfile.gettempdir(), "sysnet-big.bin"), "wb"); f.write(os.urandom(200_000_000)); f.flush(); os.fsync(f.fileno()); time.sleep(0.5)
+          look = r.look(True); me = next(p for p in look.processes if p.pid == os.getpid())
+          print("::notice::live", look.live)
+          assert look.live.write > 1_000_000 and look.live.busy is not None and look.live.faults is not None and look.live.clock and me.write > 1_000_000
+          s = socket.create_server(("127.0.0.1", 0)); mine = s.getsockname()[1]
+          found, _ = doors.look(); print("::notice::ports", [(d.proto, d.port, d.app, d.reach) for d in found][:12])
+          assert next(d for d in found if d.port == mine).reach == "self"
+          for where in (f.name, os.path.dirname(f.name)):
+              answer = holders.find(where); print("::notice::file", answer)
+              assert os.getpid() in {h.process.pid for h in answer.found}
       - name: What the watch sees here
         run: python -c "from sysnet import diskhealth, eyes, persist, usb; s = persist.look(); assert s; print('::notice::autostarts', len(s), sorted({e['kind'] for e in s.values()}), 'odd', [e['name'] for e in s.values() if persist.odd(e)], 'usb', usb.devices(), 'eyes', eyes.Eyes().look(), 'disks', diskhealth.drives())"
       - run: pyinstaller --onefile --windowed --name SysNetMonitoring --icon assets/icon.ico --add-data "sysnet/flags.zip;sysnet" --add-data "sysnet/icon.png;sysnet" --add-data "sysnet/geo.xz;sysnet" --add-data "sysnet/countries.json;sysnet" run.py

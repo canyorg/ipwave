@@ -71,6 +71,9 @@ class Flow:
     user: str = ""              # name, or number while the full view is off
     unit: str = ""              # systemd service or session scope
     beside: str = ""            # with a VPN on, not inside it: "tunnel", "lan" or "bypass"
+    rtt: float | None = None    # milliseconds there and back, the slowest of its connections
+    parts: int = 0              # packets with data that were sent, and how many of them once more
+    again: int = 0
 
     @property
     def system(self) -> bool:
@@ -84,6 +87,11 @@ class Flow:
     @property
     def address(self) -> str:
         return f"[{self.ip}]:{self.port}" if ":" in self.ip else f"{self.ip}:{self.port}"
+
+    @property
+    def lost(self) -> float | None:
+        """Percent of the packets that had to be sent again. A handful says nothing."""
+        return min(100.0, 100 * self.again / self.parts) if self.parts >= 20 else None
 
     @property
     def service(self) -> str:
@@ -178,6 +186,9 @@ class Socket:
     unit: str = ""
     uid: str = ""
     waiting: bool = False
+    rtt: float | None = None
+    parts: int = 0
+    again: int = 0
 
     @property
     def system(self) -> bool:
@@ -201,9 +212,11 @@ def parse_ss(text: str) -> dict[tuple, Socket]:
             f = re.findall(rf"(?<!\S){name}[:=](\d+)", part)
             return int(f[-1]) if f else 0
         unit = after.split(" ")[0] if after.startswith("/") else ""
+        rtt = re.findall(r"(?<!\S)rtt:(\d{1,7}(?:\.\d{1,6})?)/", after or before)
+        again = re.findall(r"(?<!\S)retrans:\d{1,9}/(\d{1,12})", after or before)
         out[m[1], m[2]] = Socket(m[3] or unit_name(unit), number("bytes_received", after or before), number("bytes_acked", after or before),
                                  int(m[4] or 0), unit, str(number("uid", before)) if "ino:" in before else "",
-                                 line.startswith("SYN-SENT"))
+                                 line.startswith("SYN-SENT"), float(rtt[-1]) if rtt else None, number("data_segs_out", after or before), int(again[-1]) if again else 0)
     return out
 
 
@@ -292,6 +305,8 @@ class Connections:
             f = flow(beside if outside and split_address(key[0])[0] == outside else flows, s, "TCP", ip, port, 0.0)
             f.down += max(0, s.rx - old.rx) / dt
             f.up += max(0, s.tx - old.tx) / dt
+            f.rtt = s.rtt if f.rtt is None else max(f.rtt, s.rtt or 0)
+            f.parts, f.again = f.parts + s.parts, f.again + s.again
             snap.links.append(Link(" ".join(key), f, s.rx, s.tx, s.waiting))
         for key, s in parse_ss(udp).items():
             ip, port = split_address(key[1])

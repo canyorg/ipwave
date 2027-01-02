@@ -1024,7 +1024,7 @@ def test_temperature_report(tmp_path):
         w.set_language(code)
         w.show_system()
         r = w._system_window.report
-        w._system_window.tabs.setCurrentIndex(1)
+        w._system_window.tabs.setCurrentIndex(2)
         for i in range(4):
             r.period.setCurrentIndex(i)
             r.resize(900, 420)
@@ -1101,7 +1101,7 @@ def test_history_top_beacons_and_json(tmp_path, monkeypatch):
         T.set(code)
         w.show_flows()
         f = w._flows_window
-        assert f.tabs.count() == 4 and f.past.bar.isHidden()
+        assert f.tabs.count() == 5 and f.past.bar.isHidden()
         f.tabs.setCurrentIndex(1)
         assert not f.past.bar.isHidden() and f.past.table.rowCount() == 40
         f.past.period.setCurrentIndex(4)

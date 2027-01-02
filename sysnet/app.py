@@ -466,7 +466,7 @@ class SystemWatch(QObject):
             self._wake.set()
 
     def _run(self):
-        reader, turn, watch_, due = sysinfo.Reader(), 0, sysinfo.ProcessWatch(), 0.0
+        reader, turn, watch_, due = sysinfo.Reader(cpulimit.top_ghz()), 0, sysinfo.ProcessWatch(), 0.0
         while not self._stop.is_set():
             self._wake.wait(SYSTEM_FAST if self.fast else SYSTEM_EVERY)
             self._wake.clear()
@@ -1682,14 +1682,16 @@ class Panel(QWidget):
 
     def open_from_alert(self, what: str):
         {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1),
-         "lan": self.show_lan, "system": self.show_system, "week": self.show_week, "disks": lambda: self.show_system(page=6),
+         "lan": self.show_lan, "system": self.show_system, "week": self.show_week, "disks": lambda: self.show_system(page=7),
          "starts": self.show_watch, "eyes": lambda: self.show_watch(1), "usb": lambda: self.show_watch(2), "logins": lambda: self.show_watch(3)}[what]()
 
     def watch_flows(self):
         """Connections are only read while they can be seen."""
         if self.meter:
             window = self._flows_window
-            self.meter.want_app = self.open or bool(window and window.isVisible())
+            system = self._system_window
+            live = bool(system and system.isVisible() and system.tabs.currentWidget() is system.live_page)
+            self.meter.want_app = self.open or live or bool(window and window.isVisible())
 
     def daily_due(self) -> bool:
         try:
@@ -2586,9 +2588,12 @@ class FlowsWindow(QDialog):
         super().__init__()
         self.panel = panel
         self.setWindowTitle("SysNet Monitoring — " + T["flows"].rstrip("…"))
-        self.resize(1060, 560)
+        self.resize(1180, 560)
         self.head = QLabel()
         self.table = HistoryWindow._table(T["flow_cols"], stretch=1)
+        for x, key in ((9, "rtt_tip"), (10, "lost_tip")):
+            self.table.horizontalHeaderItem(x).setToolTip(plain(T[key]))
+            self.table.setColumnHidden(x, not conns.LINUX)           # Windows tells this only to administrators
         self.note = QLabel(T["flow_note"] if conns.LINUX else T["flow_note_win"])
         self.note.setWordWrap(True)
         close = QPushButton(T["close"])
@@ -2619,13 +2624,15 @@ class FlowsWindow(QDialog):
         box.addWidget(self.head)
         box.addWidget(self.table)
         box.addLayout(row)
+        from .doorpage import DoorPage
         from .pastview import PastView
         names = T["flow_tabs"].split("|")
         self.tabs, self.past = QTabWidget(), PastView(panel, self)
         self.tabs.addTab(page, names[0])
-        for name, part in zip(names[1:], self.past.pages):
+        self.doors = DoorPage(panel)
+        for name, part in zip(names[1:], (*self.past.pages, self.doors)):
             self.tabs.addTab(part, name)
-        self.tabs.currentChanged.connect(lambda i: self.past.show_page(i - 1))
+        self.tabs.currentChanged.connect(self.show_tab)
         bottom = QHBoxLayout()
         bottom.addWidget(self.past.bar, 1)
         bottom.addStretch()
@@ -2637,6 +2644,11 @@ class FlowsWindow(QDialog):
         self.name_view()
         self.fill()
 
+    def show_tab(self, i: int):
+        doors = self.tabs.widget(i) is self.doors
+        self.past.show_page(-1 if doors else i - 1)
+        self.doors.watch(doors)
+
     def name_view(self):
         on = self.panel.full_view()
         self.view.setVisible(block.supported() and not on)
@@ -2646,6 +2658,7 @@ class FlowsWindow(QDialog):
     def closeEvent(self, e):
         super().closeEvent(e)
         self.past.stop()
+        self.doors.watch(False)
         QTimer.singleShot(0, self.panel.watch_flows)      # after the window is hidden
 
     def open_menu(self, pos):
@@ -2708,11 +2721,15 @@ class FlowsWindow(QDialog):
             if f.beside:
                 full = " · ".join(x for x in (T["way_" + f.beside] if f.app or f.beside != "tunnel" else "", full) if x and x != "LAN")
             rows.append([self.panel.app_name(f), full or "—", f"● {value}/10" if value else "—", f.ip,
-                         self.panel.countries.name(self.panel.countries.code(f.ip), T.lang) or "—", port, f.proto, rate(f.down), rate(f.up)])
+                         self.panel.countries.name(self.panel.countries.code(f.ip), T.lang) or "—", port, f.proto, rate(f.down), rate(f.up),
+                         "—" if f.rtt is None else f"{f.rtt:.0f} ms" if f.rtt >= 1 else "< 1 ms", "—" if f.lost is None else T.percent(round(f.lost)) if f.lost >= 1 or not f.again else "< " + T.percent(1)])
         HistoryWindow._rows(self.table, rows)
         for y in range(len(rows)):
             self.table.item(y, 7).setForeground(DOWN)
             self.table.item(y, 8).setForeground(UP)
+            slow, lost = self.rows[y].rtt or 0, self.rows[y].lost or 0
+            self.table.item(y, 9).setForeground(WARN if slow >= 300 else MAYBE if slow >= 150 else TEXT)
+            self.table.item(y, 10).setForeground(WARN if lost >= 5 else MAYBE if lost >= 2 else TEXT)
             flag = flag_picture(self.panel.countries.code(rows[y][3]))
             if not flag.isNull():
                 self.table.item(y, 4).setIcon(QIcon(flag))

@@ -121,7 +121,7 @@ def test_automatic_on_the_page(tmp_path, monkeypatch):
     battery.mkdir(parents=True)
     (battery / "charge_control_end_threshold").write_text("100")
     w = make(tmp_path)
-    w.show_system(page=5)
+    w.show_system(page=6)
     p = w._system_window.limit_page
     monkeypatch.setattr(block, "ask_root", lambda *a: block.command(list(a)) or (True, ""))
     assert p.several.isHidden()

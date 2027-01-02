@@ -11,6 +11,7 @@ from pathlib import Path
 
 import psutil
 
+from .live import Live, Meter
 from .probe import LINUX, WIN
 from .store import _JsonFile, is_number
 
@@ -287,6 +288,8 @@ class Process:
     start: float = 0.0
     parent: int = 0
     mine: bool = False
+    read: float | None = None  # bytes per second from and to the disk; None: not told, as with programs of others on Linux
+    write: float | None = None
 
 
 @dataclass
@@ -303,6 +306,20 @@ class Group:
     def memory(self):
         return sum(p.memory for p in self.members)
 
+    @property
+    def read(self):
+        return total(p.read for p in self.members)
+
+    @property
+    def write(self):
+        return total(p.write for p in self.members)
+
+
+def total(values) -> float | None:
+    """Sum of what is known, None if nothing is"""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
 
 def group(processes: list[Process]) -> list[Group]:
     out: dict[str, Group] = {}
@@ -314,17 +331,20 @@ def group(processes: list[Process]) -> list[Group]:
 class ProcessWatch:
     ATTRS = ["pid", "ppid", "name", "username", "cpu_times", "memory_info", "num_threads", "status", "create_time"]
 
-    def __init__(self):
-        self._last, self._at = {}, 0.0
+    def __init__(self, disk=False):
+        """disk: also what each one reads and writes"""
+        self.attrs = [*self.ATTRS, "io_counters"] if disk and hasattr(psutil.Process, "io_counters") else self.ATTRS
+        self._last, self._moved, self._at = {}, {}, 0.0
         try:
             self._me = psutil.Process().username()
         except psutil.Error:
             self._me = ""
 
     def look(self) -> list[Process]:
-        now, times, out = time.monotonic(), {}, []
-        span = (now - self._at) * (psutil.cpu_count() or 1) if self._at else 0
-        for p in psutil.process_iter(self.ATTRS):
+        now, times, moved, out = time.monotonic(), {}, {}, []
+        gap = now - self._at if self._at else 0
+        span = gap * (psutil.cpu_count() or 1)
+        for p in psutil.process_iter(self.attrs):
             i = p.info
             if WIN and not i["pid"]:
                 continue                                  # "System Idle Process"
@@ -333,10 +353,15 @@ class ProcessWatch:
             key = (i["pid"], i["create_time"])
             times[key] = busy
             used = max(0.0, busy - self._last.get(key, busy))
+            io, rates = i.get("io_counters"), (None, None)
+            if io:
+                moved[key] = (io.read_bytes, io.write_bytes)
+                if gap:
+                    rates = [max(0, a - b) / gap for a, b in zip(moved[key], self._moved.get(key, moved[key]))]
             out.append(Process(i["pid"], i["name"] or "?", i["username"] or "", min(100.0, 100 * used / span) if span else 0.0,
                                i["memory_info"].rss if i["memory_info"] else 0, i["num_threads"] or 0, i["status"] or "",
-                               i["create_time"] or 0.0, i["ppid"] or 0, bool(self._me) and i["username"] == self._me))
-        self._last, self._at = times, now
+                               i["create_time"] or 0.0, i["ppid"] or 0, bool(self._me) and i["username"] == self._me, *rates))
+        self._last, self._moved, self._at = times, moved, now
         return out
 
 
@@ -380,12 +405,15 @@ class Look:
     battery: Battery | None = None
     processes: list[Process] | None = None       # only while somebody looks at them
     fan: float | None = None             # turns per minute of the fastest one
+    live: Live = field(default_factory=Live)
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, top: float | None = None):
+        """top: highest speed of the processor in GHz"""
         self.name, self._ids, self._battery = cpu_name(), core_ids() if LINUX else [], BatteryWatch()
-        self._processes, self._last = ProcessWatch(), psutil.cpu_times(percpu=True)
+        self._processes, self._last = ProcessWatch(disk=True), psutil.cpu_times(percpu=True)
+        self._meter, self._top = Meter(), top
         self._cores: list[float] = [0.0] * len(self._last)
 
     def look(self, processes=False) -> Look:
@@ -413,6 +441,7 @@ class Reader:
         out.memory, out.swap = psutil.virtual_memory(), psutil.swap_memory()
         out.battery = self._battery.look()
         out.disks = disks()
+        out.live = self._meter.look(out.ghz, self._top)
         if processes:
             out.processes = self._processes.look()
         return out

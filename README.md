@@ -21,6 +21,7 @@
   - [Connections: who talks to whom](#connections-who-talks-to-whom)
   - [History and most contacted](#history-and-most-contacted)
   - [Beaconing: who calls home regularly](#beaconing-who-calls-home-regularly)
+  - [Open ports](#open-ports)
   - [Risk score](#risk-score)
   - [Full view with root rights](#full-view-with-root-rights)
   - [Block addresses, websites and programs](#block-addresses-websites-and-programs)
@@ -37,6 +38,8 @@
   - [Security watch: autostarts, camera, USB, logins](#security-watch-autostarts-camera-usb-logins)
 - **System**
   - [Processes and live view](#processes-and-live-view)
+  - [The last minute: what holds the computer back?](#the-last-minute-what-holds-the-computer-back)
+  - [Who is using this file?](#who-is-using-this-file)
   - [Temperature, CPU, memory and fan over time](#temperature-cpu-memory-and-fan-over-time)
   - [Power: processor limit and battery protection](#power-processor-limit-and-battery-protection)
   - [Disks](#disks)
@@ -57,9 +60,9 @@
 
 | Area | What you get |
 |---|---|
-| **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
+| **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · latency and loss of each connection · open ports · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
 | **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network |
-| **System** | Processes · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
+| **System** | Processes with disk use · live charts that name what holds the computer back · who is using a file · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
 | **Overview** | Weekly summary on one page · optional AI analyst with your own key |
 
 ## Install
@@ -130,6 +133,10 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | What used up my data? | **Traffic report** |
 | Why is the internet slow? | **Connection report** and **Speed report** |
 | How do I make the internet faster? | **Speed up the internet** |
+| Why is the computer slow right now? | **System and processes** → **Live** |
+| Which program uses the disk? | **System and processes** → **Live**, or the columns **Read** and **Write** |
+| Which programs can others in the network reach? | **Connections** → **Open ports** |
+| Why can I not delete this file or remove the USB stick? | **System and processes** → **File search** |
 | What made it hot at 3 p.m.? | **System and processes** → **Temperature**, then click the point |
 | How do I make it cooler and quieter? | **System and processes** → **Power** |
 | Is my disk failing or filling up? | **System and processes** → **Disks** |
@@ -166,6 +173,7 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 - **Sites are recognised by their address.** Many sit behind Cloudflare or Amazon. SysNet compares with almost 400 popular addresses, so you see `chatgpt.com (Cloudflare)`. Others appear as "unknown site (Cloudflare)".
 - **The country** is where the address is registered. The table is built in, nothing is looked up online. Cloudflare, Google and others use one address worldwide, so the server can be much closer.
 - **Port 443** is normal encrypted web traffic, 22 is SSH, 53 is DNS.
+- **Latency** and **Loss** (Linux) say how long the way to this server and back takes and how many packets had to be sent again. From 150 ms or 2% they turn yellow. If only one server is slow, the problem is there and not your line.
 - **"(system)"** is a system service, `nordvpnd (system)` for example is NordVPN itself. **"Kernel, or just closed"**: the program behind the row is gone.
 - **"VPN/proxy"** (198.18.x.x) is a virtual address inside your computer.
 - **Faint rows at the bottom** do not go through the VPN: the tunnel itself and your home network. A yellow **"NOT through the VPN"** bypasses the VPN, so look into it.
@@ -199,6 +207,16 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 Mail, chat, push messages and updates are regular too, so a rhythm alone proves nothing, and "probably normal" is no guarantee. At least 11 contacts are needed, and intervals below 25 seconds cannot be told from steady traffic. In simulations, intervals that vary by up to 20% were found almost every time, and random traffic was mistaken for a rhythm in at most 2 of 100 cases. With intervals that vary by half it takes 30 or more contacts.
 
 </details>
+
+## Open ports
+
+![Open ports](assets/ports.png)
+
+**What is it?** A list of the programs that wait for others to connect, and who can reach them: the network or only this computer.
+
+**What is it for?** Every port open to the network is a door for attackers. Here you see doors that you do not need.
+
+**How to use it.** **Connections** → **Open ports**. Green means only this computer, yellow means the network, red means a service that often needs no password, such as Redis or MongoDB. Double-click a row to see which program it is. Your firewall can still close a port to the outside; SysNet shows what the programs offer.
 
 ## Risk score
 
@@ -446,6 +464,34 @@ Menu → **System and processes**, or click the **Sys** row.
 
 </details>
 
+## The last minute: what holds the computer back?
+
+![Live charts](assets/live.png)
+
+**What is it?** Four charts of the last 60 seconds: processor, disk, network and memory, each with the programs that need the most. It shows what the Windows Resource Monitor shows, and says what it means.
+
+**What is it for?** "Why is it slow right now?" The line on top answers in one sentence, for example that the disk cannot keep up, and names the program.
+
+**How to use it.** **Live** tab. The purple line is the speed of the processor in percent of its maximum. Blue is reading and download, orange is writing and upload.
+
+| Word | Meaning | Look closer when |
+|---|---|---|
+| Disk busy | How much of the time the disk had work to do | It stays above 90%: programs wait |
+| Hard faults | Something was not in the memory and had to come from the disk | There are hundreds per second and the memory is above 80%: you need more RAM or fewer programs |
+| Of your line | Traffic compared with your contract, or with your usual speed test | It stays near 100%: everything else online gets slow |
+
+The process list also has **Read** and **Write** columns. On Linux they are filled only for your own programs; what the system does appears as "System and others". On Windows they include network and other devices.
+
+## Who is using this file?
+
+![File search](assets/files.png)
+
+**What is it?** A search for the programs that have a file or folder open.
+
+**What is it for?** "The file is in use", or the USB stick cannot be removed: here you see by whom.
+
+**How to use it.** **File search** tab. Choose a file or folder, or type a part of the name on Linux. Close the program normally; if that fails, end it here. Programs of other users stay hidden, and the page says how many.
+
 ## Temperature, CPU, memory and fan over time
 
 ![Temperature report](assets/heat.png)
@@ -564,6 +610,9 @@ You get every problem with severity, certainty, cause, evidence, ATT&CK techniqu
 | Connections, history, beaconing, risk score | ✓ | ✓, without amounts |
 | VPN light, DNS test, speed test | ✓ | ✓ |
 | Speeding up the internet | ✓, up to 7 settings | ✓, 2 settings |
+| Live charts, disk use, file search | ✓ | ✓, file search by path only |
+| Open ports | ✓ | ✓ |
+| Latency and loss of each connection | ✓ | – |
 | Full view, blocking, kill switch, traffic report | ✓ | – |
 | Browser log | ✓ | ✓, recorded by hand |
 | Security score, new programs, home network | ✓ | ✓, fewer checks |

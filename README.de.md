@@ -21,6 +21,7 @@
   - [Verbindungen: wer mit wem spricht](#verbindungen-wer-mit-wem-spricht)
   - [Verlauf und am häufigsten](#verlauf-und-am-häufigsten)
   - [Beaconing: wer sich regelmäßig meldet](#beaconing-wer-sich-regelmäßig-meldet)
+  - [Offene Ports](#offene-ports)
   - [Risikowert](#risikowert)
   - [Vollständige Ansicht mit Root-Rechten](#vollständige-ansicht-mit-root-rechten)
   - [Adressen, Websites und Programme blockieren](#adressen-websites-und-programme-blockieren)
@@ -37,6 +38,8 @@
   - [Sicherheitsüberwachung: Autostarts, Kamera, USB, Anmeldungen](#sicherheitsüberwachung-autostarts-kamera-usb-anmeldungen)
 - **System**
   - [Prozesse und Live-Ansicht](#prozesse-und-live-ansicht)
+  - [Die letzte Minute: Was bremst den Computer?](#die-letzte-minute-was-bremst-den-computer)
+  - [Wer benutzt diese Datei?](#wer-benutzt-diese-datei)
   - [Temperatur, CPU, RAM und Lüfter im Verlauf](#temperatur-cpu-ram-und-lüfter-im-verlauf)
   - [Energie: Prozessorgrenze und Akkuschutz](#energie-prozessorgrenze-und-akkuschutz)
   - [Laufwerke](#laufwerke)
@@ -57,9 +60,9 @@
 
 | Bereich | Was du bekommst |
 |---|---|
-| **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
+| **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · Latenz und Verlust jeder Verbindung · offene Ports · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
 | **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz |
-| **System** | Prozesse · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
+| **System** | Prozesse mit Laufwerksnutzung · Live-Diagramme, die sagen, was den Computer bremst · wer eine Datei benutzt · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
 | **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel |
 
 ## Installation
@@ -130,6 +133,10 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
 | Warum ist das Internet langsam? | **Verbindungsbericht** und **Tempobericht** |
 | Wie wird das Internet schneller? | **Internet beschleunigen** |
+| Warum ist der Computer gerade langsam? | **System und Prozesse** → **Live** |
+| Welches Programm belastet das Laufwerk? | **System und Prozesse** → **Live** oder die Spalten **Lesen** und **Schreiben** |
+| Welche Programme erreichen andere im Netz? | **Verbindungen** → **Offene Ports** |
+| Warum lässt sich die Datei nicht löschen, der USB-Stick nicht entfernen? | **System und Prozesse** → **Dateisuche** |
 | Was hat ihn um 15 Uhr erhitzt? | **System und Prozesse** → **Temperatur**, dann auf den Punkt klicken |
 | Wie wird er kühler und leiser? | **System und Prozesse** → **Energie** |
 | Fällt mein Laufwerk aus oder wird es voll? | **System und Prozesse** → **Laufwerke** |
@@ -166,6 +173,7 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 - **Websites werden an ihrer Adresse erkannt.** Viele liegen hinter Cloudflare oder Amazon. SysNet vergleicht mit fast 400 beliebten Adressen, deshalb siehst du `chatgpt.com (Cloudflare)`. Andere erscheinen als „unbekannte Website (Cloudflare)“.
 - **Das Land** ist der Ort, an dem die Adresse registriert ist. Die Tabelle ist eingebaut, online wird nichts abgefragt. Cloudflare, Google und andere nutzen eine Adresse weltweit, der Server kann also viel näher sein.
 - **Port 443** ist normaler verschlüsselter Webverkehr, 22 ist SSH, 53 ist DNS.
+- **Latenz** und **Verlust** (Linux) sagen, wie lange der Weg zu diesem Server und zurück dauert und wie viele Pakete noch einmal gesendet wurden. Ab 150 ms oder 2 % werden sie gelb. Ist nur ein Server langsam, liegt es an ihm und nicht an deiner Leitung.
 - **„(System)“** ist ein Systemdienst, `nordvpnd (System)` zum Beispiel NordVPN selbst. **„Kernel oder gerade beendet“**: Das Programm hinter der Zeile gibt es nicht mehr.
 - **„VPN/Proxy“** (198.18.x.x) ist eine virtuelle Adresse in deinem Rechner.
 - **Blasse Zeilen unten** gehen nicht durch das VPN: der Tunnel selbst und dein Heimnetz. Ein gelbes **„NICHT über das VPN“** umgeht das VPN, sieh dort nach.
@@ -199,6 +207,16 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 Mail, Chat, Push-Nachrichten und Updates sind auch regelmäßig; ein Takt allein beweist also nichts, und „wohl normal“ ist keine Garantie. Mindestens 11 Kontakte sind nötig, und Abstände unter 25 Sekunden lassen sich nicht von Dauerverkehr unterscheiden. In Simulationen wurden Abstände mit bis zu 20 % Schwankung fast immer gefunden, und zufälliger Verkehr wurde in höchstens 2 von 100 Fällen für einen Takt gehalten. Schwankt der Abstand um die Hälfte, braucht es 30 oder mehr Kontakte.
 
 </details>
+
+## Offene Ports
+
+![Offene Ports](assets/ports.de.png)
+
+**Was ist das?** Eine Liste der Programme, die auf Verbindungen von anderen warten, und wer sie erreicht: das Netzwerk oder nur dieser Computer.
+
+**Wofür ist das gut?** Jeder zum Netz offene Port ist eine Tür für Angreifer. Hier siehst du Türen, die du nicht brauchst.
+
+**So benutzt du es.** **Verbindungen** → **Offene Ports**. Grün heißt nur dieser Computer, Gelb das Netzwerk, Rot ein Dienst, der oft kein Passwort verlangt, etwa Redis oder MongoDB. Ein Doppelklick zeigt, welches Programm es ist. Deine Firewall kann einen Port nach außen trotzdem schließen; SysNet zeigt, was die Programme anbieten.
 
 ## Risikowert
 
@@ -446,6 +464,34 @@ Menü → **System und Prozesse** oder Klick auf die Zeile **Sys**.
 
 </details>
 
+## Die letzte Minute: Was bremst den Computer?
+
+![Live-Diagramme](assets/live.de.png)
+
+**Was ist das?** Vier Diagramme der letzten 60 Sekunden: Prozessor, Laufwerk, Netzwerk und Speicher, jeweils mit den Programmen, die am meisten brauchen. Es zeigt, was der Windows-Ressourcenmonitor zeigt, und sagt dazu, was es bedeutet.
+
+**Wofür ist das gut?** „Warum ist er gerade langsam?“ Die Zeile ganz oben antwortet in einem Satz, zum Beispiel dass das Laufwerk nicht hinterherkommt, und nennt das Programm.
+
+**So benutzt du es.** Der Reiter **Live**. Die lila Linie ist das Tempo des Prozessors in Prozent seines Maximums. Blau ist Lesen und Download, Orange Schreiben und Upload.
+
+| Wort | Bedeutung | Genauer hinsehen, wenn |
+|---|---|---|
+| Laufwerk ausgelastet | Wie viel der Zeit das Laufwerk zu tun hatte | Es bleibt über 90 %: Programme warten |
+| Harte Seitenfehler | Etwas war nicht im Speicher und musste vom Laufwerk kommen | Es sind Hunderte pro Sekunde und der Speicher ist über 80 % voll: mehr RAM oder weniger Programme |
+| Deiner Leitung | Verkehr im Vergleich zum Vertrag oder zum üblichen Speedtest | Es bleibt nahe 100 %: Alles andere im Netz wird langsam |
+
+Die Prozessliste hat auch die Spalten **Lesen** und **Schreiben**. Unter Linux sind sie nur bei deinen eigenen Programmen gefüllt; was das System tut, erscheint als „System und andere“. Unter Windows zählen Netzwerk und andere Geräte mit.
+
+## Wer benutzt diese Datei?
+
+![Dateisuche](assets/files.de.png)
+
+**Was ist das?** Eine Suche nach den Programmen, die eine Datei oder einen Ordner offen haben.
+
+**Wofür ist das gut?** „Die Datei wird verwendet“, oder der USB-Stick lässt sich nicht entfernen: Hier siehst du, von wem.
+
+**So benutzt du es.** Der Reiter **Dateisuche**. Wähl eine Datei oder einen Ordner, oder gib unter Linux einen Teil des Namens ein. Schließ das Programm normal; klappt das nicht, beende es hier. Programme anderer Benutzer bleiben verborgen, und die Seite sagt, wie viele es sind.
+
 ## Temperatur, CPU, RAM und Lüfter im Verlauf
 
 ![Temperaturbericht](assets/heat.de.png)
@@ -564,6 +610,9 @@ Du bekommst jedes Problem mit Schwere, Sicherheit der Einschätzung, Ursache, Be
 | Verbindungen, Verlauf, Beaconing, Risikowert | ✓ | ✓, ohne Datenmengen |
 | VPN-Licht, DNS-Test, Speedtest | ✓ | ✓ |
 | Internet beschleunigen | ✓, bis zu 7 Einstellungen | ✓, 2 Einstellungen |
+| Live-Diagramme, Laufwerksnutzung, Dateisuche | ✓ | ✓, Dateisuche nur mit Pfad |
+| Offene Ports | ✓ | ✓ |
+| Latenz und Verlust jeder Verbindung | ✓ | – |
 | Vollständige Ansicht, Blockieren, Kill-Switch, Verkehrsbericht | ✓ | – |
 | Browser-Protokoll | ✓ | ✓, von Hand aufgezeichnet |
 | Sicherheitspunkte, neue Programme, Heimnetz | ✓ | ✓, weniger Prüfungen |

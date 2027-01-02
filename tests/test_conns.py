@@ -73,7 +73,7 @@ def test_names():
 
 
 def test_columns_match():
-    assert {v.count("|") for v in i18n.TEXTS["flow_cols"]} == {8}
+    assert {v.count("|") for v in i18n.TEXTS["flow_cols"]} == {10}
 
 
 def test_live():
