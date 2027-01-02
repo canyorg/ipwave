@@ -36,6 +36,10 @@
   - [Yeni programlar](#yeni-programlar)
   - [Ev ağı](#ev-ağı)
   - [Güvenlik izleme: otomatik başlayanlar, kamera, USB, girişler](#güvenlik-izleme-otomatik-başlayanlar-kamera-usb-girişler)
+  - [Alarmlar: sızma işaretleri](#alarmlar-sızma-işaretleri)
+  - [Erişimler: hangi program neye erişti](#erişimler-hangi-program-neye-erişti)
+  - [Olay günlüğü](#olay-günlüğü)
+  - [Güncellemeler](#güncellemeler)
 - **Sistem**
   - [Prosesler ve canlı görünüm](#prosesler-ve-canlı-görünüm)
   - [Son dakika: bilgisayarı ne zorluyor?](#son-dakika-bilgisayarı-ne-zorluyor)
@@ -61,9 +65,9 @@
 | Alan | Neler var |
 |---|---|
 | **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · bağlantı başına gecikme ve kayıp · açık kapılar · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
-| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar |
+| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma |
 | **Sistem** | Disk kullanımıyla prosesler · bilgisayarı neyin zorladığını söyleyen canlı grafikler · dosyayı kimin kullandığı · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
-| **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla yapay zekâ analisti |
+| **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla her saat sisteme not veren ve günlüklerde saldırı arayan yapay zekâ analisti |
 
 ## Kurulum
 
@@ -128,6 +132,10 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | Kameramı veya mikrofonumu kim kullandı? | **Güvenlik izleme** → **Kamera ve mikrofon** |
 | Tuhaf bir USB cihazı takıldı mı? | **Güvenlik izleme** → **USB** |
 | Biri şifremi mi deniyor? | **Güvenlik izleme** → **Girişler** |
+| Biri bilgisayarıma sızdı mı? | **Alarmlar ve günlükler** → **Alarmlar** |
+| Kayıtlı şifrelerimi hangi program okuyor? | **Alarmlar ve günlükler** → **Erişimler** |
+| Sistem günlükleri ne diyor, ne anlama geliyor? | **Alarmlar ve günlükler** → **Olay günlüğü** |
+| Güvenlik güncellemem eksik mi? | **Güvenlik** → **Güncellemeler** |
 | Ne kadar korunuyorum? | **Güvenlik** |
 | Ev ağımda kim var? | **LAN** satırı |
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
@@ -146,11 +154,12 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 
 **Bilgisayarda bir tuhaflık var, ne yapayım?**
 
-1. **Güvenlik izleme** → **Kendiliğinden başlayanlar**: yeni veya sıra dışı bir şey var mı?
-2. **Bağlantılar** → **Şu an**: kırmızı satırlar en üsttedir. Tanımadığına çift tıkla.
-3. **Düzenli (beaconing)**: "Şüpheli" ile "kurulu bir pakete ait değil" birlikteyse en güçlü işaret budur.
-4. Sağ tık → **programını blokla**. Onu hemen durdurur, hiçbir şeyi silmez (Linux).
-5. Emin değil misin? Yapay zekâya baktır ya da geçmişi JSON olarak kaydedip bilen birine göster.
+1. **Alarmlar ve günlükler** → **Alarmlar**: kırmızı bir şey var mı? Her alarm, saldırı değilse ne olabileceğini de söyler.
+2. **Güvenlik izleme** → **Kendiliğinden başlayanlar**: yeni veya sıra dışı bir şey var mı?
+3. **Bağlantılar** → **Şu an**: kırmızı satırlar en üsttedir. Tanımadığına çift tıkla.
+4. **Düzenli (beaconing)**: "Şüpheli" ile "kurulu bir pakete ait değil" birlikteyse en güçlü işaret budur.
+5. Sağ tık → **programını blokla**. Onu hemen durdurur, hiçbir şeyi silmez (Linux).
+6. Emin değil misin? Yapay zekâya baktır ya da geçmişi JSON olarak kaydedip bilen birine göster.
 
 ---
 
@@ -236,7 +245,7 @@ E-posta, sohbet, bildirim ve güncellemeler de düzenlidir, yani ritim tek baş�
 
 **Nedir?** Linux'ta yalnızca yöneticinin görebildiklerini görme izni.
 
-**Ne işe yarar?** Her satırın bir adı olur. Bu izin olmadan bazı sistem servisleri belirsiz kalır ve insan boşuna paniğe kapılır. QUIC (YouTube, Google) de adres adres sayılır.
+**Ne işe yarar?** Her satırın bir adı olur. Bu izin olmadan bazı sistem servisleri belirsiz kalır ve insan boşuna paniğe kapılır. QUIC (YouTube, Google) de adres adres sayılır. Ayrıca SysNet bir an süren komutları ve şifre dosyalarını kimin açtığını da böyle fark eder.
 
 **Nasıl kullanılır?** SysNet ilk açılışta sorar; şifreni **bir kez** gir. Sonra değiştirmek için: Menü → **Tam görünüm**. Pencerenin kendisi asla root olarak çalışmaz. Bunu küçük bir servis yapar; yalnızca sana yanıt verir ve komut kabul etmez.
 
@@ -441,6 +450,69 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 
 **Ne işe yarar?** Biri şifre deniyorsa fark edersin. 10 dakikada 5 yanlış şifrede ve yeni bir adresten SSH ile girildiğinde bildirim gelir.
 
+## Alarmlar: sızma işaretleri
+
+![Alarmlar](assets/alarms.tr.png)
+
+**Nedir?** SysNet bilgisayarda olanları saldırganların bıraktığı izlerle, yani IoC'lerle (indicators of compromise) karşılaştırır ve seni uyarır.
+
+**Ne işe yarar?** Sızmayı haftalar sonra değil, olurken öğrenirsin.
+
+**Nasıl kullanılır?** Kendiliğinden çalışır. Menü → **Alarmlar ve günlükler**. Menü düğmesindeki kırmızı veya sarı nokta yeni bir şey olduğunu gösterir. Bir satırı seç; ne anlama geldiğini, saldırı değilse ne olabileceğini ve hangi programın başlattığını okursun. **Bunu tanıyorum** aynı şeyi bundan sonra susturur. **Adresi blokla** bağlantıyı keser (Linux).
+
+| Neye uyarır | Örnekler |
+|---|---|
+| Uzaktan yönetilen kabuk | Ağ bağlantısına bağlı bir komut satırı (reverse shell) |
+| Saldırgan komutları | `/etc/shadow` okumak, SUID program aramak, `curl … \| sh`, gizlenmiş PowerShell, güvenlik duvarını veya Defender'ı kapatmak, günlükleri ya da geri yükleme noktalarını silmek, arka planda mimikatz, linpeas, nmap |
+| Etrafı kolaçan eden biri | `whoami`, `uname`, `ps`, `ip a`, `/etc/passwd` gibi komutlar; birkaç dakika içinde art arda ve senin yazmadıkların |
+| Bağlantılar | Bilinen komuta sunucuları (C2), 4444, 1337 ve 31337 gibi portlar, madencilik havuzları, `/tmp` içinden internete çıkan program, saat gibi düzenli bağlantı (beaconing), alışılmadık biçimde bir saatte tek adrese 1 GB'tan fazla veri |
+| Açık kapılar | Böyle bir portta başkalarını bekleyen program |
+| Sahte programlar | Kendine `svchost` veya `kworker` diyen ama başka yerde duran ya da dosyası silinmiş program |
+| Şifre hırsızları | Orada işi olmayan bir program kayıtlı tarayıcı şifrelerini, SSH anahtarlarını veya `/etc/shadow` dosyasını açarsa (Linux, tam görünümle) |
+| Makine | 5 dakika %90 işlemci, her zamankinden çok daha fazla RAM kullanan program, neredeyse dolu RAM, 90 °C ve üstü |
+
+**Kendi terminalinde yazdıkların yalnızca not edilir, uyarı gelmez.** Böylece nmap veya Metasploit ile rahatça çalışabilirsin. Onları da duymak istersen **Kendi terminalim için de uyar**'ı işaretle.
+
+<details><summary><b>Ne kadar güvenebilirim?</b></summary>
+
+- **Alarm yoksa güvendesin demek değildir.** Kurallar yaygın araçları ve alışkanlıkları bilir. Kendi aracını yazan ve SysNet'i tanıyan biri bunlardan kaçabilir.
+- **Alarm da tek başına kanıt değildir.** Kurulumlar, yedekleme ve yöneticiler bazı aynı şeyleri yapar. Bu yüzden her alarm zararsız açıklamayı da yazar.
+- **Linux'ta tam görünümle** çekirdek başlayan her programı SysNet'e bildirir; saniyenin binde biri süren komut bile fark edilir. Tam görünüm yoksa ve Windows'ta saniyede bir bakar, çok kısa olanları kaçırır.
+- **Ne saklanır:** yalnızca bir kurala uyan komutlar, şifreleri karartılmış olarak. Diğerleri hemen unutulur.
+- Komuta sunucusu listesi günde bir kez [C2IntelFeeds](https://github.com/drb-ra/C2IntelFeeds)'ten gelir ve senin bilgisayarında karşılaştırılır.
+
+</details>
+
+## Erişimler: hangi program neye erişti
+
+![Erişimler](assets/access.tr.png)
+
+**Nedir?** Program başına bir satır: internette kaç yer ve ne kadar veri, kamera, mikrofon, konum (Windows), şifre ve anahtar dosyaları, kendiliğinden başlayıp başlamadığı. Altında seçtiğin programın geçmişi durur.
+
+**Ne işe yarar?** "Bu program neden tarayıcı şifrelerimi okuyor?"
+
+**Nasıl kullanılır?** **Alarmlar ve günlükler** → **Erişimler**. Olağan dışı olanlar en üsttedir. SysNet tarayıcı şifrelerini ve oturumlarını, SSH ve GPG anahtarlarını, şifre kasalarını, bulut ve Git erişimini, kripto cüzdanlarını ve `/etc/shadow` dosyasını izler. Dosyanın açıldığını görür, içinde ne olduğunu asla görmez. Linux'ta tam görünüm ister; Windows, dosyayı kimin açtığını sıradan kullanıcıya söylemez.
+
+## Olay günlüğü
+
+![Olay günlüğü](assets/events.tr.png)
+
+**Nedir?** Sistemin kendi günlüğü; Windows Olay Görüntüleyicisi gibi ama okunabilir. Linux'ta systemd journal, Windows'ta olay günlüğü.
+
+**Ne işe yarar?** Bir şeyin neden çalışmadığını bulur; yanlış şifreleri, yeni kullanıcıları, yeni servisleri, silinen günlükleri ve Microsoft Defender'ın bulduklarını görürsün.
+
+**Nasıl kullanılır?** **Alarmlar ve günlükler** → **Olay günlüğü**. Güvenlik, hatalar, uyarılar veya hepsini ve dönemi seç. Yaklaşık 30 tür kayıt sade dille açıklanır; sarı olanlar saldırı izi olabilir. **Dosyaya kaydet** CSV yazar. Windows'ta "Security" günlüğü yönetici ister.
+
+## Güncellemeler
+
+![Güncellemeler](assets/updates.tr.png)
+
+**Nedir?** Sistem, programlar ve SysNet için bekleyen güncellemelerin listesi.
+
+**Ne işe yarar?** Saldırıların çoğu, güncellemesi çoktan çıkmış açıkları kullanır.
+
+**Nasıl kullanılır?** **Güvenlik** → **Güncellemeler**. SysNet günde bir bakar, güvenlik güncellemesi bekliyorsa haber verir. **Hepsini kur** veya **Sadece güvenlik** (Fedora) şifreni sorar ve `dnf` ya da `apt` çalıştırır; SysNet'i kapatsan da sürer. Windows'ta programları `winget` ile kurar, Windows'un kendisi için Windows Update'i açar. Sen tıklamadan hiçbir şey kurulmaz. Yeni SysNet sürümü yalnızca haber verilir ve indirme sayfası açılır.
+
 ---
 
 # Sistem
@@ -582,12 +654,14 @@ Proses listesinde de **Okuma** ve **Yazma** sütunları var. Linux'ta yalnızca 
 1. Robota tıkla, Claude veya ChatGPT'yi seç ve **Anahtar al**'a bas. API kullanımı abonelikten ayrı ücretlendirilir.
 2. Anahtarı yapıştır. Varsa anahtarlığına, yoksa yalnızca senin okuyabildiğin bir dosyaya kaydedilir.
 3. **Gönderileni göster** ile bilgisayarından tam olarak ne çıkacağını oku. Sonra **Şimdi her şeyi incele**.
-4. İstersen **Otomatik incele ve beni uyar**'ı işaretle.
+4. İstersen **Otomatik incele ve beni uyar**'ı işaretle ve aralığı seç: saatte birden günde bire kadar. Pencere bunun ayda yaklaşık ne tuttuğunu gösterir.
 
 Her sorunu önem derecesi, ne kadar emin olduğu, nedeni, dayanağı, ATT&CK tekniği ve adımlarıyla görürsün. Altında yapay zekâ değişiklik önerebilir, örneğin bir adresi bloklamak veya güvenlik duvarını açmak. **Sen bir değişikliği işaretleyip Seçilenleri uygula'ya basmadan hiçbir şey olmaz.** SysNet yalnızca birkaç tür değişikliği kabul eder ve yapay zekânın yazdığı komutları asla çalıştırmaz.
 
-- **Bilgisayarından ne çıkar:** son haftanın bağlantıları, programları, otomatik başlayanları ve raporları, yani hangi siteleri kullandığın da. Kendi IP'n, Wi-Fi adın, kullanıcı adın, dosyaların, şifrelerin, USB cihazların, kamera, mikrofon ve girişler çıkmaz.
-- **Ne kadar tutar:** hazır seçili küçük modellerle inceleme başına genelde bir sent civarı veya daha az.
+En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı var mı?** sorusunun cevabı ve güvenlik, hız ve kararlılık için **iyileştirme önerileri** durur. Bunun için alarmları, olay günlüğünü, erişimleri, diskleri, portları ve güncellemeleri okur. Her bölümün kendi işareti vardır; neyi göreceğine sen karar verirsin.
+
+- **Bilgisayarından ne çıkar:** son haftanın bağlantıları, programları, otomatik başlayanları ve raporları, yani hangi siteleri kullandığın da. İşaretlilerle birlikte alarmlar ve komutları, açılan şifre dosyalarının adları, USB cihazları, kamera ve mikrofon kullanımı, girişler ve olay günlüğü kayıtları. Komutlardaki şifreler, kendi IP'n, Wi-Fi adın, kullanıcı ve bilgisayar adın karartılır; dosya içerikleri asla gitmez. Yapay zekâyı 4. sürümden önce bağladıysan SysNet önce sana sorar.
+- **Ne kadar tutar:** Claude'un küçük modeliyle inceleme başına bir sentten az; bilgisayar gece gündüz açık kalıp saatte bir bakarsa ayda 5 dolar civarı. Büyük modeller 20-40 kat daha pahalıdır.
 - **Ne yapamaz:** paketlerin içeriğini görmez ve iki yönde de yanılabilir.
 
 ## Bütün bildirimler
@@ -601,6 +675,8 @@ Her sorunu önem derecesi, ne kadar emin olduğu, nedeni, dayanağı, ATT&CK tek
 | İnternet her zamankinden yavaş olduğunda | **Ayarlar** → **Otomatik hız testi** |
 | İşlemci çok ısındığında | **Ayarlar** → **Sıcaklık alarmı** |
 | Yeni veya değişen otomatik başlatma, ilk kez kamera veya mikrofon, yeni USB cihazı, çok sayıda yanlış şifre, bozulan disk, haftalık özet | **Ayarlar** → **İzleme bildirimleri** |
+| Sızma işareti, garip bir programın şifre dosyası açması, olağan dışı RAM kullanımı, bekleyen güvenlik güncellemesi | **Ayarlar** → **İzleme bildirimleri** |
+| İşlemci 5 dakika yoğun olduğunda | **Ayarlar** → **İşlemci alarmı** |
 | Yapay zekâ bir şey bulduğunda (yalnızca bağlıysa) | Yapay zekâ penceresinde |
 
 ## Linux ve Windows farkı
@@ -618,6 +694,10 @@ Her sorunu önem derecesi, ne kadar emin olduğu, nedeni, dayanağı, ATT&CK tek
 | Güvenlik puanı, yeni programlar, ev ağı | ✓ | ✓, daha az kontrol |
 | Otomatik başlayanlar, kamera ve mikrofon, USB | ✓ | ✓ |
 | Girişler | ✓ | – |
+| Sızma işaretleri için alarmlar | ✓ | ✓, saniyede bir bakar |
+| Şifre dosyalarını kim açtı | ✓, tam görünümle | – |
+| Olay günlüğü | ✓ | ✓, "Security" yalnızca yöneticiyle |
+| Güncelleme kurma | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ programlar; Windows'un kendisi ayarlarından |
 | Prosesler, CPU ve RAM geçmişi, diskler | ✓ | ✓ |
 | Sıcaklık ve fan | ✓, bilgisayar bildiriyorsa | – |
 | İşlemci sınırı | ✓ | ✓ |
@@ -631,13 +711,14 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 
 | Ne | O zaman ne olur |
 |---|---|
-| Tam görünüm | `sysnet-view` servisi kullanıcına hangi bağlantının hangi programa ait olduğunu söyler. |
+| Tam görünüm | `sysnet-view` servisi kullanıcına hangi bağlantının hangi programa ait olduğunu, hangi komutların saldırgan komutuna benzediğini ve şifre dosyalarını hangi programın açtığını söyler. |
 | Bloklama, kill switch | Güvenlik duvarında kendi tabloları, `/etc/hosts` içinde kendi satırları |
 | İşlemci sınırı, pil koruması | `/sys` içinde tek bir sayı, her açılışta yeniden yazılır |
 | İnterneti hızlandırma | Çekirdeğin ve NetworkManager'ın birkaç ayarı; eski değerler saklanır ve geri gelir |
 | Otomatik sınır | Ağ erişimi olmayan `sysnet-power` servisi |
 | Bir servisi açılışta başlatmamak | 13 bilinen servisten biri için `systemctl disable` ile aynı |
 | Sistemin bir prosesini kapatmak | Yalnızca o proses |
+| Güncelleme kurmak | `dnf upgrade` veya `apt-get upgrade`, başka bir şey değil |
 
 `bash install.sh --uninstall` hepsini geri alır.
 
@@ -659,6 +740,11 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | SUID | Kim başlatırsa başlatsın sahibinin, çoğu zaman root'un yetkisiyle çalışan program. |
 | SMART | Diskin kendi sağlığı hakkında verdiği bilgi. |
 | Root | Linux'un yönetici hesabı. |
+| IoC | Sızma işareti: saldırganların genelde bıraktığı iz. |
+| C2 | Saldırganların ele geçirdikleri bilgisayarları yönettiği komuta sunucusu. |
+| Reverse shell | Kendiliğinden dışarı bağlanan komut satırı; başkası içine komut yazabilir. |
+| Recon | Saldırganın keşfi: ben kimim, burada ne çalışıyor, nereye gidebilirim? |
+| Exfiltration | Çalınan verinin bilgisayardan çıkması. |
 
 ## İyi bir sistem nasıl olmalı?
 
@@ -689,6 +775,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | Bağlantılar, trafik, çalışan programlar | 90 gün |
 | Sıcaklık, CPU, RAM, fan | 13 ay |
 | Güvenlik izleme olayları | en çok 400 gün |
+| Alarmlar, şifre dosyalarına erişim | 120 gün |
 
 **Ayarlar** → **Geçmişi kaydet** kaydı kapatır, her pencere kendi kayıtlarını silebilir. Blokların ve sınırların `/var/lib/sysnet` içindedir; burayı bilgisayardaki her kullanıcı okuyabilir.
 
@@ -701,8 +788,10 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | `whoami.ds.akahelp.net` | DNS testi |
 | `1.1.1.1` | ping |
 | kendi DNS sunucun | adreslerin adları, sabit bir popüler site listesi, ağ sahipleri (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | kara listeler, günde bir |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | kara listeler ve komuta sunucusu listesi, günde bir |
 | `speed.cloudflare.com` | hız testi |
+| `api.github.com` | yeni SysNet var mı? günde bir |
+| dağıtımının, Flatpak'ın, `winget`'in veya Microsoft'un sunucuları | bekleyen güncellemeler, günde bir |
 | `api.anthropic.com` veya `api.openai.com` | yalnızca yapay zekâ bağlarsan |
 
 </details>
@@ -723,7 +812,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 - **Doğuştan şüpheci.** Bir program sahte adın veya başka bir dosyanın yolunun arkasına saklanamaz, bir sunucu kendine öylece Google diyemez.
 - **Metin metin kalır.** Program, cihaz ve sunucu adları asla HTML olarak gösterilmez.
 - **Yalnızca bilinen dosyalar.** Kurulum her kütüphaneyi sağlama toplamıyla karşılaştırır. Windows dosyası GitHub'da bu kaynaktan üretilir.
-- **Bilerek saldırılır.** Her değişiklikte 300'den fazla otomatik test çalışır; sahte adlar, bozuk dosyalar ve root parçasına anlamsız komutlar da bunların içinde.
+- **Bilerek saldırılır.** Her değişiklikte 400'e yakın otomatik test çalışır; sahte adlar, bozuk dosyalar ve root parçasına anlamsız komutlar da bunların içinde.
 
 Ayrıntılar ve sorun bildirmek için: [SECURITY.md](SECURITY.md).
 

@@ -33,5 +33,7 @@ for kind, some in found.items():
     print("::notice::" + kind, json.dumps(some[:3], ensure_ascii=False))
 print("::notice::opened", [(e["app"], e["path"], e["count"], e["odd"]) for e in w.access.listed()][:12])
 missing = [k for k in sys.argv[2:] if k not in found]
-assert not missing, f"not noticed: {missing}"
+if missing:
+    print(f"::error::not noticed: {missing}")
+    sys.exit(1)
 assert lists._c2, "no list of control servers"

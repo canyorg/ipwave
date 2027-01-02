@@ -36,6 +36,10 @@
   - [New programs](#new-programs)
   - [Home network](#home-network)
   - [Security watch: autostarts, camera, USB, logins](#security-watch-autostarts-camera-usb-logins)
+  - [Alarms: signs of a break-in](#alarms-signs-of-a-break-in)
+  - [Access: which program reached for what](#access-which-program-reached-for-what)
+  - [Event log](#event-log)
+  - [Updates](#updates)
 - **System**
   - [Processes and live view](#processes-and-live-view)
   - [The last minute: what holds the computer back?](#the-last-minute-what-holds-the-computer-back)
@@ -61,9 +65,9 @@
 | Area | What you get |
 |---|---|
 | **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · latency and loss of each connection · open ports · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
-| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network |
+| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates |
 | **System** | Processes with disk use · live charts that name what holds the computer back · who is using a file · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
-| **Overview** | Weekly summary on one page · optional AI analyst with your own key |
+| **Overview** | Weekly summary on one page · optional AI analyst with your own key that grades the system every hour and looks for attacks in the logs |
 
 ## Install
 
@@ -128,6 +132,10 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | Who used my camera or microphone? | **Security watch** → **Camera and microphone** |
 | Was there a strange USB device? | **Security watch** → **USB** |
 | Is somebody guessing my password? | **Security watch** → **Logins** |
+| Has somebody broken in? | **Alarms and logs** → **Alarms** |
+| Which program reads my saved passwords? | **Alarms and logs** → **Access** |
+| What do the logs of the system say, and what does it mean? | **Alarms and logs** → **Event log** |
+| Are security updates missing? | **Security** → **Updates** |
 | How well am I protected? | **Security** |
 | Who is in my home network? | The **LAN** row |
 | What used up my data? | **Traffic report** |
@@ -146,11 +154,12 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 
 **The computer feels strange, what now?**
 
-1. **Security watch** → **Starts by itself**: is something new or unusual there?
-2. **Connections** → **Now**: red rows are at the top. Double-click what you do not know.
-3. **Regular (beaconing)**: "Suspicious" together with "belongs to no installed package" is the strongest sign.
-4. Right-click → **Block program**. That stops it at once and deletes nothing (Linux).
-5. Unsure? Let the AI look, or save the history as JSON and show it to somebody who knows.
+1. **Alarms and logs** → **Alarms**: is something red there? Every alarm says what it could be besides an attack.
+2. **Security watch** → **Starts by itself**: is something new or unusual there?
+3. **Connections** → **Now**: red rows are at the top. Double-click what you do not know.
+4. **Regular (beaconing)**: "Suspicious" together with "belongs to no installed package" is the strongest sign.
+5. Right-click → **Block program**. That stops it at once and deletes nothing (Linux).
+6. Unsure? Let the AI look, or save the history as JSON and show it to somebody who knows.
 
 ---
 
@@ -236,7 +245,7 @@ Mail, chat, push messages and updates are regular too, so a rhythm alone proves 
 
 **What is it?** Permission to see what only the administrator of a Linux computer may see.
 
-**What is it for?** Every row gets a name. Without it some system services stay vague, and that worries people for no reason. QUIC (YouTube, Google) is then counted per address too.
+**What is it for?** Every row gets a name. Without it some system services stay vague, and that worries people for no reason. QUIC (YouTube, Google) is then counted per address too. It also lets SysNet notice commands that last only a blink, and who opens your password files.
 
 **How to use it.** SysNet asks at the first start; enter your password **once**. To change it later: Menu → **Full view**. The window itself never runs as root. A small service does, answers only you and accepts no commands.
 
@@ -441,6 +450,69 @@ What belongs to an installed package causes no notification, unless the file was
 
 **What is it for?** To notice when somebody is guessing. A notification comes after 5 wrong passwords within 10 minutes, and when somebody logs in over SSH from a new address.
 
+## Alarms: signs of a break-in
+
+![Alarms](assets/alarms.png)
+
+**What is it?** SysNet compares what happens on the computer with the traces that attackers leave, in the jargon IoC (indicators of compromise), and warns you.
+
+**What is it for?** To hear about a break-in while it happens, and not weeks later.
+
+**How to use it.** It runs by itself. Menu → **Alarms and logs**. A red or yellow dot on the menu button means that there is something new. Select a row to read what it means, what it could be besides an attack, and which program started it. **I know this** silences the same thing for the future. **Block address** cuts the connection (Linux).
+
+| It warns about | Examples |
+|---|---|
+| Remote-controlled shell | A command line that hangs on a network connection (reverse shell) |
+| Commands of intruders | Reading `/etc/shadow`, looking for SUID programs, `curl … \| sh`, hidden PowerShell, switching off the firewall or Defender, deleting logs or restore points, mimikatz, linpeas, nmap in the background |
+| Somebody looking around | `whoami`, `uname`, `ps`, `ip a`, `/etc/passwd` and the like, several within minutes and not typed by you |
+| Connections | Known control servers (C2), ports such as 4444, 1337 and 31337, mining pools, a program in `/tmp` that goes online, contact like a clock (beaconing), more than 1 GB in an hour to one address when that is not usual |
+| Open doors | A program that waits for others at such a port |
+| Forged programs | A program that calls itself `svchost` or `kworker` but lies somewhere else, or whose file was deleted |
+| Password thieves | A program that has no business there opens saved browser passwords, SSH keys or `/etc/shadow` (Linux with the full view) |
+| The machine | Processor at 90% for 5 minutes, a program with far more memory than usual, memory almost full, 90 °C and more |
+
+**Your own terminal is only noted, not reported.** So you can practise with nmap or Metasploit. Tick **Warn about my own terminal too** if you want to hear about it.
+
+<details><summary><b>How far can I trust it?</b></summary>
+
+- **No alarm is no proof.** The rules know common tools and habits. Somebody who writes his own tools and knows SysNet can avoid them.
+- **An alarm is no proof either.** Installers, backups and administrators do some of the same things. That is why every alarm names the harmless explanation.
+- **On Linux with the full view** the kernel tells SysNet about every started program, so even a command that lasts a thousandth of a second is noticed. Without it, and on Windows, SysNet looks once a second and misses very short ones.
+- **What is kept:** only commands that fit a rule, with passwords blacked out. All others are forgotten at once.
+- The list of control servers comes from [C2IntelFeeds](https://github.com/drb-ra/C2IntelFeeds), once a day. It is compared on your computer.
+
+</details>
+
+## Access: which program reached for what
+
+![Access](assets/access.png)
+
+**What is it?** One line per program: how many places on the internet and how much data, camera, microphone, location (Windows), files with passwords and keys, and whether it starts by itself. Below it, the history of the program you choose.
+
+**What is it for?** "Why does this program read my browser passwords?"
+
+**How to use it.** **Alarms and logs** → **Access**. What is unusual is at the top. SysNet watches browser passwords and logins, SSH and GPG keys, password safes, access to cloud and Git, crypto wallets and `/etc/shadow`. It sees that a file was opened, never what is in it. Linux with the full view; Windows does not tell ordinary users who opens a file.
+
+## Event log
+
+![Event log](assets/events.png)
+
+**What is it?** The diary of the system itself, like the Windows Event Viewer but readable: systemd's journal on Linux, the event log on Windows.
+
+**What is it for?** To find out why something does not work, and to see wrong passwords, new users, new services, deleted logs or finds of Microsoft Defender.
+
+**How to use it.** **Alarms and logs** → **Event log**. Choose security, errors, warnings or everything, and the period. About 30 kinds of entries are explained in plain words; yellow ones can be the trace of an attack. **Save as file** writes a CSV. On Windows the log "Security" needs an administrator.
+
+## Updates
+
+![Updates](assets/updates.png)
+
+**What is it?** A list of the updates that are waiting for the system, for programs and for SysNet itself.
+
+**What is it for?** Most attacks use holes that an update has already closed.
+
+**How to use it.** **Security** → **Updates**. SysNet looks once a day and speaks up when security updates wait. **Install all** or **Security only** (Fedora) asks for your password and runs `dnf` or `apt`; it continues even if you close SysNet. On Windows it installs programs with `winget`; for Windows itself it opens Windows Update. Nothing is installed without your click. A new SysNet is only announced, with a link to the download page.
+
 ---
 
 # System
@@ -582,12 +654,14 @@ The process list also has **Read** and **Write** columns. On Linux they are fill
 1. Click the robot, choose Claude or ChatGPT and click **Get a key**. API use is billed separately from a subscription.
 2. Paste the key. It goes into your keyring if there is one, otherwise into a file that only you can read.
 3. Read with **Show what is sent** exactly what would leave your computer. Then **Investigate everything now**.
-4. If you like, tick **Investigate automatically and warn me**.
+4. If you like, tick **Investigate automatically and warn me** and choose how often, from every hour to once a day. The window shows roughly what that costs in a month.
 
 You get every problem with severity, certainty, cause, evidence, ATT&CK technique and steps. Below it the AI can propose changes, such as blocking an address or turning the firewall on. **Nothing happens until you tick a change and click Apply selected.** SysNet accepts only a few kinds of changes and never runs commands the AI writes.
 
-- **What leaves your computer:** connections, programs, autostarts and reports of the last week, so also which sites you used. Not your own IP, Wi-Fi name, user name, files, passwords, USB devices, camera, microphone or logins.
-- **What it costs:** usually around one cent or less per investigation with the preset small models.
+Above it stands a **grade** from 0 to 100 with the reasons, an answer to the question **Attack?**, and a list of **improvements** for security, speed and stability. For this it reads the alarms, the event log, access, disks, ports and updates. Each part has a tick, so you decide what it may see.
+
+- **What leaves your computer:** connections, programs, autostarts and reports of the last week, so also which sites you used. With the ticks also alarms with their commands, names of opened password files, USB devices, use of camera and microphone, logins and entries of the event log. Passwords in commands, your own IP, Wi-Fi name, user name and computer name are blacked out, and contents of files are never sent. If you connected an AI before version 4, SysNet asks you first.
+- **What it costs:** with the small model of Claude under one cent per investigation, so around 5 dollars a month if the computer runs day and night and checks every hour. Larger models cost 20 to 40 times as much.
 - **What it cannot do:** it sees no contents of packets, and it can be wrong in both directions.
 
 ## All notifications
@@ -601,6 +675,8 @@ You get every problem with severity, certainty, cause, evidence, ATT&CK techniqu
 | The internet is slower than usual | **Settings** → **Automatic speed test** |
 | The processor is too hot | **Settings** → **Temperature alarm** |
 | New or changed autostart, camera or microphone for the first time, new USB device, many wrong passwords, failing disk, weekly summary | **Settings** → **Watch notifications** |
+| Sign of a break-in, odd program opens password files, unusual memory use, security updates waiting | **Settings** → **Watch notifications** |
+| The processor is busy for 5 minutes | **Settings** → **Processor alarm** |
 | The AI found something (only if connected) | In the AI window |
 
 ## Linux and Windows compared
@@ -618,6 +694,10 @@ You get every problem with severity, certainty, cause, evidence, ATT&CK techniqu
 | Security score, new programs, home network | ✓ | ✓, fewer checks |
 | Autostarts, camera and microphone, USB | ✓ | ✓ |
 | Logins | ✓ | – |
+| Alarms for signs of a break-in | ✓ | ✓, looks once a second |
+| Who opens password files | ✓, with the full view | – |
+| Event log | ✓ | ✓, "Security" only as administrator |
+| Install updates | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ programs; Windows itself in its settings |
 | Processes, CPU and memory over time, disks | ✓ | ✓ |
 | Temperature and fan | ✓, if the computer reveals them | – |
 | Processor limit | ✓ | ✓ |
@@ -631,13 +711,14 @@ The window runs as you. On Linux it asks for the password only when something ha
 
 | What | What happens then |
 |---|---|
-| Full view | The service `sysnet-view` tells your user which program owns a connection. |
+| Full view | The service `sysnet-view` tells your user which program owns a connection, which commands look like those of an intruder, and which program opens files with passwords. |
 | Block, kill switch | Own tables in the firewall, own lines in `/etc/hosts` |
 | Processor limit, battery protection | One number in `/sys`, set again after every start |
 | Speed up the internet | A few settings of the kernel and of NetworkManager; what was there before is written down and comes back |
 | Automatic limit | The service `sysnet-power`, without network access |
 | Do not start a service | The same as `systemctl disable` for one of 13 known services |
 | End a process of the system | That one process |
+| Install updates | `dnf upgrade` or `apt-get upgrade`, nothing else |
 
 `bash install.sh --uninstall` takes all of it back.
 
@@ -659,6 +740,11 @@ The window runs as you. On Linux it asks for the password only when something ha
 | SUID | A program that runs as its owner, often root, no matter who starts it. |
 | SMART | What a disk reports about its own health. |
 | Root | The administrator account of Linux. |
+| IoC | Indicator of compromise: a trace that attackers typically leave. |
+| C2 | The server from which attackers control hijacked computers. |
+| Reverse shell | A command line that connects outwards by itself, so that somebody else can type in it. |
+| Recon | The attacker looks around: who am I, what runs here, where can I go? |
+| Exfiltration | Stolen data leaves the computer. |
 
 ## What a good setup looks like
 
@@ -689,6 +775,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | Connections, traffic, programs at work | 90 days |
 | Temperature, CPU, memory, fan | 13 months |
 | Events of the security watch | up to 400 days |
+| Alarms, access to password files | 120 days |
 
 **Settings** → **Keep history** turns the recording off, and every window can delete its records. Your blocks and limits are in `/var/lib/sysnet`, which every user of the computer can read.
 
@@ -701,8 +788,10 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | `whoami.ds.akahelp.net` | DNS test |
 | `1.1.1.1` | ping |
 | your own DNS server | names of addresses, a fixed list of popular websites, owners of networks (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | blacklists, once a day |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | blacklists and the list of control servers, once a day |
 | `speed.cloudflare.com` | speed test |
+| `api.github.com` | is there a newer SysNet? once a day |
+| servers of your distribution, of Flatpak, `winget` or Microsoft | which updates are waiting, once a day |
 | `api.anthropic.com` or `api.openai.com` | only if you connect an AI |
 
 </details>
@@ -723,7 +812,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 - **Suspicious by nature.** A program cannot hide behind a forged name or another file's path, and a server cannot simply call itself Google.
 - **Text stays text.** Names of programs, devices and servers are never shown as HTML.
 - **Known files only.** The installation compares every library with a checksum. The Windows file is built on GitHub from this source.
-- **Attacked on purpose.** More than 300 automatic tests run with every change, among them forged names, damaged files and nonsense for the root part.
+- **Attacked on purpose.** Almost 400 automatic tests run with every change, among them forged names, damaged files and nonsense for the root part.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
@@ -735,6 +824,6 @@ sysnet --speed-test                   # speed test in the terminal
 QT_QPA_PLATFORM=offscreen python assets/screenshot.py   # draws all pictures again
 ```
 
-Texts are in `sysnet/i18n.py`, the root part is `sysnet/block.py`, the security watch `sysnet/persist.py`, `usb.py`, `eyes.py` and `logins.py`. All pictures show sample data.
+Texts are in `sysnet/i18n.py`, the root part is `sysnet/block.py`, the alarms `sysnet/ioc.py`, the event log `eventlog.py`, updates `updates.py`, the security watch `sysnet/persist.py`, `usb.py`, `eyes.py` and `logins.py`. All pictures show sample data.
 
 Vibe-coded with Claude. Flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Countries: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), as of June 2026. SysNet is MIT licensed.

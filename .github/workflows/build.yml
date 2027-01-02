@@ -273,7 +273,7 @@ jobs:
         run: |
           python tests/attack.py 60 encoded evasion faked &
           while ! test -e watching; do sleep 1; done
-          cp /c/Windows/System32/PING.EXE "$TEMP/svchost.exe"; "$TEMP/svchost.exe" -n 20 127.0.0.1 > /dev/null &
+          cp /c/Windows/System32/sort.exe "$TEMP/svchost.exe"; sleep 30 | "$TEMP/svchost.exe" > /dev/null &      # waits for its input
           enc=$(python -c "import base64; print(base64.b64encode('Start-Sleep 4; Write-Output harmless'.encode('utf-16le')).decode())")
           powershell -NoProfile -EncodedCommand "$enc"
           powershell -NoProfile -Command "Start-Sleep 4; 'Set-MpPreference -DisableRealtimeMonitoring \$true' | Out-Null"

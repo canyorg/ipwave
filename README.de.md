@@ -36,6 +36,10 @@
   - [Neue Programme](#neue-programme)
   - [Heimnetz](#heimnetz)
   - [Sicherheitsüberwachung: Autostarts, Kamera, USB, Anmeldungen](#sicherheitsüberwachung-autostarts-kamera-usb-anmeldungen)
+  - [Alarme: Zeichen eines Einbruchs](#alarme-zeichen-eines-einbruchs)
+  - [Zugriffe: welches Programm wonach greift](#zugriffe-welches-programm-wonach-greift)
+  - [Ereignisprotokoll](#ereignisprotokoll)
+  - [Updates](#updates)
 - **System**
   - [Prozesse und Live-Ansicht](#prozesse-und-live-ansicht)
   - [Die letzte Minute: Was bremst den Computer?](#die-letzte-minute-was-bremst-den-computer)
@@ -61,9 +65,9 @@
 | Bereich | Was du bekommst |
 |---|---|
 | **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · Latenz und Verlust jeder Verbindung · offene Ports · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
-| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz |
+| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren |
 | **System** | Prozesse mit Laufwerksnutzung · Live-Diagramme, die sagen, was den Computer bremst · wer eine Datei benutzt · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
-| **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel |
+| **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel, der das System stündlich benotet und in den Protokollen nach Angriffen sucht |
 
 ## Installation
 
@@ -128,6 +132,10 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Wer hat Kamera oder Mikrofon benutzt? | **Sicherheitsüberwachung** → **Kamera und Mikrofon** |
 | War ein fremdes USB-Gerät da? | **Sicherheitsüberwachung** → **USB** |
 | Rät jemand mein Passwort? | **Sicherheitsüberwachung** → **Anmeldungen** |
+| Ist jemand eingebrochen? | **Alarme und Protokolle** → **Alarme** |
+| Welches Programm liest meine gespeicherten Passwörter? | **Alarme und Protokolle** → **Zugriffe** |
+| Was steht in den Protokollen des Systems, und was heißt es? | **Alarme und Protokolle** → **Ereignisprotokoll** |
+| Fehlen Sicherheitsupdates? | **Sicherheit** → **Updates** |
 | Wie gut bin ich geschützt? | **Sicherheit** |
 | Wer ist in meinem Heimnetz? | Die Zeile **LAN** |
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
@@ -146,11 +154,12 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 
 **Der Computer verhält sich seltsam, was nun?**
 
-1. **Sicherheitsüberwachung** → **Startet von selbst**: Ist dort etwas neu oder auffällig?
-2. **Verbindungen** → **Jetzt**: Rote Zeilen stehen oben. Doppelklick auf das, was du nicht kennst.
-3. **Regelmäßig (Beaconing)**: „Verdächtig“ zusammen mit „gehört zu keinem installierten Paket“ ist das stärkste Zeichen.
-4. Rechtsklick → **Programm sperren**. Das stoppt es sofort und löscht nichts (Linux).
-5. Unsicher? Lass die KI nachsehen oder speichere den Verlauf als JSON und zeig ihn jemandem, der sich auskennt.
+1. **Alarme und Protokolle** → **Alarme**: Ist dort etwas rot? Jeder Alarm sagt auch, was es außer einem Angriff sein könnte.
+2. **Sicherheitsüberwachung** → **Startet von selbst**: Ist dort etwas neu oder auffällig?
+3. **Verbindungen** → **Jetzt**: Rote Zeilen stehen oben. Doppelklick auf das, was du nicht kennst.
+4. **Regelmäßig (Beaconing)**: „Verdächtig“ zusammen mit „gehört zu keinem installierten Paket“ ist das stärkste Zeichen.
+5. Rechtsklick → **Programm sperren**. Das stoppt es sofort und löscht nichts (Linux).
+6. Unsicher? Lass die KI nachsehen oder speichere den Verlauf als JSON und zeig ihn jemandem, der sich auskennt.
 
 ---
 
@@ -236,7 +245,7 @@ Mail, Chat, Push-Nachrichten und Updates sind auch regelmäßig; ein Takt allein
 
 **Was ist das?** Die Erlaubnis, zu sehen, was unter Linux nur der Administrator sehen darf.
 
-**Wofür ist das gut?** Jede Zeile bekommt einen Namen. Ohne sie bleiben manche Systemdienste vage, und das beunruhigt grundlos. Auch QUIC (YouTube, Google) wird dann pro Adresse gezählt.
+**Wofür ist das gut?** Jede Zeile bekommt einen Namen. Ohne sie bleiben manche Systemdienste vage, und das beunruhigt grundlos. Auch QUIC (YouTube, Google) wird dann pro Adresse gezählt. Außerdem bemerkt SysNet so auch Befehle, die nur einen Wimpernschlag dauern, und wer deine Passwortdateien öffnet.
 
 **So benutzt du es.** SysNet fragt beim ersten Start; gib dein Passwort **einmal** ein. Später ändern: Menü → **Vollständige Ansicht**. Das Fenster selbst läuft nie als Root. Das tut ein kleiner Dienst, der nur dir antwortet und keine Befehle annimmt.
 
@@ -441,6 +450,69 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 
 **Wofür ist das gut?** Um zu bemerken, wenn jemand rät. Eine Meldung kommt nach 5 falschen Passwörtern in 10 Minuten und bei einer SSH-Anmeldung von einer neuen Adresse.
 
+## Alarme: Zeichen eines Einbruchs
+
+![Alarme](assets/alarms.de.png)
+
+**Was ist das?** SysNet vergleicht, was auf dem Computer geschieht, mit den Spuren von Angreifern, im Fachjargon IoC (Indicators of Compromise), und warnt dich.
+
+**Wofür ist das gut?** Um von einem Einbruch zu erfahren, während er geschieht, und nicht Wochen später.
+
+**So benutzt du es.** Es läuft von selbst. Menü → **Alarme und Protokolle**. Ein roter oder gelber Punkt am Menüknopf heißt, dass es etwas Neues gibt. Wähle eine Zeile, um zu lesen, was sie bedeutet, was es außer einem Angriff sein könnte und welches Programm es gestartet hat. **Kenne ich** lässt dasselbe künftig schweigen. **Adresse blockieren** kappt die Verbindung (Linux).
+
+| Es warnt vor | Beispiele |
+|---|---|
+| Ferngesteuerter Shell | Eine Kommandozeile, die an einer Netzwerkverbindung hängt (Reverse Shell) |
+| Befehlen von Eindringlingen | `/etc/shadow` lesen, SUID-Programme suchen, `curl … \| sh`, verschleiertes PowerShell, Firewall oder Defender abschalten, Protokolle oder Wiederherstellungspunkte löschen, mimikatz, linpeas, nmap im Hintergrund |
+| Jemandem, der sich umsieht | `whoami`, `uname`, `ps`, `ip a`, `/etc/passwd` und Ähnliches, mehrere innerhalb von Minuten und nicht von dir getippt |
+| Verbindungen | Bekannte Steuerserver (C2), Ports wie 4444, 1337 und 31337, Mining-Pools, ein Programm in `/tmp`, das online geht, Kontakt wie ein Uhrwerk (Beaconing), über 1 GB pro Stunde an eine Adresse, wenn das nicht üblich ist |
+| Offenen Türen | Ein Programm, das an solch einem Port auf andere wartet |
+| Gefälschten Programmen | Ein Programm, das sich `svchost` oder `kworker` nennt, aber woanders liegt, oder dessen Datei gelöscht wurde |
+| Passwortdieben | Ein Programm, das dort nichts zu suchen hat, öffnet gespeicherte Browser-Passwörter, SSH-Schlüssel oder `/etc/shadow` (Linux mit vollständiger Ansicht) |
+| Der Maschine | Prozessor 5 Minuten bei 90 %, ein Programm mit weit mehr Speicher als sonst, Speicher fast voll, 90 °C und mehr |
+
+**Dein eigenes Terminal wird nur notiert, nicht gemeldet.** So kannst du mit nmap oder Metasploit üben. Willst du auch davon hören, kreuz **Auch bei meinem eigenen Terminal warnen** an.
+
+<details><summary><b>Wie weit kann ich dem trauen?</b></summary>
+
+- **Kein Alarm ist kein Beweis.** Die Regeln kennen verbreitete Werkzeuge und Gewohnheiten. Wer eigene Werkzeuge schreibt und SysNet kennt, kann ihnen ausweichen.
+- **Ein Alarm ist auch kein Beweis.** Installer, Backups und Administratoren tun manches davon ebenfalls. Darum nennt jeder Alarm die harmlose Erklärung.
+- **Unter Linux mit vollständiger Ansicht** meldet der Kernel SysNet jedes gestartete Programm; selbst ein Befehl von einer Tausendstelsekunde fällt auf. Ohne sie und unter Windows schaut SysNet einmal pro Sekunde und verpasst sehr kurze.
+- **Was gespeichert wird:** nur Befehle, die zu einer Regel passen, mit geschwärzten Passwörtern. Alle anderen werden sofort vergessen.
+- Die Liste der Steuerserver kommt einmal am Tag von [C2IntelFeeds](https://github.com/drb-ra/C2IntelFeeds) und wird auf deinem Computer verglichen.
+
+</details>
+
+## Zugriffe: welches Programm wonach greift
+
+![Zugriffe](assets/access.de.png)
+
+**Was ist das?** Eine Zeile pro Programm: wie viele Ziele im Internet und wie viele Daten, Kamera, Mikrofon, Standort (Windows), Dateien mit Passwörtern und Schlüsseln, und ob es von selbst startet. Darunter der Verlauf des gewählten Programms.
+
+**Wofür ist das gut?** „Warum liest dieses Programm meine Browser-Passwörter?“
+
+**So benutzt du es.** **Alarme und Protokolle** → **Zugriffe**. Ungewöhnliches steht oben. SysNet achtet auf Browser-Passwörter und -Anmeldungen, SSH- und GPG-Schlüssel, Passwortspeicher, Zugänge zu Cloud und Git, Krypto-Wallets und `/etc/shadow`. Es sieht, dass eine Datei geöffnet wurde, nie, was darin steht. Unter Linux mit vollständiger Ansicht; Windows verrät normalen Benutzern nicht, wer eine Datei öffnet.
+
+## Ereignisprotokoll
+
+![Ereignisprotokoll](assets/events.de.png)
+
+**Was ist das?** Das Tagebuch des Systems, wie die Windows-Ereignisanzeige, nur lesbar: das Journal von systemd unter Linux, das Ereignisprotokoll unter Windows.
+
+**Wofür ist das gut?** Um herauszufinden, warum etwas nicht funktioniert, und um falsche Passwörter, neue Benutzer, neue Dienste, gelöschte Protokolle oder Funde von Microsoft Defender zu sehen.
+
+**So benutzt du es.** **Alarme und Protokolle** → **Ereignisprotokoll**. Wähle Sicherheit, Fehler, Warnungen oder alles und den Zeitraum. Rund 30 Arten von Einträgen werden in einfachen Worten erklärt; gelbe können die Spur eines Angriffs sein. **Als Datei speichern** schreibt eine CSV. Unter Windows braucht das Protokoll „Security“ einen Administrator.
+
+## Updates
+
+![Updates](assets/updates.de.png)
+
+**Was ist das?** Eine Liste der Updates, die für das System, für Programme und für SysNet selbst warten.
+
+**Wofür ist das gut?** Die meisten Angriffe nutzen Lücken, die ein Update längst geschlossen hat.
+
+**So benutzt du es.** **Sicherheit** → **Updates**. SysNet schaut einmal am Tag nach und meldet sich, wenn Sicherheitsupdates warten. **Alle installieren** oder **Nur Sicherheit** (Fedora) fragt nach deinem Passwort und startet `dnf` oder `apt`; es läuft weiter, auch wenn du SysNet schließt. Unter Windows installiert es Programme mit `winget`; für Windows selbst öffnet es Windows Update. Ohne deinen Klick wird nichts installiert. Ein neues SysNet wird nur gemeldet, mit Link zur Download-Seite.
+
 ---
 
 # System
@@ -582,12 +654,14 @@ Die Prozessliste hat auch die Spalten **Lesen** und **Schreiben**. Unter Linux s
 1. Klick auf den Roboter, wähl Claude oder ChatGPT und klick auf **Schlüssel holen**. Die API wird getrennt von einem Abo abgerechnet.
 2. Füg den Schlüssel ein. Er kommt in deinen Schlüsselbund, falls vorhanden, sonst in eine Datei, die nur du lesen kannst.
 3. Lies mit **Zeigen, was gesendet wird** genau, was deinen Rechner verlassen würde. Dann **Jetzt alles untersuchen**.
-4. Wenn du magst, setz den Haken bei **Automatisch untersuchen und mich warnen**.
+4. Wenn du magst, setz den Haken bei **Automatisch untersuchen und mich warnen** und wähle, wie oft: von jeder Stunde bis einmal am Tag. Das Fenster zeigt, was das ungefähr im Monat kostet.
 
 Du bekommst jedes Problem mit Schwere, Sicherheit der Einschätzung, Ursache, Belegen, ATT&CK-Technik und Schritten. Darunter kann die KI Änderungen vorschlagen, etwa eine Adresse zu sperren oder die Firewall einzuschalten. **Nichts geschieht, bis du eine Änderung ankreuzt und auf Ausgewählte anwenden klickst.** SysNet nimmt nur wenige Arten von Änderungen an und führt nie Befehle aus, die die KI schreibt.
 
-- **Was deinen Rechner verlässt:** Verbindungen, Programme, Autostarts und Berichte der letzten Woche, also auch, welche Websites du genutzt hast. Nicht deine IP, dein WLAN-Name, Benutzername, Dateien, Passwörter, USB-Geräte, Kamera, Mikrofon oder Anmeldungen.
-- **Was es kostet:** mit den voreingestellten kleinen Modellen meist etwa einen Cent oder weniger pro Untersuchung.
+Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf die Frage **Angriff?** und **Vorschläge**, was Sicherheit, Tempo und Stabilität verbessert. Dafür liest sie Alarme, Ereignisprotokoll, Zugriffe, Laufwerke, Ports und Updates. Jeder Teil hat einen Haken; du entscheidest, was sie sehen darf.
+
+- **Was deinen Rechner verlässt:** Verbindungen, Programme, Autostarts und Berichte der letzten Woche, also auch, welche Websites du genutzt hast. Mit den Haken außerdem Alarme mit ihren Befehlen, Namen geöffneter Passwortdateien, USB-Geräte, Nutzung von Kamera und Mikrofon, Anmeldungen und Einträge des Ereignisprotokolls. Passwörter in Befehlen, deine eigene IP, WLAN-Name, Benutzer- und Computername werden geschwärzt, Dateiinhalte nie gesendet. Hast du eine KI vor Version 4 verbunden, fragt SysNet dich zuerst.
+- **Was es kostet:** mit dem kleinen Modell von Claude unter einem Cent pro Untersuchung, also rund 5 Dollar im Monat, wenn der Computer Tag und Nacht läuft und stündlich prüft. Größere Modelle kosten das 20- bis 40-Fache.
 - **Was es nicht kann:** Es sieht keine Paketinhalte und kann sich in beide Richtungen irren.
 
 ## Alle Meldungen
@@ -601,6 +675,8 @@ Du bekommst jedes Problem mit Schwere, Sicherheit der Einschätzung, Ursache, Be
 | Das Internet ist langsamer als sonst | **Einstellungen** → **Automatischer Speedtest** |
 | Der Prozessor ist zu heiß | **Einstellungen** → **Temperaturalarm** |
 | Neuer oder geänderter Autostart, Kamera oder Mikrofon zum ersten Mal, neues USB-Gerät, viele falsche Passwörter, ausfallendes Laufwerk, Wochenübersicht | **Einstellungen** → **Meldungen der Überwachung** |
+| Zeichen eines Einbruchs, seltsames Programm öffnet Passwortdateien, ungewöhnliche Speichernutzung, wartende Sicherheitsupdates | **Einstellungen** → **Meldungen der Überwachung** |
+| Der Prozessor ist 5 Minuten lang ausgelastet | **Einstellungen** → **Prozessoralarm** |
 | Die KI hat etwas gefunden (nur wenn verbunden) | Im KI-Fenster |
 
 ## Linux und Windows im Vergleich
@@ -618,6 +694,10 @@ Du bekommst jedes Problem mit Schwere, Sicherheit der Einschätzung, Ursache, Be
 | Sicherheitspunkte, neue Programme, Heimnetz | ✓ | ✓, weniger Prüfungen |
 | Autostarts, Kamera und Mikrofon, USB | ✓ | ✓ |
 | Anmeldungen | ✓ | – |
+| Alarme bei Zeichen eines Einbruchs | ✓ | ✓, schaut einmal pro Sekunde |
+| Wer Passwortdateien öffnet | ✓, mit vollständiger Ansicht | – |
+| Ereignisprotokoll | ✓ | ✓, „Security“ nur als Administrator |
+| Updates installieren | ✓ Fedora, Ubuntu, Debian, Flatpak | ✓ Programme; Windows selbst in seinen Einstellungen |
 | Prozesse, CPU und RAM im Verlauf, Laufwerke | ✓ | ✓ |
 | Temperatur und Lüfter | ✓, wenn der Rechner sie verrät | – |
 | Prozessorgrenze | ✓ | ✓ |
@@ -631,13 +711,14 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 
 | Was | Was dann geschieht |
 |---|---|
-| Vollständige Ansicht | Der Dienst `sysnet-view` sagt deinem Benutzer, welchem Programm eine Verbindung gehört. |
+| Vollständige Ansicht | Der Dienst `sysnet-view` sagt deinem Benutzer, welchem Programm eine Verbindung gehört, welche Befehle nach einem Eindringling aussehen und welches Programm Dateien mit Passwörtern öffnet. |
 | Blockieren, Kill-Switch | Eigene Tabellen in der Firewall, eigene Zeilen in `/etc/hosts` |
 | Prozessorgrenze, Akkuschutz | Eine Zahl in `/sys`, nach jedem Start neu gesetzt |
 | Internet beschleunigen | Einige Einstellungen des Kernels und von NetworkManager; die alten Werte werden notiert und kommen zurück |
 | Automatische Grenze | Der Dienst `sysnet-power`, ohne Netzzugang |
 | Einen Dienst nicht mehr starten | Dasselbe wie `systemctl disable` für einen von 13 bekannten Diensten |
 | Einen Prozess des Systems beenden | Genau dieser eine Prozess |
+| Updates installieren | `dnf upgrade` oder `apt-get upgrade`, sonst nichts |
 
 `bash install.sh --uninstall` nimmt alles zurück.
 
@@ -659,6 +740,11 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | SUID | Ein Programm, das mit den Rechten seines Besitzers läuft, oft Root, egal wer es startet. |
 | SMART | Was ein Laufwerk über seinen eigenen Zustand meldet. |
 | Root | Das Administratorkonto von Linux. |
+| IoC | Indicator of Compromise: eine Spur, die Angreifer typischerweise hinterlassen. |
+| C2 | Der Server, von dem aus Angreifer gekaperte Computer steuern. |
+| Reverse Shell | Eine Kommandozeile, die sich selbst nach außen verbindet, damit jemand anders darin tippen kann. |
+| Recon | Der Angreifer sieht sich um: Wer bin ich, was läuft hier, wohin komme ich? |
+| Exfiltration | Gestohlene Daten verlassen den Computer. |
 
 ## So sieht ein gutes System aus
 
@@ -689,6 +775,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | Verbindungen, Verkehr, arbeitende Programme | 90 Tage |
 | Temperatur, CPU, RAM, Lüfter | 13 Monate |
 | Ereignisse der Sicherheitsüberwachung | bis zu 400 Tage |
+| Alarme, Zugriffe auf Passwortdateien | 120 Tage |
 
 **Einstellungen** → **Verlauf speichern** schaltet die Aufzeichnung aus, und jedes Fenster kann seine Aufzeichnungen löschen. Sperren und Grenzen stehen in `/var/lib/sysnet`, das jeder Benutzer des Rechners lesen kann.
 
@@ -701,8 +788,10 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | `whoami.ds.akahelp.net` | DNS-Test |
 | `1.1.1.1` | Ping |
 | dein eigener DNS-Server | Namen zu Adressen, eine feste Liste beliebter Websites, Besitzer von Netzen (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | Sperrlisten, einmal am Tag |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | Sperrlisten und die Liste der Steuerserver, einmal am Tag |
 | `speed.cloudflare.com` | Speedtest |
+| `api.github.com` | gibt es ein neueres SysNet? einmal am Tag |
+| Server deiner Distribution, von Flatpak, `winget` oder Microsoft | welche Updates warten, einmal am Tag |
 | `api.anthropic.com` oder `api.openai.com` | nur wenn du eine KI verbindest |
 
 </details>
@@ -723,7 +812,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 - **Von Natur aus misstrauisch.** Ein Programm kann sich nicht hinter einem falschen Namen oder dem Pfad einer anderen Datei verstecken, und ein Server kann sich nicht einfach Google nennen.
 - **Text bleibt Text.** Namen von Programmen, Geräten und Servern werden nie als HTML gezeigt.
 - **Nur bekannte Dateien.** Die Installation vergleicht jede Bibliothek mit einer Prüfsumme. Die Windows-Datei entsteht auf GitHub aus diesem Quelltext.
-- **Absichtlich angegriffen.** Mehr als 300 automatische Tests laufen bei jeder Änderung, darunter gefälschte Namen, beschädigte Dateien und Unsinn für den Root-Teil.
+- **Absichtlich angegriffen.** Fast 400 automatische Tests laufen bei jeder Änderung, darunter gefälschte Namen, beschädigte Dateien und Unsinn für den Root-Teil.
 
 Einzelheiten und wie du ein Problem meldest: [SECURITY.md](SECURITY.md).
 
