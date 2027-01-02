@@ -337,6 +337,18 @@ def test_system_files_are_never_moved(tmp_path):
     assert s.lock_away(r) == "system" and os.path.exists(path)
 
 
+def test_sysnet_does_not_suspect_itself(tmp_path):
+    s, d = make(tmp_path)
+    (d / "clone").mkdir()
+    for name in ("block.py", "scan.py", "ioc.py"):
+        shutil.copy(Path(shield.__file__).parent / name, d / "clone" / name)
+    assert scan.analyse(str(d / "clone" / "block.py")).score >= 40       # by itself it would
+    s.start_scan("paths", [str(d / "clone" / "block.py")]).run()
+    s.consider(str(d / "clone" / "block.py"), "folder")
+    s.work()
+    assert not s.cases.rows
+
+
 def test_damaged_lists_do_not_stop_the_start(tmp_path):
     (tmp_path / "data").mkdir()
     for text in ("", "[]", "{", '{"rows": 5, "allowed": [], "seen": 1, "times": [], "counts": 3}', json.dumps({"rows": [{"id": 1}, None, {"state": "x"}], "allowed": {"x": 1}, "seen": {"a": "b"}, "times": {"a": None}, "counts": {"a": "b"}})):

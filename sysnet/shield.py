@@ -6,11 +6,13 @@ Nothing outside the downloads is touched unless the user has switched on that Sy
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import os
 import re
 import secrets
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -582,6 +584,15 @@ class Shield:
             verdict, why = decide(report, hits, listed, opinion)
         return Result(verdict, why, report, engine, opinion)
 
+    @functools.cached_property
+    def own(self) -> set[str]:
+        """SysNet's own files: they hold the very words that the analysis looks for"""
+        here = Path(__file__).resolve().parent
+        return {h for p in [*here.glob("*.py"), Path(sys.executable) if getattr(sys, "frozen", False) else here / "__init__.py"] if (h := scan.sha256(p))}
+
+    def fine_already(self, sha256: str) -> bool:
+        return sha256 in self.cases.allowed or sha256 in self.own
+
     def work(self, cancel=None) -> int:
         """Examines what waits. Returns how many files."""
         rows = []
@@ -601,7 +612,7 @@ class Shield:
                 if r.get("state", CHECKING) != CHECKING:                            # the user decided in the meantime
                     continue
                 path = r["place"] or r["home"]
-                if known[path][0].sha256 in self.cases.allowed:
+                if self.fine_already(known[path][0].sha256):
                     result = Result(FINE, [["allowed", ""]], known[path][0], "clean")
                 else:
                     def step(what, r=r):
@@ -758,7 +769,7 @@ class Scan:
         s = self.shield
         report = s._analyse(path, os.path.basename(path))
         verdict, why = decide(report, hits, s.known.find(report.sha256, report.md5, report.sha1), None)
-        if verdict == FINE or report.sha256 in s.cases.allowed or (verdict == ODD and not why and report.score < 60):
+        if verdict == FINE or s.fine_already(report.sha256) or (verdict == ODD and not why and report.score < 60):
             return
         r = {"id": "", "home": path, "place": "", "source": "scan", "size": report.size}
         if any(x["home"] == path and x["state"] == ASKING and x["sha256"] == report.sha256 for x in s.cases.listed()):

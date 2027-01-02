@@ -893,7 +893,7 @@ Kein Konto, keine Telemetrie, keine Werbung. Alles liegt auf deinem Rechner, nur
 | `whoami.ds.akahelp.net` | DNS-Test |
 | `1.1.1.1` | Ping |
 | dein eigener DNS-Server | Namen zu Adressen, eine feste Liste beliebter Websites, Besitzer von Netzen (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | Sperrlisten und die Liste der Steuerserver, einmal am Tag |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | Sperrlisten, Steuerserver und bekannte Schadsoftware, einmal am Tag |
 | `speed.cloudflare.com` | Speedtest |
 | `api.github.com` | gibt es ein neueres SysNet? einmal am Tag |
 | Server deiner Distribution, von Flatpak, `winget` oder Microsoft | welche Updates warten, einmal am Tag |
@@ -930,6 +930,6 @@ sysnet --speed-test                   # Speedtest im Terminal
 QT_QPA_PLATFORM=offscreen python assets/screenshot.py   # zeichnet alle Bilder neu
 ```
 
-Texte stehen in `sysnet/i18n.py`, der Root-Teil ist `sysnet/block.py`, die Sicherheitsüberwachung `sysnet/persist.py`, `usb.py`, `eyes.py` und `logins.py`. Alle Bilder zeigen Beispieldaten.
+Texte stehen in `sysnet/i18n.py`, der Root-Teil ist `sysnet/block.py`, der Virenschutz `shield.py`, `scan.py`, `engines.py` und `vault.py`, die Regeln `rules.py`, die Härtung `harden.py`, die Sicherheitsüberwachung `sysnet/persist.py`, `usb.py`, `eyes.py` und `logins.py`. Alle Bilder zeigen Beispieldaten.
 
-Mit Claude per Vibe-Coding geschrieben. Flaggen: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Länder: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Stand Juni 2026. SysNet steht unter der MIT-Lizenz.
+Mit Claude per Vibe-Coding geschrieben. Flaggen: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Länder: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Stand Juni 2026. Bekannte Schadsoftware: [signature-base](https://github.com/Neo23x0/signature-base) von Florian Roth (Detection Rule License 1.1), täglich geladen. SysNet steht unter der MIT-Lizenz.

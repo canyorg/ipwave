@@ -893,7 +893,7 @@ bash install.sh
 | `whoami.ds.akahelp.net` | проверка DNS |
 | `1.1.1.1` | пинг |
 | ваш DNS-сервер | имена адресов, постоянный список популярных сайтов, владельцы сетей (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | чёрные списки и список управляющих серверов, раз в день |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | чёрные списки, управляющие серверы и известные вредоносные программы, раз в день |
 | `speed.cloudflare.com` | проверка скорости |
 | `api.github.com` | есть ли новый SysNet? раз в день |
 | серверы вашего дистрибутива, Flatpak, `winget` или Microsoft | какие обновления ждут, раз в день |
@@ -930,6 +930,6 @@ sysnet --speed-test                   # проверка скорости в т�
 QT_QPA_PLATFORM=offscreen python assets/screenshot.py   # заново рисует все картинки
 ```
 
-Тексты в `sysnet/i18n.py`, root-часть в `sysnet/block.py`, наблюдение в `sysnet/persist.py`, `usb.py`, `eyes.py` и `logins.py`. На всех картинках примеры данных.
+Тексты в `sysnet/i18n.py`, root-часть в `sysnet/block.py`, защита от вирусов в `shield.py`, `scan.py`, `engines.py` и `vault.py`, правила в `rules.py`, усиление защиты в `harden.py`, наблюдение в `sysnet/persist.py`, `usb.py`, `eyes.py` и `logins.py`. На всех картинках примеры данных.
 
-Написано с Claude в стиле vibe-coding. Флаги: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Страны: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), по состоянию на июнь 2026. SysNet распространяется по лицензии MIT.
+Написано с Claude в стиле vibe-coding. Флаги: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Страны: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), по состоянию на июнь 2026. Известные вредоносные программы: [signature-base](https://github.com/Neo23x0/signature-base) Флориана Рота (Detection Rule License 1.1), загружается ежедневно. SysNet распространяется по лицензии MIT.

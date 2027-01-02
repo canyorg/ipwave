@@ -893,7 +893,7 @@ No account, no telemetry, no advertising. Everything is stored on your computer,
 | `whoami.ds.akahelp.net` | DNS test |
 | `1.1.1.1` | ping |
 | your own DNS server | names of addresses, a fixed list of popular websites, owners of networks (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | blacklists and the list of control servers, once a day |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | blacklists, control servers and known malware, once a day |
 | `speed.cloudflare.com` | speed test |
 | `api.github.com` | is there a newer SysNet? once a day |
 | servers of your distribution, of Flatpak, `winget` or Microsoft | which updates are waiting, once a day |
@@ -930,6 +930,6 @@ sysnet --speed-test                   # speed test in the terminal
 QT_QPA_PLATFORM=offscreen python assets/screenshot.py   # draws all pictures again
 ```
 
-Texts are in `sysnet/i18n.py`, the root part is `sysnet/block.py`, the alarms `sysnet/ioc.py`, the event log `eventlog.py`, updates `updates.py`, the security watch `sysnet/persist.py`, `usb.py`, `eyes.py` and `logins.py`. All pictures show sample data.
+Texts are in `sysnet/i18n.py`, the root part is `sysnet/block.py`, the alarms `sysnet/ioc.py`, the virus protection `shield.py`, `scan.py`, `engines.py` and `vault.py`, own rules `rules.py`, hardening `harden.py`, the event log `eventlog.py`, updates `updates.py`, the security watch `sysnet/persist.py`, `usb.py`, `eyes.py` and `logins.py`. All pictures show sample data.
 
-Vibe-coded with Claude. Flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Countries: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), as of June 2026. SysNet is MIT licensed.
+Vibe-coded with Claude. Flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Countries: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), as of June 2026. Known malware: [signature-base](https://github.com/Neo23x0/signature-base) by Florian Roth (Detection Rule License 1.1), downloaded daily. SysNet is MIT licensed.

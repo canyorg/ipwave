@@ -9,9 +9,12 @@ Please use **[Report a vulnerability](https://github.com/canyorg/sysnet-monitori
 | Part | Runs as | Can do |
 |---|---|---|
 | Panel and all windows | you | read what you may read, keep its history in your folder |
-| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off, change five network settings of the kernel to fixed values and back, set the highest speed of the processor (20 to 100%), stop the battery from charging at 50 to 95%, switch 13 named services at the start off and on, install all waiting updates with `dnf` or `apt` (no other package, no other option) |
+| Root helper (`/usr/local/libexec/sysnet-block`, Linux) | root, only after your password | change its own firewall tables, its own lines in `/etc/hosts`, end a process, turn the firewall on, turn Wi-Fi power saving off, change five network settings and about 25 protective settings of the kernel to fixed values and back, set the highest speed of the processor (20 to 100%), stop the battery from charging at 50 to 95%, switch 13 named services at the start off and on, install all waiting updates with `dnf` or `apt`, install the packages `clamav` and `clamav-freshclam` (no other package, no other option) |
 | Automatic limit (`sysnet-power.service`, Linux, optional) | root, without any special right and without network | write the highest speed of the processor, depending on plug, battery and temperature |
 | Security watch, alarms, event log and weekly summary | you | read autostart places, the USB list, the sound service, the system's log, running programs and their commands; they change nothing |
+| Virus protection | you | move new downloads into a closed folder and back, put known malware among them into quarantine, read new programs; on Windows also ask the installed antivirus |
+| Examination of a file | you, in a process of its own; with bubblewrap without network, without your files and with nothing to write to | read this one file and say what is unusual. It never starts it. |
+| Intervention (optional, off at first) | you | stop programs of yours and lock their files away when an alarm is strong or your own rule asks for it; never system programs, the desktop or SysNet itself |
 | Full view (`sysnet-view.service`, Linux, optional) | root, with a reduced set of rights | tell your user which program owns a connection, which started commands fit a rule for intruders, and which program opened one of about 30 kinds of files with passwords or keys; hold blocked programs. It accepts no commands and opens no network port. |
 
 Nothing listens on the network. There is no account and no telemetry. Updates are looked for once a day and installed only after your click; a newer SysNet is only announced.
@@ -24,6 +27,10 @@ Nothing listens on the network. There is no account and no telemetry. Updates ar
 - **Hiding from the security watch.** A changed file of an installed package is reported although the package manager knows it, and so is a system program that suddenly runs as root. A program cannot use the name of a harmless one to listen to the microphone unseen: SysNet looks at the running file and at what it is connected to. Writing directions and control characters in names are removed.
 - **Secrets in commands.** Only commands that fit a rule are kept, and passwords, tokens and logins in them are blacked out before they leave the root service. Of watched files only the fact that they were opened is known, never the contents. Links and files of other users are not watched, so nobody can use the service to spy on others.
 - **Orders in logs.** An attacker can write into logs and choose the names of commands. They are shown as text, entries of ordinary users are not believed to come from the system, and the AI is told to treat them as data; whatever it answers, it can only propose the same few changes.
+- **Files that attack the examiner.** Every file is read in a process of its own with limits for time and memory. Archives that grow to a gigantic size, broken files and endless patterns end there.
+- **Losing your files.** A download is written down before it is moved and never overwrites another file. After a crash it is examined again and returned. The quarantine changes every byte, follows no links, and notices when a locked file was swapped.
+- **Your key and your files at VirusTotal.** The key goes only to `www.virustotal.com` and its upload address, never to another host that an answer names. File names are not sent, documents only if you allow it.
+- **Rules that hang.** Your own rules know only `*` and `|`, no regular expressions, so a slip cannot stop the watch. A rule that fires all the time becomes quiet after 20 alarms in an hour.
 - **Freezing.** Long lines, pipes and broken files do not stop the watch.
 - **Rubbish.** Answers from the network and damaged files are checked; what does not fit is left out.
 - **The AI.** It can only propose a few kinds of changes. Each is checked again and needs your click and your password.
@@ -35,8 +42,9 @@ Nothing listens on the network. There is no account and no telemetry. Updates ar
 - **Recognise every attack.** The alarms know common tools and habits. Whoever writes own tools and knows SysNet can avoid them, and some alarms will be false.
 - **See everything.** Without the full view, very short connections and the programs of other users can be missed. A blocked program that copies itself under another name gets around the block.
 - **Look into encrypted traffic.** It sees who talks to whom and how much, not what.
-- **Replace a virus scanner or a firewall.**
+- **Stop a file in the moment it is opened.** There is no driver in the kernel. New files are noticed seconds later, and unknown malware that no scanner knows can pass. Leave Microsoft Defender switched on.
+- **Replace a firewall.**
 
 ## How it is tested
 
-Every change runs on GitHub: attack tests (`tests/test_attacks.py`), a harmless rehearsal of a break-in with and without the root service (`tests/attack.py`), all other tests on Linux and Windows, a real system update, the block, kill switch, full view and internet settings on a real system, a check of the libraries for known holes, and a trial installation.
+Every change runs on GitHub: attack tests (`tests/test_attacks.py`), a harmless rehearsal of a break-in with and without the root service (`tests/attack.py`), the test virus EICAR with the real ClamAV and the real Microsoft Defender, new users, own rules, intervention and hardening with the way back (`tests/virus.py`), all other tests on Linux and Windows, a real system update, the block, kill switch, full view and internet settings on a real system, a check of the libraries for known holes, and a trial installation.

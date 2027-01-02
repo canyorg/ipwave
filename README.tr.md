@@ -893,7 +893,7 @@ Hesap yok, telemetri yok, reklam yok. Her şey senin bilgisayarında, yalnızca 
 | `whoami.ds.akahelp.net` | DNS testi |
 | `1.1.1.1` | ping |
 | kendi DNS sunucun | adreslerin adları, sabit bir popüler site listesi, ağ sahipleri (`asn.cymru.com`) |
-| `raw.githubusercontent.com`, `www.spamhaus.org` | kara listeler ve komuta sunucusu listesi, günde bir |
+| `raw.githubusercontent.com`, `www.spamhaus.org` | kara listeler, komuta sunucuları ve bilinen zararlılar, günde bir |
 | `speed.cloudflare.com` | hız testi |
 | `api.github.com` | yeni SysNet var mı? günde bir |
 | dağıtımının, Flatpak'ın, `winget`'in veya Microsoft'un sunucuları | bekleyen güncellemeler, günde bir |
@@ -930,6 +930,6 @@ sysnet --speed-test                   # terminalde hız testi
 QT_QPA_PLATFORM=offscreen python assets/screenshot.py   # bütün görselleri yeniden çizer
 ```
 
-Metinler `sysnet/i18n.py`, root parçası `sysnet/block.py`, güvenlik izleme `sysnet/persist.py`, `usb.py`, `eyes.py` ve `logins.py` dosyalarındadır. Bütün görseller örnek veri gösterir.
+Metinler `sysnet/i18n.py`, root parçası `sysnet/block.py`, virüs koruması `shield.py`, `scan.py`, `engines.py` ve `vault.py`, kurallar `rules.py`, sıkılaştırma `harden.py`, güvenlik izleme `sysnet/persist.py`, `usb.py`, `eyes.py` ve `logins.py` dosyalarındadır. Bütün görseller örnek veri gösterir.
 
-Claude ile vibe-coding yapılarak yazıldı. Bayraklar: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Ülkeler: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Haziran 2026 itibarıyla. SysNet MIT lisanslıdır.
+Claude ile vibe-coding yapılarak yazıldı. Bayraklar: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Ülkeler: [ip-location-db](https://github.com/sapics/ip-location-db) (CC0), Haziran 2026 itibarıyla. Bilinen zararlılar: Florian Roth'un [signature-base](https://github.com/Neo23x0/signature-base) listesi (Detection Rule License 1.1), her gün indirilir. SysNet MIT lisanslıdır.
