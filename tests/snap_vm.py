@@ -51,7 +51,7 @@ def main():
     say("before:", state(m))
     m.ssh(BLOCK + "snap on")
     day = news(m)["rows"][0]
-    say(news(m), m.ssh("sudo ls /boot/loader/entries; systemctl list-timers sysnet-snapshot.timer --no-pager | head -2; sudo grep -h ^options /boot/loader/entries/*sysnet*", check=False))
+    say(news(m), m.ssh("sudo ls -la /boot/loader/entries; sudo cat /boot/loader/entries/*.conf; cat /proc/cmdline; systemctl list-timers sysnet-snapshot.timer --no-pager | head -2; true"))
     assert day["kernel"] == m.ssh("uname -r")
     default = m.ssh("sudo grubby --default-kernel")
     assert day["kernel"] in default
@@ -74,6 +74,7 @@ def main():
     say(f"back (took {took:.1f} s and a restart):", state(m))
     assert m.ssh("uname -r") == day["kernel"], "an older system with a newer kernel"
     assert not m.ssh("ls /etc/broken; command -v tree", check=False) and m.ssh("cat ~/letter") == "written today" and m.ssh("findmnt -rno SOURCE /").endswith("[/root]")
+    say(m.ssh("rpm -q kernel-core; ls /etc/broken; command -v tree; cat /var/lib/sysnet/snapshots.json; true"))
     assert m.ssh("rpm -q kernel-core") == f"kernel-core-{day['kernel']}"
     assert not m.ssh("systemctl --failed --no-legend --plain", check=False), "services failed"
     assert news(m)["rows"][0]["why"] == "back" and not [x for x in news(m)["rows"] if x["id"] == news(m)["pending"]]
@@ -104,7 +105,8 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        say(type(e).__name__, str(e)[-3500:], kind="error")
+        import traceback
+        say(traceback.format_exc()[-3500:], kind="error")
         raise
     finally:
         subprocess.run(["sudo", "pkill", "-f", str(vm.HERE)])

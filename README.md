@@ -44,6 +44,7 @@
   - [Updates](#updates)
   - [Hardening](#hardening)
   - [Backup: system image, files, Drive, server, USB](#backup-system-image-files-drive-server-usb)
+  - [Go back in time: yesterday, last week, last month](#go-back-in-time-yesterday-last-week-last-month)
 - **System**
   - [Processes and live view](#processes-and-live-view)
   - [The last minute: what holds the computer back?](#the-last-minute-what-holds-the-computer-back)
@@ -69,7 +70,7 @@
 | Area | What you get |
 |---|---|
 | **Network** | Every connection with program, website, country and risk from 1 to 10 · history of 90 days · search for beaconing · latency and loss of each connection · open ports · VPN light, DNS leak test and kill switch · speed test with report · settings that speed up the internet · who got how much data · block addresses, websites and whole programs |
-| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates · **virus protection**: every download is examined in a closed folder first, ClamAV or Defender, VirusTotal with your key, quarantine, trap for ransomware · your own alarm rules · hardening with a way back · **backup** when you want it: bootable image of the whole system, all files or chosen folders, to a USB disk, a server or Google Drive, encrypted |
+| **Security** | Score out of 100 with fixes · what starts by itself, with MITRE ATT&CK numbers · who used camera and microphone · USB history with a warning about fake keyboards · wrong passwords and SSH logins · new programs · devices in your home network · **alarms for signs of a break-in**: remote-controlled shells, commands of intruders, control servers, port 4444 and the like · which program opened your password files · event log with explanations · installs updates · **virus protection**: every download is examined in a closed folder first, ClamAV or Defender, VirusTotal with your key, quarantine, trap for ransomware · your own alarm rules · hardening with a way back · **backup** when you want it: bootable image of the whole system, all files or chosen folders, to a USB disk, a server or Google Drive, encrypted · **go back in time**: the system of yesterday, last week or last month with one click |
 | **System** | Processes with disk use · live charts that name what holds the computer back · who is using a file · temperature, CPU, memory and fan as charts for 24 hours up to a year, with the programs behind every point · processor limit, also automatic · battery protection · health of the disks · what slows the start down |
 | **Overview** | Weekly summary on one page · optional AI analyst with your own key that grades the system every hour and looks for attacks in the logs |
 
@@ -147,6 +148,7 @@ Drag the panel to move it. Before you share your screen: Menu → **Hide IP**. L
 | Tell me when this or that happens | **Alarms and logs** → **My rules** |
 | Which doors could I still close? | **Security** → **Hardening** |
 | How do I get my files back after a disaster? | **Backup** |
+| An update broke the system, how do I get back to yesterday? | **Backup** → **Go back in time** |
 | How well am I protected? | **Security** |
 | Who is in my home network? | The **LAN** row |
 | What used up my data? | **Traffic report** |
@@ -644,7 +646,7 @@ What belongs to an installed package causes no notification, unless the file was
 | **Another folder** | a network drive, a second disk |
 
 - **How often:** all the time (every 15 minutes), daily, weekly or monthly, if you like at a fixed hour, or only by hand. The system image is made around 12:30. If the computer is off at that time, the backup follows as soon as it runs.
-- **Keep:** 7 daily, 4 weekly and 2 monthly backups at first. Or **three copies**: the newest, one that is up to a week old, and one that is up to five weeks old; the oldest is always at least a week old, once there has been time for it. **At most** sets a limit in GB, the oldest ones go first.
+- **Keep:** 7 daily, 4 weekly and 3 monthly backups at first. Or **three copies**: the newest, one that is up to a week old, and one that is up to five weeks old; the oldest is always at least a week old, once there has been time for it. **At most** sets a limit in GB, the oldest ones go first.
 - **How much space?** With **Smart**, ten versions need hardly more than one, because only changes are stored. With **One file each time**, every copy counts in full.
 - **Encryption** is your choice. It happens on your computer, before anything leaves it. Write the password down and keep it somewhere else: **without it nobody can bring the files back.**
 - **Getting files back:** tab **Get files back**, choose a day and a folder. Nothing is ever overwritten.
@@ -681,6 +683,35 @@ Without encryption the ISO holds everything that the system knows, password hash
 - Google Drive is reached with [rclone](https://rclone.org/drive/). Without an ID of your own you share the one of rclone, which Google slows down strongly from April 2027. Making your own is free and is explained at [rclone.org](https://rclone.org/drive/#making-your-own-client-id).
 - Backups over the internet wait while you are on a metered connection, and all of them while the battery is below 40%.
 - Once a month a small part of a smart backup is read again and checked.
+
+</details>
+
+## Go back in time: yesterday, last week, last month
+
+![Go back in time](assets/snapshots.png)
+
+**What is it?** A time machine for the system. Once a day SysNet remembers its state; with btrfs that takes a second.
+
+**What is it for?** An update, a driver or a wrong download broke something, or malware was found that settled in days ago.
+
+**How to use it.** Menu → **Backup** → **Go back in time** → **Switch on**. When you need it: choose a day, **Go back to this day**, restart. That takes as long as a restart.
+
+| | |
+|---|---|
+| **Goes back** | programs, updates, drivers, settings and passwords of the system, and everything under `/var`, such as databases and virtual machines |
+| **Stays** | your personal files in `/home`, and the images that SysNet made |
+| **Is kept** | 7 days, 4 weeks and 3 months, also the last 3 states from before an update installed with SysNet. What you remember by hand stays until you delete it. |
+
+- **Changed your mind?** The system that you leave is kept as well (**before going back**). Choose it to return.
+- **The system does not start at all?** Press Esc or hold Shift while the computer starts. In the menu you find entries such as **SysNet: system of 2027-01-02 12:00**. If that day is fine, open SysNet and go back to it for good.
+- **Space:** nothing at first, then only what changes. Below 20 GB of free space (a tenth on small disks) the oldest states go by themselves.
+
+<details><summary><b>What it cannot do</b></summary>
+
+- **It is no backup.** Everything lies on the same disk. If the disk dies or an attacker with root rights deletes it, it is gone. Keep your backups.
+- **Malware can also sit in `/home`,** for example in the autostart of your desktop. Going back does not touch it. Look into **Security watch** → **Starts by itself** afterwards, and get your files from before that day out of the backup if in doubt.
+- **Needs btrfs with volumes,** which is what Fedora sets up. Systems with snapper (openSUSE) already have something like it and are left alone.
+- **How it is tested:** on GitHub a real Fedora gets a new kernel, loses the old one, is broken on purpose, goes back, and has to run as before, also by way of the start menu ([test](tests/snap_vm.py)).
 
 </details>
 
@@ -876,6 +907,7 @@ Above it stands a **grade** from 0 to 100 with the reasons, an answer to the que
 | Hardening | ✓ | ✓ |
 | Backup of files | ✓ | ✓, encrypted with **Smart** |
 | Image of the whole system | ✓ one bootable ISO, Fedora tested | the system image of Windows itself, started by you |
+| Go back to the system of an earlier day | ✓ on btrfs, as Fedora sets it up | opens System Restore |
 | Processes, CPU and memory over time, disks | ✓ | ✓ |
 | Temperature and fan | ✓, if the computer reveals them | – |
 | Processor limit | ✓ | ✓ |
@@ -901,6 +933,7 @@ The window runs as you. On Linux it asks for the password only when something ha
 | Hardening | About 20 settings of the kernel, set again after every start; what was there before is written down and comes back |
 | Install programs for backups | The packages `restic`, `rclone` and `gnupg`; for the system image `rear` and the tools it needs for an ISO |
 | Image of the system | The service `sysnet-image` and its timer make the ISO in `/var/lib/sysnet-image` and hand it to your user |
+| Go back in time | The service `sysnet-snapshot` and its timer make a btrfs snapshot of the system once a day, where only root can reach it, and write up to 3 entries into the start menu |
 
 `bash install.sh --uninstall` takes all of it back.
 

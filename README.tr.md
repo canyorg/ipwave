@@ -44,6 +44,7 @@
   - [Güncellemeler](#güncellemeler)
   - [Sıkılaştırma](#sıkılaştırma)
   - [Yedekleme: sistem imajı, dosyalar, Drive, sunucu, USB](#yedekleme-sistem-imajı-dosyalar-drive-sunucu-usb)
+  - [Zamanda geri dön: dün, geçen hafta, geçen ay](#zamanda-geri-dön-dün-geçen-hafta-geçen-ay)
 - **Sistem**
   - [Prosesler ve canlı görünüm](#prosesler-ve-canlı-görünüm)
   - [Son dakika: bilgisayarı ne zorluyor?](#son-dakika-bilgisayarı-ne-zorluyor)
@@ -69,7 +70,7 @@
 | Alan | Neler var |
 |---|---|
 | **Ağ** | Her bağlantı; programı, sitesi, ülkesi ve 1-10 arası risk puanıyla · 90 günlük geçmiş · beaconing araması · bağlantı başına gecikme ve kayıp · açık kapılar · VPN ışığı, DNS sızıntı testi ve kill switch · raporlu hız testi · interneti hızlandıran ayarlar · kime ne kadar veri gittiği · adres, site ve program bloklama |
-| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma · **virüs koruması**: her indirme önce kapalı bir klasörde incelenir, ClamAV veya Defender, kendi anahtarınla VirusTotal, karantina, fidye yazılımı tuzağı · kendi alarm kuralların · geri alınabilir sıkılaştırma · istersen **yedekleme**: tüm sistemin açılabilir imajı, tüm dosyalar veya seçtiğin klasörler; USB diske, sunucuya veya Google Drive'a, şifreli |
+| **Güvenlik** | 100 üzerinden puan ve düzeltmeler · kendiliğinden başlayanlar, MITRE ATT&CK numarasıyla · kamerayı ve mikrofonu kimin kullandığı · USB geçmişi ve sahte klavye uyarısı · yanlış şifreler ve SSH girişleri · yeni programlar · ev ağındaki cihazlar · **sızma işaretleri için alarmlar**: uzaktan yönetilen kabuk, saldırgan komutları, komuta sunucuları, 4444 gibi portlar · şifre dosyalarını hangi programın açtığı · açıklamalı olay günlüğü · güncellemeleri kurma · **virüs koruması**: her indirme önce kapalı bir klasörde incelenir, ClamAV veya Defender, kendi anahtarınla VirusTotal, karantina, fidye yazılımı tuzağı · kendi alarm kuralların · geri alınabilir sıkılaştırma · istersen **yedekleme**: tüm sistemin açılabilir imajı, tüm dosyalar veya seçtiğin klasörler; USB diske, sunucuya veya Google Drive'a, şifreli · **zamanda geri dönme**: tek tıkla dünkü, geçen haftaki veya geçen ayki sistem |
 | **Sistem** | Disk kullanımıyla prosesler · bilgisayarı neyin zorladığını söyleyen canlı grafikler · dosyayı kimin kullandığı · 24 saatten bir yıla sıcaklık, CPU, RAM ve fan grafikleri; her noktanın arkasındaki programlarla · işlemci sınırı, istersen otomatik · pil koruması · disk sağlığı · açılışı neyin yavaşlattığı |
 | **Özet** | Tek sayfalık haftalık özet · istersen kendi anahtarınla her saat sisteme not veren ve günlüklerde saldırı arayan yapay zekâ analisti |
 
@@ -147,6 +148,7 @@ Paneli sürükleyerek taşıyabilirsin. Ekranını paylaşmadan önce: Menü →
 | Şu olunca bana haber ver | **Alarmlar ve günlükler** → **Kurallarım** |
 | Hangi kapıları daha kapatabilirim? | **Güvenlik** → **Sıkılaştırma** |
 | Bir felaketten sonra dosyalarımı nasıl geri alırım? | **Yedekleme** |
+| Güncelleme sistemi bozdu, düne nasıl dönerim? | **Yedekleme** → **Düne dön** |
 | Ne kadar korunuyorum? | **Güvenlik** |
 | Ev ağımda kim var? | **LAN** satırı |
 | İnternet paketimi ne bitirdi? | **Trafik raporu** |
@@ -644,7 +646,7 @@ Kurulu bir pakete ait olanlar için bildirim gelmez; ama dosya sonradan değişt
 | **Başka klasör** | ağ diski, ikinci disk |
 
 - **Ne sıklıkta:** sürekli (15 dakikada bir), günlük, haftalık veya aylık; istersen belli bir saatte ya da yalnızca elle. Sistem imajı 12:30 civarında alınır. Bilgisayar o saatte kapalıysa yedek, açılınca alınır.
-- **Sakla:** başta 7 günlük, 4 haftalık ve 2 aylık yedek. Ya da **3 kopya**: en yeni, en çok bir haftalık ve en çok beş haftalık; yeterince zaman geçince en eskisi her zaman en az bir haftalıktır. **En çok** ile GB sınırı koyarsın, önce en eskiler silinir.
+- **Sakla:** başta 7 günlük, 4 haftalık ve 3 aylık yedek. Ya da **3 kopya**: en yeni, en çok bir haftalık ve en çok beş haftalık; yeterince zaman geçince en eskisi her zaman en az bir haftalıktır. **En çok** ile GB sınırı koyarsın, önce en eskiler silinir.
 - **Ne kadar yer?** **Akıllı** yöntemde on sürüm bir sürümden pek fazla yer tutmaz, çünkü yalnızca değişenler saklanır. **Her seferinde tek dosya** yönteminde her kopya tam yer kaplar.
 - **Şifreleme** senin seçimin. Dosyalar bilgisayarından çıkmadan önce şifrelenir. Şifreyi bir yere yaz ve başka yerde sakla: **onsuz dosyaları kimse geri getiremez.**
 - **Geri alma:** **Geri yükle** sekmesinde bir gün ve bir klasör seç. Hiçbir şeyin üzerine yazılmaz.
@@ -681,6 +683,35 @@ ISO, [Relax-and-Recover](https://relax-and-recover.org) ile yapılır. Bu bölü
 - Google Drive'a [rclone](https://rclone.org/drive/) ile bağlanılır. Kendi ID'n yoksa rclone'un ortak ID'si kullanılır; Google onu Nisan 2027'den itibaren çok yavaşlatacak. Kendi ID'ni almak ücretsizdir, [rclone.org](https://rclone.org/drive/#making-your-own-client-id) anlatıyor.
 - Kotalı bağlantıdayken internet üzerinden yedekleme bekler; pil %40'ın altındayken hepsi bekler.
 - Akıllı yedeğin küçük bir bölümü ayda bir yeniden okunup kontrol edilir.
+
+</details>
+
+## Zamanda geri dön: dün, geçen hafta, geçen ay
+
+![Düne dön](assets/snapshots.tr.png)
+
+**Nedir?** Sistem için zaman makinesi. SysNet her gün sistemin durumunu hatırlar; btrfs ile bu bir saniye sürer.
+
+**Ne işe yarar?** Bir güncelleme, sürücü veya yanlış bir indirme bir şeyi bozduğunda ya da günler önce yerleşmiş bir zararlı bulunduğunda.
+
+**Nasıl kullanılır?** Menü → **Yedekleme** → **Düne dön** → **Aç**. Gerektiğinde bir gün seç, **Bu güne dön**'e bas ve yeniden başlat. Bir yeniden başlatma kadar sürer.
+
+| | |
+|---|---|
+| **Geri döner** | programlar, güncellemeler, sürücüler, ayarlar, sistem parolaları ve `/var` altındaki her şey (veritabanları, sanal makineler gibi) |
+| **Olduğu gibi kalır** | `/home` içindeki kişisel dosyaların ve SysNet'in aldığı imajlar |
+| **Saklanır** | 7 gün, 4 hafta ve 3 ay; ayrıca SysNet ile kurulan güncellemelerden önceki son 3 durum. Elle kaydettiğin sen silene kadar kalır. |
+
+- **Vazgeçtin mi?** Bıraktığın sistem de saklanır (**geri dönmeden önce**). Onu seçip geri gelirsin.
+- **Sistem hiç açılmıyor mu?** Bilgisayar açılırken Esc'e bas veya Shift'i basılı tut. Menüde **SysNet: system of 2027-01-02 12:00** gibi satırlar vardır. O gün sorunsuzsa SysNet'i aç ve kalıcı olarak ona dön.
+- **Yer:** başta hiç, sonra yalnızca değişenler kadar. Boş yer 20 GB'ın altına inince (küçük disklerde onda biri) en eskiler kendiliğinden silinir.
+
+<details><summary><b>Neyi yapamaz?</b></summary>
+
+- **Yedek değildir.** Her şey aynı diskte durur. Disk bozulursa veya root yetkili bir saldırgan silerse gider. Yedeklerini bırakma.
+- **Zararlı `/home` içinde de olabilir,** örneğin masaüstünün otomatik başlatmasında. Geri dönmek ona dokunmaz. Sonra **Güvenlik izleme** → **Kendiliğinden başlayanlar**'a bak; şüphen varsa dosyalarını o günden önceki yedekten al.
+- **Bölümlü btrfs ister;** Fedora böyle kurar. Snapper kullanan sistemlerde (openSUSE) benzeri zaten vardır, onlara dokunmaz.
+- **Nasıl test ediliyor?** GitHub'da gerçek bir Fedora yeni çekirdek alır, eskisini kaybeder, bilerek bozulur, geri döner ve eskisi gibi çalışması gerekir; açılış menüsünden de denenir ([test](tests/snap_vm.py)).
 
 </details>
 
@@ -876,6 +907,7 @@ En üstte nedenleriyle birlikte 0-100 arası bir **sistem notu**, **Saldırı va
 | Sıkılaştırma | ✓ | ✓ |
 | Dosya yedekleme | ✓ | ✓, şifreleme **Akıllı** ile |
 | Tüm sistemin imajı | ✓ açılabilir tek ISO, Fedora'da test edildi | Windows'un kendi sistem görüntüsü, sen başlatırsın |
+| Eski bir günün sistemine dönme | ✓ btrfs'te, Fedora'nın kurduğu düzende | Sistem Geri Yükleme'yi açar |
 | Prosesler, CPU ve RAM geçmişi, diskler | ✓ | ✓ |
 | Sıcaklık ve fan | ✓, bilgisayar bildiriyorsa | – |
 | İşlemci sınırı | ✓ | ✓ |
@@ -901,6 +933,7 @@ Pencere senin yetkinle çalışır. Linux'ta yalnızca sistemde bir şey değiş
 | Sıkılaştırma | Çekirdeğin yaklaşık 20 ayarı, her açılışta yeniden yazılır; eski değerler saklanır ve geri gelir |
 | Yedekleme programlarını kurma | `restic`, `rclone` ve `gnupg` paketleri; sistem imajı için `rear` ve ISO için gereken araçlar |
 | Sistem imajı | `sysnet-image` servisi ve zamanlayıcısı ISO'yu `/var/lib/sysnet-image` içinde hazırlar ve senin kullanıcına verir |
+| Düne dön | `sysnet-snapshot` servisi ve zamanlayıcısı her gün sistemin btrfs anlık görüntüsünü yalnızca root'un ulaşabildiği yere alır ve açılış menüsüne en çok 3 satır ekler |
 
 `bash install.sh --uninstall` hepsini geri alır.
 

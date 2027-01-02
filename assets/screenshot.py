@@ -326,6 +326,18 @@ def backup_shots(w: A.Panel, end: str):
     qt.processEvents()
     grab(x).save(str(OUT / f"backup{end}.png"))
     x.close()
+    from sysnet import snappage
+    rows = [{"id": time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(t)), "at": t, "why": why, "kernel": kernel} for days, why, kernel in (
+        (0.1, "update", "6.17.8-300.fc43"), (0.6, "auto", "6.17.8-300.fc43"), (1.6, "auto", "6.17.8-300.fc43"), (2.6, "auto", "6.17.7-300.fc43"), (8.6, "auto", "6.17.7-300.fc43"), (15.6, "auto", "6.17.6-300.fc43"), (33.6, "auto", "6.17.4-300.fc43"), (64.6, "auto", "6.17.1-300.fc43")) for t in (now - days * 86400,)]
+    snappage.news = lambda: {"rows": rows, "state": "", "pending": ""}
+    A.block.snap_able = lambda: ""
+    x = BackupWindow(w, 2)
+    x._tick.stop()
+    x.resize(1000, 520)
+    x.snaps.table.selectRow(2)
+    qt.processEvents()
+    grab(x).save(str(OUT / f"snapshots{end}.png"))
+    x.close()
     d = PlanDialog(w, {**w.plans.data[1], "secret": True}, "")
     d.resize(800, 760)
     d.show()
@@ -440,7 +452,7 @@ def panel(lang: str) -> A.Panel:
 
 
 A.block.supported = lambda: True
-A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"}, "hard": {}, "image": {"every": "weekly", "home": True, "user": 1000},
+A.block.read_options = lambda: {"view": 1000, "kill": ["wg0"], "apps": [{"path": "/home/anna/.cache/updater", "until": None}], "cpu": None, "charge": 80, "off": ["ModemManager.service"], "net": {"wifi": "on"}, "hard": {}, "image": {"every": "weekly", "home": True, "user": 1000}, "snap": True,
                                 "auto": {"battery": 60, "plugged": 100, "hot": 60}}
 A.block.cpu_now = lambda: 60
 A.block.charge_now = lambda: 80

@@ -2864,7 +2864,7 @@ TEXTS = {
                  "Wenn das System gar nicht startet: Drücke beim Start Esc oder halte Umschalt gedrückt und wähle einen Eintrag „SysNet: system of …“.",
                  "Если система совсем не запускается: при включении нажмите Esc или удерживайте Shift и выберите пункт «SysNet: system of …»."),
     "sn_on": ("Switch on", "Aç", "Einschalten", "Включить"),
-    "sn_off": ("Switch off", "Kapat", "Ausschalten", "Выключить"),
+    "sn_off": ("Switch off", "Özelliği kapat", "Ausschalten", "Выключить"),
     "sn_now": ("Remember now", "Şimdi kaydet", "Jetzt merken", "Запомнить сейчас"),
     "sn_go": ("Go back to this day…", "Bu güne dön…", "Zu diesem Tag zurück…", "Вернуться к этому дню…"),
     "sn_restart": ("Restart", "Yeniden başlat", "Neu starten", "Перезагрузить"),

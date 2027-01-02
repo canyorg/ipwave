@@ -44,6 +44,7 @@
   - [Updates](#updates)
   - [Härtung](#härtung)
   - [Backup: Systemabbild, Dateien, Drive, Server, USB](#backup-systemabbild-dateien-drive-server-usb)
+  - [Zurück in der Zeit: gestern, letzte Woche, letzter Monat](#zurück-in-der-zeit-gestern-letzte-woche-letzter-monat)
 - **System**
   - [Prozesse und Live-Ansicht](#prozesse-und-live-ansicht)
   - [Die letzte Minute: Was bremst den Computer?](#die-letzte-minute-was-bremst-den-computer)
@@ -69,7 +70,7 @@
 | Bereich | Was du bekommst |
 |---|---|
 | **Netzwerk** | Jede Verbindung mit Programm, Website, Land und Risiko von 1 bis 10 · Verlauf über 90 Tage · Suche nach Beaconing · Latenz und Verlust jeder Verbindung · offene Ports · VPN-Licht, DNS-Leck-Test und Kill-Switch · Speedtest mit Bericht · Einstellungen, die das Internet beschleunigen · wer wie viele Daten bekam · Adressen, Websites und ganze Programme blockieren |
-| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren · **Virenschutz**: jeder Download wird zuerst in einem geschlossenen Ordner geprüft, ClamAV oder Defender, VirusTotal mit deinem Schlüssel, Quarantäne, Falle für Erpressungstrojaner · eigene Alarmregeln · Härtung mit Rückweg · **Backup**, wenn du willst: startfähiges Abbild des ganzen Systems, alle Dateien oder ausgewählte Ordner, auf eine USB-Platte, einen Server oder zu Google Drive, verschlüsselt |
+| **Sicherheit** | Bewertung bis 100 mit Abhilfe · was von selbst startet, mit Nummern aus MITRE ATT&CK · wer Kamera und Mikrofon benutzt hat · USB-Verlauf mit Warnung vor falschen Tastaturen · falsche Passwörter und SSH-Anmeldungen · neue Programme · Geräte im Heimnetz · **Alarme bei Zeichen eines Einbruchs**: ferngesteuerte Shells, Befehle von Eindringlingen, Steuerserver, Ports wie 4444 · welches Programm deine Passwortdateien geöffnet hat · Ereignisprotokoll mit Erklärungen · Updates installieren · **Virenschutz**: jeder Download wird zuerst in einem geschlossenen Ordner geprüft, ClamAV oder Defender, VirusTotal mit deinem Schlüssel, Quarantäne, Falle für Erpressungstrojaner · eigene Alarmregeln · Härtung mit Rückweg · **Backup**, wenn du willst: startfähiges Abbild des ganzen Systems, alle Dateien oder ausgewählte Ordner, auf eine USB-Platte, einen Server oder zu Google Drive, verschlüsselt · **zurück in der Zeit**: das System von gestern, letzter Woche oder letztem Monat mit einem Klick |
 | **System** | Prozesse mit Laufwerksnutzung · Live-Diagramme, die sagen, was den Computer bremst · wer eine Datei benutzt · Temperatur, CPU, RAM und Lüfter als Diagramme von 24 Stunden bis zu einem Jahr, mit den Programmen hinter jedem Punkt · Prozessorgrenze, auch automatisch · Akkuschutz · Zustand der Laufwerke · was den Start bremst |
 | **Überblick** | Wochenübersicht auf einer Seite · auf Wunsch ein KI-Analyst mit deinem eigenen Schlüssel, der das System stündlich benotet und in den Protokollen nach Angriffen sucht |
 
@@ -147,6 +148,7 @@ Zieh das Fenster mit der Maus, um es zu verschieben. Bevor du deinen Bildschirm 
 | Sag mir Bescheid, wenn dies oder das passiert | **Alarme und Protokolle** → **Meine Regeln** |
 | Welche Türen könnte ich noch schließen? | **Sicherheit** → **Härtung** |
 | Wie bekomme ich nach einem Unglück meine Dateien zurück? | **Backup** |
+| Ein Update hat das System zerstört, wie komme ich zurück zu gestern? | **Backup** → **Zurück zu gestern** |
 | Wie gut bin ich geschützt? | **Sicherheit** |
 | Wer ist in meinem Heimnetz? | Die Zeile **LAN** |
 | Was hat mein Datenvolumen verbraucht? | **Verkehrsbericht** |
@@ -644,7 +646,7 @@ Was zu einem installierten Paket gehört, löst keine Meldung aus, es sei denn, 
 | **Anderer Ordner** | ein Netzlaufwerk, eine zweite Platte |
 
 - **Wie oft:** laufend (alle 15 Minuten), täglich, wöchentlich oder monatlich, auf Wunsch zu einer festen Stunde, oder nur von Hand. Das Systemabbild entsteht gegen 12:30. Ist der Computer dann aus, folgt das Backup, sobald er läuft.
-- **Behalten:** anfangs 7 tägliche, 4 wöchentliche und 2 monatliche Backups. Oder **drei Kopien**: die neueste, eine bis zu einer Woche alte und eine bis zu fünf Wochen alte; nach der Anlaufzeit ist die älteste immer mindestens eine Woche alt. **Höchstens** setzt eine Grenze in GB, die ältesten gehen zuerst.
+- **Behalten:** anfangs 7 tägliche, 4 wöchentliche und 3 monatliche Backups. Oder **drei Kopien**: die neueste, eine bis zu einer Woche alte und eine bis zu fünf Wochen alte; nach der Anlaufzeit ist die älteste immer mindestens eine Woche alt. **Höchstens** setzt eine Grenze in GB, die ältesten gehen zuerst.
 - **Wie viel Platz?** Mit **Schlau** brauchen zehn Versionen kaum mehr als eine, weil nur Änderungen gespeichert werden. Mit **Jedes Mal eine Datei** zählt jede Kopie voll.
 - **Verschlüsselung** ist deine Wahl. Sie passiert auf deinem Computer, bevor etwas ihn verlässt. Schreib das Passwort auf und bewahre es woanders auf: **Ohne es bringt niemand die Dateien zurück.**
 - **Dateien zurückholen:** Reiter **Zurückholen**, Tag und Ordner wählen. Nie wird etwas überschrieben.
@@ -681,6 +683,35 @@ Ohne Verschlüsselung enthält die ISO alles, was das System weiß, auch Passwor
 - Google Drive wird mit [rclone](https://rclone.org/drive/) erreicht. Ohne eigene ID teilst du dir die von rclone, die Google ab April 2027 stark bremst. Eine eigene ist kostenlos und wird auf [rclone.org](https://rclone.org/drive/#making-your-own-client-id) erklärt.
 - Backups über das Internet warten bei einer getakteten Verbindung, und alle warten, solange der Akku unter 40 % ist.
 - Einmal im Monat wird ein kleiner Teil eines schlauen Backups wieder gelesen und geprüft.
+
+</details>
+
+## Zurück in der Zeit: gestern, letzte Woche, letzter Monat
+
+![Zurück zu gestern](assets/snapshots.de.png)
+
+**Was ist das?** Eine Zeitmaschine für das System. Einmal am Tag merkt sich SysNet seinen Zustand; mit btrfs dauert das eine Sekunde.
+
+**Wozu?** Ein Update, ein Treiber oder ein falscher Download hat etwas zerstört, oder es wurde Schadsoftware gefunden, die sich vor Tagen eingenistet hat.
+
+**So geht es.** Menü → **Backup** → **Zurück zu gestern** → **Einschalten**. Wenn du es brauchst: Tag wählen, **Zu diesem Tag zurück**, neu starten. Das dauert so lange wie ein Neustart.
+
+| | |
+|---|---|
+| **Geht zurück** | Programme, Updates, Treiber, Einstellungen und Passwörter des Systems und alles unter `/var`, etwa Datenbanken und virtuelle Maschinen |
+| **Bleibt** | deine persönlichen Dateien in `/home` und die Abbilder, die SysNet gemacht hat |
+| **Wird behalten** | 7 Tage, 4 Wochen und 3 Monate, dazu die letzten 3 Stände vor einem Update, das mit SysNet installiert wurde. Was du von Hand merkst, bleibt, bis du es löschst. |
+
+- **Anders überlegt?** Auch das System, das du verlässt, wird aufgehoben (**vor dem Zurückgehen**). Wähle es, um wiederzukommen.
+- **Das System startet gar nicht?** Drücke beim Start Esc oder halte Umschalt gedrückt. Im Menü stehen Einträge wie **SysNet: system of 2027-01-02 12:00**. Ist dieser Tag in Ordnung, öffne SysNet und geh endgültig zu ihm zurück.
+- **Platz:** anfangs keiner, dann nur, was sich ändert. Unter 20 GB freiem Platz (bei kleinen Platten ein Zehntel) gehen die ältesten Stände von selbst.
+
+<details><summary><b>Was es nicht kann</b></summary>
+
+- **Es ist kein Backup.** Alles liegt auf derselben Platte. Geht sie kaputt oder löscht es ein Angreifer mit Root-Rechten, ist es weg. Behalte deine Backups.
+- **Schadsoftware kann auch in `/home` sitzen,** etwa im Autostart deines Desktops. Das Zurückgehen ändert daran nichts. Sieh danach in der **Sicherheitsüberwachung** → **Startet von selbst** nach, und hol im Zweifel deine Dateien von vor diesem Tag aus dem Backup.
+- **Braucht btrfs mit Volumes,** so wie Fedora es einrichtet. Systeme mit Snapper (openSUSE) haben schon etwas Ähnliches und werden nicht angefasst.
+- **So wird es getestet:** Auf GitHub bekommt ein echtes Fedora einen neuen Kernel, verliert den alten, wird absichtlich zerstört, geht zurück und muss laufen wie vorher, auch über das Startmenü ([Test](tests/snap_vm.py)).
 
 </details>
 
@@ -876,6 +907,7 @@ Ganz oben stehen eine **Note** von 0 bis 100 mit Begründung, die Antwort auf di
 | Härtung | ✓ | ✓ |
 | Backup von Dateien | ✓ | ✓, verschlüsselt mit **Schlau** |
 | Abbild des ganzen Systems | ✓ eine startfähige ISO, mit Fedora getestet | das Systemabbild von Windows selbst, von dir gestartet |
+| Zurück zum System eines früheren Tages | ✓ mit btrfs, wie Fedora es einrichtet | öffnet die Systemwiederherstellung |
 | Prozesse, CPU und RAM im Verlauf, Laufwerke | ✓ | ✓ |
 | Temperatur und Lüfter | ✓, wenn der Rechner sie verrät | – |
 | Prozessorgrenze | ✓ | ✓ |
@@ -901,6 +933,7 @@ Das Fenster läuft mit deinen Rechten. Unter Linux fragt es nur dann nach dem Pa
 | Härtung | Rund 20 Einstellungen des Kernels, nach jedem Start neu gesetzt; die alten Werte werden notiert und kommen zurück |
 | Programme für Backups installieren | Die Pakete `restic`, `rclone` und `gnupg`; für das Systemabbild `rear` und die Werkzeuge für eine ISO |
 | Abbild des Systems | Der Dienst `sysnet-image` und sein Timer erstellen die ISO in `/var/lib/sysnet-image` und übergeben sie deinem Benutzer |
+| Zurück zu gestern | Der Dienst `sysnet-snapshot` und sein Timer machen einmal am Tag einen btrfs-Schnappschuss des Systems, an einem Ort, den nur root erreicht, und schreiben bis zu 3 Einträge ins Startmenü |
 
 `bash install.sh --uninstall` nimmt alles zurück.
 
