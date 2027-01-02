@@ -218,9 +218,13 @@ jobs:
         if: matrix.python == '3.14'
         run: |
           sudo apt-mark hold $(dpkg-query -W -f '${Package}\n') > /dev/null      # everything but one, or it takes half an hour
-          one=$(apt list --upgradable 2>/dev/null | grep -oP '^(curl|jq|libc-bin|tzdata|openssl|perl-base|vim-common|tar|sudo|wget)(?=/)' | head -1)
+          one=
+          for p in $(apt list --upgradable 2>/dev/null | cut -d/ -f1 | tail -n +2); do      # one that needs none of the others
+            sudo apt-mark unhold "$p" > /dev/null
+            if apt-get -s upgrade 2>/dev/null | grep -q "^Inst $p "; then one=$p; break; fi
+            sudo apt-mark hold "$p" > /dev/null
+          done
           echo "::notice::will update: ${one:-nothing}"
-          test -z "$one" || sudo apt-mark unhold "$one"
           before=$(test -z "$one" || dpkg-query -W -f '${Version}' "$one")
           sudo /usr/bin/python3 -I sysnet/block.py update
           test -z "$one" || { after=$(dpkg-query -W -f '${Version}' "$one"); echo "::notice::$one $before -> $after"; test "$before" != "$after"; }
