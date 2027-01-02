@@ -130,7 +130,7 @@ def main():
             break
     if state.get("state") != "done":
         raise RuntimeError(f"{state}\n" + m.ssh("sudo journalctl -u sysnet-image --no-pager | tail -20; sudo sh -c 'tail -c 1500 /var/log/rear/*.log'", check=False))
-    say(f"image made in {time.time() - began:.0f} s:", state, m.ssh("ls -l /var/lib/sysnet-image/out; test ! -e /var/lib/sysnet-image/work && echo clean; rear --version; sudo ausearch -m avc -ts boot 2>/dev/null | grep -c denied"))
+    say(f"image made in {time.time() - began:.0f} s:", state, m.ssh("ls -l /var/lib/sysnet-image/out; test ! -e /var/lib/sysnet-image/work && echo clean; rear --version; sudo ausearch -m avc -ts boot 2>/dev/null | grep -c denied || true"))
     iso = HERE / "system.iso"
     subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "anna@127.0.0.1:/var/lib/sysnet-image/out/" + state["name"], iso], check=True)
     before = m.ssh("sudo sha256sum /etc/passwd /etc/shadow /etc/proof.conf | sha256sum; rpm -qa | sort | sha256sum")

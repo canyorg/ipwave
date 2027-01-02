@@ -52,7 +52,7 @@ class Trouble(Exception):
     """key of a text: bk_e_<key>; detail: what the program said"""
 
     def __init__(self, key: str, detail=""):
-        super().__init__(key)
+        super().__init__(f"{key}: {detail}")
         self.key, self.detail = key, clean(detail, 300)
 
 
@@ -389,9 +389,9 @@ class Work:
         extra = []
         if self.p["place"] == SSH:
             w = self.p["where"]                                    # restic's own way to call ssh, with our careful options
-            extra = ["-o", "sftp.command=" + " ".join([f'"{find("ssh")}"' if WIN else find("ssh"), *self.ssh_options(), "-p", str(w["port"]), "-l", w["user"], w["host"], "-s", "sftp"])]
+            extra = ["-o", "sftp.command=" + " ".join([quoted(find("ssh")), *self.ssh_options(), "-p", str(w["port"]), "-l", w["user"], w["host"], "-s", "sftp"])]
         if self.p["place"] == DRIVE:
-            extra = ["-o", f"rclone.program={find('rclone')}"]
+            extra = ["-o", "rclone.program=" + quoted(find("rclone"))]
         return call([find("restic"), *extra, *args], {"RESTIC_REPOSITORY": self.repository(), "RESTIC_PASSWORD": self.password, "RESTIC_CACHE_DIR": str(cache), "RCLONE_CONFIG": str(rclone_file(self.folder)), "RESTIC_PROGRESS_FPS": "1"},
                     timeout=timeout, cancel=self.cancel, each=each)
 
@@ -437,7 +437,7 @@ class Work:
             for name, rows in lists.items():
                 Path(tmp, name).write_text("\n".join(rows) + "\n", encoding="utf-8", errors="surrogateescape")
             code, _, said = self.restic("backup", "--json", "--host", host_name(), "--tag", self.tag, "--files-from-verbatim", os.path.join(tmp, "from"), "--exclude-file", os.path.join(tmp, "without"), "--exclude-caches",
-                                        *(["--one-file-system"] if p["what"] == ALL else []), timeout=7 * 86400, each=each)
+                                        *(["--one-file-system"] if p["what"] == ALL and not WIN else []), timeout=7 * 86400, each=each)
         if code not in (0, 3):                                     # 3: some files could not be read
             raise self.judge(code, said)
         self.unread = sum('"item"' in x or "error:" in x.lower() for x in said.splitlines()) if code == 3 else 0
@@ -779,7 +779,7 @@ class Work:
         try:
             if path.endswith(".zip"):
                 with zipfile.ZipFile(path) as z:
-                    z.extractall(where)                            # cuts off .. and absolute paths by itself
+                    z.extractall(where)                            # nosec B202: cuts off .. and absolute paths by itself
                 os.unlink(path)
             elif path.endswith(".tar.gz"):
                 with tarfile.open(path) as t:
@@ -787,6 +787,11 @@ class Work:
                 os.unlink(path)
         except (zipfile.BadZipFile, tarfile.TarError, EOFError) as e:
             raise Trouble("damaged", str(e)) from None
+
+
+def quoted(program: str) -> str:
+    """For an option of restic that holds a command line; a backslash has a meaning of its own there"""
+    return '"' + program.replace("\\", "/") + '"' if WIN else program
 
 
 def last(text: str) -> str:

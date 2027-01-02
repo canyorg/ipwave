@@ -481,7 +481,8 @@ def test_every_choice_shows_only_its_own_fields(panel, monkeypatch):
     A.T.set("en")
 
 
-def test_the_image_asks_the_root_part(panel):
+def test_the_image_asks_the_root_part(panel, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name, path=None: "/usr/sbin/" + name)
     p = panel.save_backup({"what": "image", "way": "single", "place": "usb", "on": True, "every": "weekly", "secret": False, "where": {"uuid": "1234-ABCD"}})
     if backup.LINUX:
         assert asked == [("image", "weekly", "home", str(os.getuid()))]
