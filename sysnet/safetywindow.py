@@ -192,8 +192,14 @@ class SafetyWindow(QDialog):
         row.addWidget(self.fix)
         row.addWidget(self.command)
         row.addStretch()
+        self.active = QLabel()
+        self.active.setWordWrap(True)
+        self.active.setTextFormat(Qt.TextFormat.RichText)
+        self.active.setStyleSheet("background: #10141c; border: 1px solid #222a39; border-radius: 7px; padding: 9px;")
+        self.active.linkActivated.connect(lambda where: {"protection": self.panel.show_protection, "backup": self.panel.show_backup}.get(where, lambda: self.panel.show_protection(3))())
         box = QVBoxLayout(page)
         box.addLayout(top)
+        box.addWidget(self.active)
         box.addWidget(self.table)
         box.addWidget(self.how)
         box.addLayout(row)
@@ -207,6 +213,9 @@ class SafetyWindow(QDialog):
         self.verdict.setText(T["score_wait"] if n is None else T["score_good" if n >= 80 else "score_mid" if n >= 55 else "score_bad"])
         self.again.setEnabled(not busy)
         self.again.setText(T["score_wait"] if busy else T["check_again"])
+        colors = {"good": A.GOOD, "mid": A.MAYBE, "bad": A.WARN, "off": A.DIM}
+        self.active.setText(" &nbsp;&nbsp; ".join(f"<span style='white-space:nowrap'><span style='color:{colors[state].name()}'>●</span> <a href='{name}' style='color:#c9d3e0; text-decoration:none'>{html.escape(T['gd_' + name])}:</a> "
+                                                  f"<span style='color:{colors[state].name()}'>{html.escape(text)}</span></span>" for name, state, text in self.panel.guards()))
         chosen = self.selected_check()
         rows = []
         for c in self.checks:

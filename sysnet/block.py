@@ -141,7 +141,7 @@ FREE = "sysnet-free"                        # for programs whose own group is go
 NEEDED = re.compile(r"/usr/(lib|lib64|libexec)/systemd/|/(systemd|init|NetworkManager|dbus-daemon|dbus-broker|"
                     r"dbus-broker-launch|pkexec|polkitd|sudo)$")
 ADAPTER = re.compile(r"[A-Za-z0-9_.-]{1,15}")
-NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}, "hard": {}}
+NOTHING = {"view": None, "kill": [], "apps": [], "cpu": None, "auto": None, "charge": None, "off": [], "net": {}, "hard": {}, "image": None}
 # Settings for a faster internet. "net" holds each one that is on, together with what was there before.
 TUNING = ("wifi", "buffers", "bbr", "mtu")
 # Settings of the kernel that make an attack harder: {group: {file below /proc/sys: (value to set, values that are good as they are)}}
@@ -186,6 +186,10 @@ def is_before(name: str, x) -> bool:
     return isinstance(x, str) and bool(re.fullmatch({"wifi": "on|off", "bbr": "[a-z0-9_-]{1,15}", "mtu": "[012]"}[name], x))
 
 
+def is_image(x) -> bool:
+    return isinstance(x, dict) and x.get("every") in EVERY and type(x.get("home")) is bool and type(x.get("user")) is int and 0 <= x["user"] < 2**32 - 1
+
+
 def is_hard(group: str, x) -> bool:
     return isinstance(x, dict) and all(k in HARD[group] and isinstance(v, str) and re.fullmatch(r"-?[0-9]", v) for k, v in x.items())
 
@@ -194,7 +198,8 @@ def read_options(file: Path | None = None) -> dict:
     """{"view": user id or None, "kill": adapters or [], "apps": [{"path", "until"}],
     "cpu": highest speed of the processor in percent or None, "auto": {"battery", "plugged", "hot"} in its place or None,
     "charge": where the battery stops charging or None, "off": services not started,
-    "net": {setting for the internet: what was there before}, "hard": {group: {file: value before}}}, each part checked again"""
+    "net": {setting for the internet: what was there before}, "hard": {group: {file: value before}},
+    "image": {"every": how often an image of the system is made, "home": with the users' files?, "user": who gets it} or None}, each part checked again"""
     try:
         raw = json.loads((file or options_file()).read_text(encoding="utf-8"))
         view = raw.get("view")
@@ -207,7 +212,8 @@ def read_options(file: Path | None = None) -> dict:
                 "charge": stop if type(stop := raw.get("charge")) is int and LEAST_CHARGE <= stop <= 95 else None,
                 "off": [n for n in raw.get("off") or [] if n in OPTIONAL],
                 "net": {n: raw["net"][n] for n in TUNING if n in (raw.get("net") or {}) and is_before(n, raw["net"][n])},
-                "hard": {g: raw["hard"][g] for g in HARD if g in (raw.get("hard") or {}) and is_hard(g, raw["hard"][g])}}
+                "hard": {g: raw["hard"][g] for g in HARD if g in (raw.get("hard") or {}) and is_hard(g, raw["hard"][g])},
+                "image": {k: image[k] for k in ("every", "home", "user")} if is_image(image := raw.get("image")) else None}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return dict(NOTHING)
 
@@ -582,6 +588,8 @@ def set_options(old: dict, new: dict):
                 hard_on(group)
             elif group in old["hard"] or group in new["hard"]:
                 hard_off(group, {**new["hard"], **old["hard"]}[group])
+        if old["image"] != new["image"]:
+            set_image(o["image"])
         for name in sorted({*old["off"], *new["off"]} if old["off"] != new["off"] else ()):
             tool("systemctl", "disable" if name in o["off"] else "enable", name, check=name in o["off"])      # it may be uninstalled by now
         if any(o[k] for k in o if k != "view") or o["view"] is not None:
@@ -766,6 +774,145 @@ def set_hard(groups: list[str]):
     options = read_options()
     new = {g: options["hard"][g] if g in options["hard"] else {n: now for n, (_, good) in HARD[g].items() if re.fullmatch(r"-?[0-9]", now := hard_now(n)) and now not in good} for g in HARD if g in groups}
     set_options(options, {**options, "hard": new})
+
+
+# ---------------------------------------------- an image of the whole system
+
+EVERY = {"daily": "*-*-* 12:30:00", "weekly": "Sun *-*-* 12:30:00", "monthly": "*-*-01 12:30:00"}
+IMAGE_SERVICE = """[Unit]
+Description=SysNet Monitoring: a bootable image of this system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/sysnet-block image-run
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
+"""
+IMAGE_TIMER = """[Unit]
+Description=SysNet Monitoring: make the image of this system regularly
+
+[Timer]
+OnCalendar={when}
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def image_folder() -> Path:
+    return ROOT / "var/lib/sysnet-image"
+
+
+def set_image(o: dict | None):
+    """The timer that makes an image, or nothing of it any more"""
+    units = ROOT / "etc/systemd/system"
+    if o:
+        put(helper_file(), Path(__file__).read_bytes(), 0o755)
+        put(units / "sysnet-image.service", IMAGE_SERVICE.encode(), 0o644)
+        put(units / "sysnet-image.timer", IMAGE_TIMER.format(when=EVERY[o["every"]]).encode(), 0o644)
+        tool("systemctl", "daemon-reload")
+        tool("systemctl", "enable", "--now", "sysnet-image.timer")
+        tool("systemctl", "restart", "sysnet-image.timer")
+    elif (units / "sysnet-image.timer").exists():
+        tool("systemctl", "disable", "--now", "sysnet-image.timer", check=False)
+        tool("systemctl", "stop", "sysnet-image.service", check=False)
+        for name in ("sysnet-image.timer", "sysnet-image.service"):
+            (units / name).unlink(missing_ok=True)
+        tool("systemctl", "daemon-reload", check=False)
+        if image_folder().is_dir() and not image_folder().is_symlink():
+            shutil.rmtree(image_folder(), ignore_errors=True)
+
+
+def mounts(text: str | None = None) -> list[tuple[str, str, str]]:
+    """(where, file system, device) of everything that is mounted"""
+    out = []
+    for line in (text if text is not None else Path("/proc/self/mountinfo").read_text(errors="replace")).splitlines():
+        f = line.split(" ")
+        try:
+            i = f.index("-")
+            out.append((re.sub(r"\\(\d{3})", lambda m: chr(int(m[1], 8)), f[4]), f[i + 1], f[i + 2]))
+        except (ValueError, IndexError):
+            continue
+    return out
+
+
+def image_config(o: dict, work: Path, host: str, mounted: list[tuple[str, str, str]], shim: str = "") -> str:
+    """What Relax-and-Recover is told: one ISO that starts by itself and holds the whole system"""
+    root = next((d for w, _, d in mounted if w == "/"), "")
+    # with btrfs, /home is a volume of its own on the same disk, and tar would stop at its edge
+    inside = [w for w, kind, d in mounted if kind == "btrfs" and d == root and w != "/" and re.fullmatch(r"/[\w./@-]+", w) and not w.startswith(("/var/lib/docker", "/var/lib/containers", "/.snapshots"))]
+    leave = [str(image_folder()), "/var/tmp", "/tmp", "/var/cache/dnf", "/var/cache/libdnf5", "/var/cache/apt/archives", "/var/lib/systemd/coredump", "/home/*/.cache", "/swapfile", "/swap.img", *(() if o["home"] else ("/home",))]
+
+    def listed(paths):
+        return " ".join("'" + p.rstrip("/") + "/*'" for p in paths)
+    lines = ["OUTPUT=ISO", "OUTPUT_URL=null", "BACKUP=NETFS", "BACKUP_URL=iso:///backup", f"ISO_DIR='{work}/iso'", f"ISO_PREFIX='system-{host}'", "ISO_FILE_SIZE_LIMIT=0",
+             f"BACKUP_PROG_EXCLUDE+=( {listed(leave)} '/swapfile' '/swap.img' )", f"BACKUP_PROG_INCLUDE+=( {listed(w for w in inside if o['home'] or w != '/home')} )", "USER_INPUT_TIMEOUT=30"]
+    if shim:
+        lines.append(f"SECURE_BOOT_BOOTLOADER='{shim}'")
+    return "\n".join(lines) + "\n"
+
+
+def image_state(**what):
+    put(image_folder() / "state.json", json.dumps({"at": round(time.time()), **what}).encode(), 0o644)
+
+
+def image_run() -> int:
+    """Makes the image and hands it to the user. Everything is built where only root can write; the user gets the finished file."""
+    o = read_options()["image"]
+    if not o:
+        return 0
+    base = image_folder()
+    work, out = base / "work", base / "out"
+    base.mkdir(mode=0o755, exist_ok=True)
+    try:
+        if not shutil.which("rear"):
+            raise Failed("rear is missing")
+        mounted = mounts()
+        root = next((d for w, _, d in mounted if w == "/"), "")
+        places = {os.stat(w).st_dev: w for w, kind, d in mounted if (w in ("/", "/boot", "/boot/efi") or w == "/home" and o["home"]) and not (kind == "btrfs" and d == root and w != "/")}
+        used = sum((s := os.statvfs(w)).f_frsize * (s.f_blocks - s.f_bfree) for w in places.values())
+        free = min((s := os.statvfs(p)).f_frsize * s.f_bavail for p in (base, "/var/tmp"))
+        need = int(used * 1.1)                       # packed to about half, and for a moment it is there twice
+        image_state(state="running", used=used)
+        if free < need:
+            image_state(state="space", need=need, free=free)
+            return 1
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(mode=0o700)
+        (work / "iso").mkdir()
+        (work / "conf").mkdir()
+        host = re.sub(r"[^A-Za-z0-9-]", "", os.uname().nodename.split(".")[0])[:30] or "computer"
+        shim = next((str(p) for p in sorted(Path("/boot/efi/EFI").glob("*/shimx64.efi")) if re.fullmatch(r"[\w./-]+", str(p))), "") if Path("/sys/firmware/efi").is_dir() else ""
+        (work / "conf" / "local.conf").write_text(image_config(o, work, host, mounted, shim))
+        p = subprocess.run(["rear", "-c", str(work / "conf"), "mkbackup"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+        made = sorted((work / "iso").glob("*.iso"))
+        if p.returncode or not made:
+            lines = [x for x in (p.stderr + "\n" + p.stdout).splitlines() if "ERROR" in x] or (p.stderr or p.stdout).strip().splitlines()[-1:]
+            raise Failed((lines or ["rear failed"])[0][:300])
+        if out.is_symlink() or not out.is_dir():
+            out.unlink(missing_ok=True)
+            out.mkdir(mode=0o700)
+        os.chown(out, o["user"], -1)
+        os.chmod(out, 0o700)
+        os.chown(made[0], o["user"], -1)
+        os.chmod(made[0], 0o600)
+        size = made[0].stat().st_size
+        for old in out.iterdir():
+            if not old.is_dir() or old.is_symlink():
+                old.unlink()
+        name = f"system-{host}-{time.strftime('%Y-%m-%d')}.iso"
+        os.rename(made[0], out / name)
+        image_state(state="done", name=name, size=size)
+        return 0
+    except (Failed, OSError, subprocess.SubprocessError) as e:
+        image_state(state="failed", error=str(e)[:300])
+        print(e, file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 NO_LIMIT = "the speed of this processor cannot be limited here"
@@ -1109,6 +1256,19 @@ def command(args: list[str]):
             set_options(options, {**options, "charge": stop})
     elif len(args) >= 2 and args[0] == "net":
         set_net([] if args[1:] == ["off"] else args[1:])
+    elif args == ["image", "off"]:
+        options = read_options()
+        set_options(options, {**options, "image": None})
+    elif args == ["image", "now"]:
+        if not read_options()["image"]:
+            raise Failed("images are switched off")
+        tool("systemctl", "start", "--no-block", "sysnet-image.service")
+    elif len(args) == 4 and args[0] == "image" and args[1] in EVERY and args[2] in ("home", "nohome") and re.fullmatch(r"[0-9]{1,10}", args[3]):
+        options = read_options()
+        new = {"every": args[1], "home": args[2] == "home", "user": int(args[3])}
+        if not is_image(new):
+            raise Failed("bad user")
+        set_options(options, {**options, "image": new})
     elif len(args) >= 2 and args[0] == "harden":
         set_hard([] if args[1:] == ["off"] else args[1:])
     elif len(args) == 3 and args[0] == "boot" and args[1] in ("on", "off") and args[2] in OPTIONAL:
@@ -1137,7 +1297,7 @@ def command(args: list[str]):
     elif len(args) == 2 and args[0] == "batch":
         batch(old, blocks, json.loads(args[1]))
     else:
-        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | reset")
+        raise Failed("usage: sysnet-block add ADDRESS|PROGRAM... SECONDS | remove ... | clear | apply | view UID|off | kill ADAPTER...|off | cpu PERCENT|off | auto BATTERY PLUGGED HOT|off | charge PERCENT|off | boot on|off SERVICE | net wifi|buffers|bbr|mtu...|off | harden GROUP...|off | image daily|weekly|monthly home|nohome UID | image now|off | reset")
 
 
 # --------------------------------------------------- the service behind the full view
@@ -1927,17 +2087,19 @@ def updater() -> str:
     return next((name for name in UPDATERS if shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin")), "")
 
 
-CLAMAV = {"dnf": (("dnf", "-y", "install", "clamav", "clamav-freshclam"), ("systemctl", "enable", "--now", "clamav-freshclam.service")),
-          "apt-get": (("apt-get", "update"), ("apt-get", "-y", "install", "clamav", "clamav-freshclam"), ("systemctl", "enable", "--now", "clamav-freshclam.service"))}
+# What SysNet can install from the system's own packages: {name: {package manager: packages}}, and what is started afterwards
+PACKAGES = {"clamav": {"dnf": ("clamav", "clamav-freshclam"), "apt-get": ("clamav", "clamav-freshclam")},
+            "backup": {"dnf": ("restic", "rclone", "gnupg2"), "apt-get": ("restic", "rclone", "gnupg")},
+            "image": {"dnf": ("rear", "xorriso", "mtools", "dosfstools", "syslinux", "grub2-efi-x64-modules", "grub2-tools-extra", "cpio"), "apt-get": ("rear", "xorriso", "mtools", "dosfstools", "isolinux", "syslinux-common", "grub-efi-amd64-bin", "cpio")}}
 
 
-def install_clamav() -> int:
-    """The free virus scanner from the system's own packages, and the service that renews its signatures"""
+def install(what: str) -> int:
     name = updater()
     if not name:
-        print("install the package clamav with your package manager", file=sys.stderr)
+        print(f"install these packages with your package manager: {' '.join(PACKAGES[what]['dnf'])}", file=sys.stderr)
         return 1
-    return as_unit(CLAMAV[name])
+    return as_unit([*([("apt-get", "update")] if name == "apt-get" else []), (name, "-y", "install", *PACKAGES[what][name]),
+                    *([("systemctl", "enable", "--now", "clamav-freshclam.service")] if what == "clamav" else [])])
 
 
 def update(args: list[str]) -> int:
@@ -1981,8 +2143,10 @@ def main() -> int:
         return power()
     if sys.argv[1:2] == ["update"]:             # takes minutes; the timer must not wait for it
         return update(sys.argv[2:])
-    if sys.argv[1:] == ["clamav"]:
-        return install_clamav()
+    if sys.argv[1:2] == ["install"] and len(sys.argv) == 3 and sys.argv[2] in PACKAGES:
+        return install(sys.argv[2])
+    if sys.argv[1:] == ["image-run"]:           # from the timer; takes half an hour
+        return image_run()
     with open("/run/sysnet-block.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)        # the timer may run at the same moment
         try:

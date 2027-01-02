@@ -186,11 +186,11 @@ def windows() -> Waiting:
     return w
 
 
-def install_winget(ids: list[str]) -> tuple[bool, str]:
+def install_winget(ids: list[str], what="upgrade") -> tuple[bool, str]:
     tool, bad = winget(), []
     for x in ids:
         if tool and ID.fullmatch(x):
-            code, text = tell(tool, "upgrade", "--id", x, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-package-agreements", "--accept-source-agreements", timeout=1800)
+            code, text = tell(tool, what, "--id", x, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-package-agreements", "--accept-source-agreements", timeout=1800)
             if code:
                 bad.append(x)
     return not bad, ", ".join(bad)

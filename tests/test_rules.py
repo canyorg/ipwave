@@ -125,6 +125,25 @@ def test_follower(tmp_path, monkeypatch):
     assert [s.ip for s in found if s.who == "l"] == ["203.0.113.7"] and [s.pid for s in found if s.who == "c"] == [p.pid]
 
 
+def test_no_entry_of_the_log_is_missed_or_told_twice(tmp_path, monkeypatch):
+    now, entries, asked = [1000.9], [], []
+    r = rules.Rules(tmp_path)
+    r.data = []
+    r.put({"source": "log", "name": "l", "text": "proof"})
+    f = rules.Follower(tmp_path, r, clock=lambda: now[0])
+    monkeypatch.setattr(eventlog, "since", lambda t: [e for e in entries if e.time >= t])
+    entries += [eventlog.Event(1000.5, 4, "a", "proof before the start"), eventlog.Event(1000.95, 4, "a", "proof 1")]
+    now[0] = 1003.6
+    assert [s.what for s in f.log()] == ["a: proof 1"]
+    entries += [eventlog.Event(1003.5, 4, "a", "proof late"), eventlog.Event(1003.7, 4, "a", "proof 2")]
+    now[0] = 1030
+    assert [s.what for s in f.log()] == ["a: proof late", "a: proof 2"] and f.log() == []
+    monkeypatch.undo()
+    monkeypatch.setattr(eventlog, "run", lambda *a, **k: asked.append(a) or "")
+    eventlog.journal(1003.7, 4, 10)
+    assert "@1003" in asked[0]                                                    # never rounded up
+
+
 def test_a_rule_from_a_line_of_the_log():
     r = rules.tidy(rules.from_entry("sshd", 0, "Failed password for root from 203.0.113.9 port 51122 ssh2", "x"))
     assert rules.matches(r["text"], "sshd: Failed password for root from 198.51.100.1 port 9 ssh2") and not rules.matches(r["text"], "sshd: Accepted password")

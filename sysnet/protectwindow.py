@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBox
 
 from . import app as A
 from . import block, engines, shield, vault
-from .alarmwindow import when, words
+from .alarmwindow import when
 from .i18n import T, TEXTS
 from .machinepages import Background, heading
 from .powerpage import button
@@ -361,15 +361,10 @@ class ChoicePage(Background):
         box.addLayout(row)
         self.said = label()
         box.addWidget(self.said)
-        row, self.send = QHBoxLayout(), QComboBox()
-        for name, value in words("p_send_ways").items():
-            self.send.addItem(value, name)
-        self.send.setCurrentIndex(max(0, self.send.findData(options["send"])))
-        self.send.currentIndexChanged.connect(lambda *_: self.set("send", self.send.currentData()))
-        row.addWidget(label(T["p_send"], A.TEXT.name(), False))
-        row.addWidget(self.send)
-        row.addStretch()
-        box.addLayout(row)
+        for key in ("ask", "programs", "documents"):
+            tick(key)
+        self.ticks["ask"].toggled.connect(self.name_uploads)
+        self.name_uploads()
         row, self.days = QHBoxLayout(), QComboBox()
         for n in AGES:
             self.days.addItem(T["p_days"].format(n=n) if n else T["p_days_never"], n)
@@ -383,13 +378,18 @@ class ChoicePage(Background):
         box.addLayout(row)
         box.addStretch()
 
+    def name_uploads(self, *_):
+        for key in ("programs", "documents"):
+            self.ticks[key].setEnabled(self.ticks["ask"].isChecked())
+
     def refresh(self):
         n = len(self.panel.shield.cases.allowed)
         self.forget.setText(T["p_allowed"].format(n=n))
         self.forget.setEnabled(bool(n))
 
     def set(self, key, value):
-        if key == "respond" and value and QMessageBox.question(self, "SysNet Monitoring", T["p_respond_ask"]) != QMessageBox.StandardButton.Yes:
+        ask = {"respond": "p_respond_ask", "documents": "p_documents_ask"}.get(key)
+        if ask and value and QMessageBox.question(self, "SysNet Monitoring", T[ask]) != QMessageBox.StandardButton.Yes:
             self.ticks[key].blockSignals(True)
             self.ticks[key].setChecked(False)
             self.ticks[key].blockSignals(False)

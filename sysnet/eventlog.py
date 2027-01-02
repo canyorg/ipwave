@@ -138,7 +138,7 @@ def parse_journal(text: str) -> list[Event]:
 
 def journal(since: float, level: int, most: int, only=()) -> list[Event]:
     return parse_journal(run("journalctl", "-q", "--no-pager", "-r", "-o", "json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM,_UID,_TRANSPORT", "-n", str(most),
-                             "-S", f"@{since:.0f}", "-p", {1: "2", 2: "3", 3: "4"}.get(level, "6"), *only, timeout=40))
+                             "-S", f"@{int(since)}", "-p", {1: "2", 2: "3", 3: "4"}.get(level, "6"), *only, timeout=40))
 
 
 # ---------------------------------------------------------------- Windows

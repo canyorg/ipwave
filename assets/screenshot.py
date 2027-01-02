@@ -304,6 +304,42 @@ def guard_pictures(w, end):
     s.close()
 
 
+def backup_shots(w: A.Panel, end: str):
+    """Backups: the plans, and the dialog that makes one"""
+    from sysnet import backup
+    from sysnet.backupwindow import BackupWindow, PlanDialog
+    now, usb = time.time(), {"uuid": "1234-ABCD", "label": "BACKUP"}
+    backup.missing = lambda p: []
+    backup.disks = lambda: [{"uuid": "1234-ABCD", "label": "BACKUP", "mount": "/run/media/anna/BACKUP", "free": 612e9, "total": 1000e9}]
+    backup.image_news = lambda: {"state": "done"}
+    backup.drive_ready = lambda folder: True
+    w.plans.data = [backup.tidy({"on": on, "name": A.T["bk_r_" + name].split(" (")[0] if name in ("image", "all", "chosen", "sync") else name, "what": what, "way": way, "place": place, "every": every, "secret": secret, "paths": ["/home/anna/Documents"], "done": now - hours * 3600 if hours else 0,
+                                "tried": now, "size": size, "error": error, "detail": "BACKUP 2" if error else "", "began": now, "where": where})
+                    for on, name, what, way, place, every, secret, hours, size, error, where in (
+                        (True, "image", "image", "single", "usb", "weekly", False, 30, 38.4e9, "", usb), (True, "all", "all", "smart", "usb", "daily", True, 3, 71.2e9, "", usb),
+                        (True, "chosen", "chosen", "smart", "drive", "daily", True, 5, 4.1e9, "", {}), (True, "www", "chosen", "single", "ssh", "weekly", True, 50, 1.2e9, "", {"host": "backup.example.org", "user": "anna"}),
+                        (True, "sync", "chosen", "mirror", "usb", "always", False, 200, 9.7e9, "unplugged", {"uuid": "9999-ABCD", "label": "BACKUP 2"}))]
+    x = BackupWindow(w)
+    x._tick.stop()
+    x.resize(1040, 480)
+    x.plans.table.selectRow(1)
+    qt.processEvents()
+    grab(x).save(str(OUT / f"backup{end}.png"))
+    x.close()
+    d = PlanDialog(w, {**w.plans.data[0], "secret": True}, "")
+    d.resize(800, 760)
+    d.show()
+    qt.processEvents()
+    grab(d).save(str(OUT / f"backup-plan{end}.png"))
+    d.close()
+    d = PlanDialog(w, w.plans.data[3], "abcd-efgh")
+    d.resize(800, 800)
+    d.show()
+    qt.processEvents()
+    grab(d).save(f"/tmp/w/ssh{end}.png")
+    d.close()
+
+
 def protection_shots(w: A.Panel, end: str):
     """Virus protection, own rules and hardening"""
     from sysnet import harden, rules, shield
@@ -702,6 +738,7 @@ for lang in LANGUAGES:
     grab(a).save(str(OUT / f"ai{end}.png"))
     guard_pictures(w, end)
     protection_shots(w, end)
+    backup_shots(w, end)
     log = w.traffic_log
     for ip, app, d, u in (("203.0.113.10", "firefox", 4.2e9, 31e6), ("203.0.113.35", "firefox", 212e6, 48e6),
                           ("203.0.113.21", "git", 86e6, 640e6), ("203.0.113.52", "chrome", 390e6, 22e6),

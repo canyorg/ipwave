@@ -228,7 +228,11 @@ def as_admin(commands: list[str], timeout=180) -> bool:
     """Windows asks the user, then runs them. True if they were started; whether they worked shows the next look."""
     if not WIN or not commands:
         return False
-    text = "; ".join("& " + re.sub(r"^reg ", lambda _: f"\"{os.environ.get('SystemRoot', chr(67) + ':' + chr(92) + 'Windows')}\\System32\\reg.exe\" ", c) for c in commands)
+    return elevated("; ".join("& " + re.sub(r"^reg ", lambda _: f"\"{os.environ.get('SystemRoot', chr(67) + ':' + chr(92) + 'Windows')}\\System32\\reg.exe\" ", c) for c in commands), timeout) is not None
+
+
+def elevated(text: str, timeout=180, cancel=None) -> int | None:
+    """Runs this line of PowerShell as administrator, after Windows has asked the user. Its exit code; None when the user said no."""
     code = base64.b64encode(text.encode("utf-16-le")).decode()
     shell = str(Path(_system(), "WindowsPowerShell/v1.0/powershell.exe"))
 
@@ -240,9 +244,14 @@ def as_admin(commands: list[str], timeout=180) -> bool:
         return False
     kernel = ctypes.windll.kernel32
     kernel.WaitForSingleObject.argtypes, kernel.CloseHandle.argtypes = [ctypes.c_void_p, ctypes.c_ulong], [ctypes.c_void_p]
-    kernel.WaitForSingleObject(info.process, timeout * 1000)
+    kernel.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    result = ctypes.c_ulong(1)
+    for _ in range(timeout):
+        if not kernel.WaitForSingleObject(info.process, 1000) or cancel and cancel.is_set():
+            break
+    kernel.GetExitCodeProcess(info.process, ctypes.byref(result))
     kernel.CloseHandle(info.process)
-    return True
+    return result.value
 
 
 def _system() -> str:

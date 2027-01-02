@@ -1,0 +1,179 @@
+"""The whole way for real: a fresh Fedora in a virtual machine makes its own image, the image starts on an empty disk, brings everything back, and the copy starts.
+
+Needs Linux with KVM, qemu, ovmf and cloud-image-utils. GitHub runs it whenever the root part changes (.github/workflows/image.yml)."""
+import json
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+BASE = "https://dl.fedoraproject.org/pub/fedora/linux/releases/"
+HERE = Path(tempfile.mkdtemp(prefix="image-vm", dir="/var/tmp"))
+KEY, PORT = HERE / "key", "2222"
+PROOF = "the whole system came back"
+
+
+def say(*text, kind="notice"):
+    line = " ".join(map(str, text))
+    print(f"::{kind}::" + line.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
+
+
+def page(url: str) -> str:
+    return urllib.request.urlopen(url, timeout=60).read().decode()
+
+
+def fedora() -> Path:
+    versions = sorted({int(x) for x in re.findall(r'href="(\d+)/"', page(BASE))}, reverse=True)
+    for v in ([int(sys.argv[1])] if len(sys.argv) > 1 else versions[:3]):
+        try:
+            folder = f"{BASE}{v}/Cloud/x86_64/images/"
+            name = re.findall(r'href="(Fedora-Cloud-Base-Generic-[\w.-]+\.qcow2)"', page(folder))[0]
+        except (OSError, IndexError):
+            continue
+        say("testing with", name)
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", HERE / "disk.qcow2", folder + name], check=True)
+        return HERE / "disk.qcow2"
+    raise SystemExit("no Fedora image found")
+
+
+class Machine:
+    def __init__(self, disk: Path, *more, variables: Path | None = None):
+        self.serial, self.log = HERE / f"serial-{time.time_ns()}", b""
+        self.p = subprocess.Popen(["sudo", "qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-smp", "4", "-m", "4096", "-display", "none", "-vga", "std", "-monitor", "none",
+                                   "-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd", "-drive", f"if=pflash,format=raw,file={variables}",
+                                   "-drive", f"if=virtio,format=qcow2,file={disk}", "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{PORT}-:22", "-chardev", f"socket,id=s,path={self.serial},server=on,wait=off", "-serial", "chardev:s", *more])
+        for _ in range(100):
+            if self.serial.exists():
+                break
+            time.sleep(0.1)
+        subprocess.run(["sudo", "chmod", "666", self.serial], check=True)
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(str(self.serial))
+        self.s.settimeout(1)
+
+    def until(self, pattern: str, seconds: float, after: int = 0) -> bool:
+        end = time.time() + seconds
+        while time.time() < end and self.p.poll() is None:
+            try:
+                self.log += self.s.recv(65536)
+            except TimeoutError:
+                pass
+            if re.search(pattern.encode(), self.log[after:]):
+                return True
+        return False
+
+    def type(self, text: str):
+        self.s.sendall(text.encode() + b"\n")
+
+    def tail(self, n=1800) -> str:
+        return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|[^\x20-\x7e\n]", "", self.log.decode("utf-8", "replace"))[-n:]
+
+    def ssh(self, command: str, user="anna", timeout=120, check=True) -> str:
+        r = subprocess.run(["ssh", "-i", KEY, "-p", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", f"{user}@127.0.0.1", command], capture_output=True, text=True, timeout=timeout)
+        if check and r.returncode:
+            raise RuntimeError(f"{command}: {r.returncode}\n{r.stdout[-600:]}\n{r.stderr[-900:]}")
+        return r.stdout.strip() if not r.returncode else ""
+
+    def wait_ssh(self, seconds=420):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.until("$^", 2)                     # keeps the log flowing
+            try:
+                if self.ssh("echo here", check=False, timeout=15) == "here":
+                    return
+            except subprocess.TimeoutExpired:
+                pass
+        raise RuntimeError("the machine does not answer\n" + self.tail())
+
+    def off(self):
+        try:
+            self.ssh("sudo systemctl poweroff", check=False, timeout=20)
+            self.until("$^", 1)
+            self.p.wait(90)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["sudo", "pkill", "-P", str(self.p.pid)])
+            self.p.wait(30)
+
+
+def variables(name: str) -> Path:
+    shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", HERE / name)
+    return HERE / name
+
+
+def main():
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", KEY], check=True)
+    disk = fedora()
+    subprocess.run(["qemu-img", "resize", "-q", disk, "14G"], check=True)
+    (HERE / "user").write_text("#cloud-config\nhostname: testpc\nusers:\n  - name: anna\n    groups: wheel\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys: [" + json.dumps(KEY.with_suffix(".pub").read_text().strip()) + "]\n")
+    subprocess.run(["cloud-localds", HERE / "seed.iso", HERE / "user"], check=True)
+    m = Machine(disk, "-drive", f"if=virtio,format=raw,file={HERE}/seed.iso", variables=variables("first.fd"))
+    m.wait_ssh()
+    say(m.ssh("cat /etc/fedora-release; uname -r; getenforce; findmnt -rno TARGET,FSTYPE,SOURCE / /home /boot /boot/efi; for d in / /home /boot /boot/efi; do findmnt -rno TARGET,FSTYPE,SOURCE $d; done; df -h / | tail -1", check=False))
+    m.ssh(f"mkdir -p ~/Documents/büro ~/.cache && echo '{PROOF}' > ~/Documents/büro/proof.txt && ln -s büro ~/Documents/link && echo junk > ~/.cache/junk && echo '{PROOF}' | sudo tee /etc/proof.conf && sudo setfattr -n user.sysnet -v yes /etc/proof.conf; sudo chmod 640 /etc/proof.conf; sudo useradd -m ben")
+    subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "sysnet/block.py", "anna@127.0.0.1:/tmp/block.py"], check=True)
+    block = "sudo /usr/bin/python3 -I /tmp/block.py "
+    m.ssh(block + "install image", timeout=900)
+    m.ssh(block + "image weekly home $(id -u)")
+    say(m.ssh("systemctl list-timers sysnet-image.timer --no-pager | head -2"))
+    began = time.time()
+    m.ssh(block + "image now")
+    state = {}
+    while time.time() - began < 1500:
+        time.sleep(5)
+        state = json.loads(m.ssh("cat /var/lib/sysnet-image/state.json", check=False) or "{}")
+        if state.get("state") not in (None, "running"):
+            break
+    if state.get("state") != "done":
+        raise RuntimeError(f"{state}\n" + m.ssh("sudo journalctl -u sysnet-image --no-pager | tail -20; sudo sh -c 'tail -c 1500 /var/log/rear/*.log'", check=False))
+    say(f"image made in {time.time() - began:.0f} s:", state, m.ssh("ls -l /var/lib/sysnet-image/out; test ! -e /var/lib/sysnet-image/work && echo clean; rear --version; sudo ausearch -m avc -ts boot 2>/dev/null | grep -c denied"))
+    iso = HERE / "system.iso"
+    subprocess.run(["scp", "-q", "-i", KEY, "-P", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "anna@127.0.0.1:/var/lib/sysnet-image/out/" + state["name"], iso], check=True)
+    before = m.ssh("sudo sha256sum /etc/passwd /etc/shadow /etc/proof.conf | sha256sum; rpm -qa | sort | sha256sum")
+    m.ssh(block + "image off")
+    assert not m.ssh("ls /etc/systemd/system/sysnet-image.timer /var/lib/sysnet-image 2>/dev/null", check=False), "switched off, but something stays"
+    m.off()
+
+    new, fresh = HERE / "new.qcow2", variables("second.fd")               # another computer: an empty disk and an empty firmware
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", new, "14G"], check=True)
+    m = Machine(new, "-drive", f"if=none,id=stick,format=raw,readonly=on,file={iso}", "-device", "qemu-xhci", "-device", "usb-storage,drive=stick,bootindex=0", variables=fresh)      # as a USB stick, the way people do it
+    if not m.until(r"login: ", 300):
+        raise RuntimeError("the ISO does not start\n" + m.tail())
+    say("the ISO starts from a USB stick")
+    m.type("root")
+    time.sleep(5)
+    start = len(m.log)
+    m.type("rear -v recover; echo RESULT=$?")
+    if not m.until(r"RESULT=\d", 1500, start) or b"RESULT=0" not in m.log[start:]:
+        raise RuntimeError("bringing it back failed\n" + m.tail(3000))
+    say("recovered", m.tail(700))
+    m.type("sync; poweroff")
+    try:
+        m.until("$^", 20)
+        m.p.wait(60)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["sudo", "pkill", "-P", str(m.p.pid)])
+        m.p.wait(30)
+    m = Machine(new, variables=fresh)
+    m.wait_ssh(600)
+    after = m.ssh("sudo sha256sum /etc/passwd /etc/shadow /etc/proof.conf | sha256sum; rpm -qa | sort | sha256sum")
+    assert m.ssh("cat ~/Documents/link/proof.txt") == PROOF and m.ssh("sudo cat /etc/proof.conf") == PROOF
+    assert m.ssh("stat -c %a /etc/proof.conf") == "640" and not m.ssh("cat ~/.cache/junk", check=False) and m.ssh("test -d /home/ben && echo yes") == "yes"
+    say("the copy runs:", m.ssh("systemctl is-system-running; systemctl --failed --no-legend --plain; getenforce; findmnt -rno TARGET,FSTYPE,SOURCE /home", check=False), "same files and packages" if before == after else f"DIFFERENT {before} {after}")
+    assert before == after
+    m.off()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        say(type(e).__name__, str(e)[-3500:], kind="error")
+        raise
+    finally:
+        subprocess.run(["sudo", "pkill", "-f", str(HERE)])
+        subprocess.run(["sudo", "rm", "-rf", HERE])

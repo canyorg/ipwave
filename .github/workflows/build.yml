@@ -39,6 +39,11 @@ jobs:
         with: {python-version: "${{ matrix.python }}"}
       - run: sudo apt-get update && sudo apt-get install -y xvfb libxcb-cursor0 libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-randr0 libxcb-sync1
       - run: pip install . pytest
+      - name: Install the programs for backups by way of the root part
+        run: |
+          sudo /usr/bin/python3 -I sysnet/block.py install backup
+          sudo apt-get install -y openssh-server gnupg > /dev/null
+          echo "::notice::$(restic version | cut -c1-40) / $(rclone version | head -1)"
       - run: pytest -q -s
       - run: xvfb-run -a sysnet --smoke-test
       - name: Block and unblock for real
@@ -217,7 +222,7 @@ jobs:
       - name: Virus scanner, test virus, rules and hardening for real
         run: |
           b() { sudo /usr/bin/python3 -I sysnet/block.py "$@"; }
-          b clamav
+          b install clamav
           for i in $(seq 60); do ls /var/lib/clamav/daily.c?d > /dev/null 2>&1 && ls /var/lib/clamav/main.c?d > /dev/null 2>&1 && break; sleep 5; done
           ls -l /var/lib/clamav
           sudo journalctl -u clamav-freshclam --no-pager | tail -5
@@ -268,6 +273,9 @@ jobs:
           pip install --require-hashes --only-binary :all: -r requirements.lock
           pip install --no-deps --no-build-isolation .
           pip install pytest pyinstaller
+      - run: choco install -y --no-progress restic rclone
+        continue-on-error: true
+      - run: python -c "from sysnet import backup; print('::notice::programs for backups', backup.find('restic'), backup.find('rclone'), backup.find('ssh'), 'disks', backup.disks())"
       - run: pytest -q -s
       - run: python -c "from sysnet import probe; r = probe.ping('127.0.0.1'); print(r); assert r is not None"
       - name: Processor limit for real

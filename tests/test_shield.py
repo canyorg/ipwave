@@ -495,12 +495,17 @@ def test_virustotal_keeps_to_the_limit():
 def test_what_is_uploaded(tmp_path, vt):
     server, c = vt
     s, d = make(tmp_path, vt=lambda: c)
-    for send, name, data, uploads in ((shield.PROGRAMS, "letter.pdf", b"%PDF-1", 0), (shield.PROGRAMS, "a.exe", b"MZ1", 1), (shield.NEVER, "b.exe", b"MZ2", 0), (shield.ALL, "c.pdf", b"%PDF-2", 1)):
+    for programs, documents, name, data, uploads in ((True, False, "letter.pdf", b"%PDF-1", 0), (True, False, "a.exe", b"MZ1", 1), (False, False, "b.exe", b"MZ2", 0), (False, True, "c.pdf", b"%PDF-2", 1), (True, True, "d.exe", b"MZ3", 1)):
         server.asked.clear()
-        server.known, s.options["send"] = False, send
+        server.known = False
+        s.options.update(programs=programs, documents=documents)
         (d / name).write_bytes(data)
         assert turn(s, 10, lambda n=name: state(s, n) not in ("", shield.CHECKING))
         assert sum(a[0] == "POST" for a in server.asked) == uploads, name
+    server.asked.clear()
+    s.options["ask"] = False
+    (d / "quiet.exe").write_bytes(b"MZ4")
+    assert turn(s, 10, lambda: state(s, "quiet.exe") == shield.RELEASED) and not server.asked      # not even the fingerprint
 
 
 # ------------------------------------------------------------- the trap

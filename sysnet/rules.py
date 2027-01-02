@@ -300,7 +300,8 @@ class Follower:
         self.rules, self._clock = rules, clock
         self.accounts, self.places = Accounts(folder), Places()
         self._due: dict[str, float] = {}
-        self._log = clock()
+        self._began = self._log = clock()
+        self._read: deque = deque(maxlen=4000)                  # entries of the log that were compared already
         self._doors: set | None = None
         self._flows: dict[tuple, float] = {}
         self._pids: set[int] | None = None
@@ -378,8 +379,12 @@ class Follower:
     def log(self) -> list[Sign]:
         from . import eventlog
         out, since, self._log = [], self._log, self._clock()
-        for e in eventlog.since(since):
-            if e.time > since:
+        known = set(self._read)
+        for e in eventlog.since(since - 5):                     # some entries arrive late, so the looks overlap
+            key = (e.time, e.source, e.id, e.text[:200])
+            if e.time > self._began and key not in known:
+                known.add(key)
+                self._read.append(key)
                 found = re.search(r"\b(?:from |address:?\s*)([0-9a-fA-F.:]{7,45})\b", e.text)
                 ip = found[1] if found and e.trusted else ""
                 out += self.rules.feed("log", f"{e.source}{f' {e.id}' if e.id else ''}: {e.text}", e.source, ip=ip)

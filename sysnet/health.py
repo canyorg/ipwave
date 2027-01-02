@@ -183,9 +183,9 @@ def killswitch_of_vpn_app() -> bool:
     return bool(re.search(r"(?mi)^kill ?switch:\s*enabled", run("nordvpn", "settings"))) if shutil.which("nordvpn") else False
 
 
-def look(vpn: bool | None, leak: str, dangerous: list[str], loose: list[str], waiting: tuple[int, int] | None = None) -> list[Check]:
+def look(vpn: bool | None, leak: str, dangerous: list[str], loose: list[str], waiting: tuple[int, int] | None = None, extra=()) -> list[Check]:
     """vpn: is one on? leak: result of the DNS test. dangerous: addresses contacted in the last day.
-    loose: programs online that belong to no installed package. waiting: (updates, those for security), if known"""
+    loose: programs online that belong to no installed package. waiting: (updates, those for security), if known. extra: checks that the panel made itself"""
     out = linux_checks() if LINUX else windows_checks() if WIN else []
     if waiting:
         n, safety = waiting
@@ -197,5 +197,6 @@ def look(vpn: bool | None, leak: str, dangerous: list[str], loose: list[str], wa
         out.append(yes_no("kill", 10, safe, action="kill_on" if vpn else ""))
     if LINUX:
         out.append(Check("loose", 5, MID if loose else GOOD, ", ".join(loose[:4]), action="programs" if loose else ""))
+    out += extra
     order = {BAD: 0, MID: 1, GOOD: 2, UNKNOWN: 3}
     return sorted(out, key=lambda c: (order[c.state], -c.points))

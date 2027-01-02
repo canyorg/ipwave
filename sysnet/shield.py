@@ -32,11 +32,11 @@ UNFINISHED = re.compile(r"\.(part|crdownload|download|partial|opdownload|aria2|!
 CHECKING, ASKING, HELD_STATES = "checking", "ask", ("checking", "ask")
 RELEASED, LOCKED, LEFT, GONE = "released", "locked", "left", "gone"                 # given back, quarantine, lies where it was, no longer there
 STATES = (CHECKING, ASKING, RELEASED, LOCKED, LEFT, GONE)
-NEVER, PROGRAMS, ALL = "never", "programs", "all"                                   # what may be uploaded to VirusTotal when it is unknown there
 ROWS, SEEN = 1500, 4000
 MANY = 5                                                                            # scanners at VirusTotal that settle it
 LARGE = 2_000_000_000                                                               # larger files are examined where they are
-OPTIONS = {"downloads": True, "active": True, "usb": True, "trap": True, "weekly": True, "respond": False, "send": PROGRAMS, "days": 90}
+OPTIONS = {"downloads": True, "active": True, "usb": True, "trap": True, "weekly": True, "respond": False, "ask": True, "programs": True, "documents": False, "days": 90}
+# ask: may VirusTotal get the fingerprint; programs, documents: may the file itself be uploaded when nobody knows it there?
 
 
 @dataclass
@@ -571,13 +571,13 @@ class Shield:
         report, hits, listed = known
         verdict, why = decide(report, hits, listed, None)
         engine = "" if not worked else hits[0].name or hits[0].engine if hits else "clean"
-        opinion, vt = None, self._vt()
+        opinion, vt = None, self._vt() if self.options["ask"] else None
         if vt and report.sha256 and verdict != BAD:
             if step:
                 step("vt")
             opinion = vt.ask(report.sha256, cancel)
             active = report.kind in ("program", "script", "archive") or verdict == ODD and report.kind != "image"
-            if not opinion.known and not opinion.error and not self.thrifty and (self.options["send"] == ALL or self.options["send"] == PROGRAMS and active):
+            if not opinion.known and not opinion.error and not self.thrifty and self.options["programs" if active else "documents"]:
                 if step:
                     step("vt_send")
                 opinion = vt.send(path, report.sha256, cancel)

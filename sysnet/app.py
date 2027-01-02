@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QPushButton, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QTabWidget, QToolTip, QVBoxLayout, QWidget)
 
-from . import (__version__, advice, ai, block, boot, conns, cpulimit, diskhealth, flowlog, engines, forensics, geo, harden, health, heatlog, ioc, lan, net, newip, probe, proclog, programs, respond,
+from . import (__version__, advice, ai, backup, block, boot, conns, cpulimit, diskhealth, flowlog, engines, forensics, geo, harden, health, heatlog, ioc, lan, net, newip, probe, proclog, programs, respond,
                risk, rules, shield, speed, stats, store, sysinfo, traffic, updates, watch)
 from .i18n import LANGUAGES, T
 from .qsafe import QMessageBox, plain, popup, retire
@@ -627,6 +627,8 @@ class ShieldWatch(QObject):
 
 class Panel(QWidget):
     scanner_done = Signal(bool, str)
+    backup_done = Signal(object)
+    tools_done = Signal(bool, str)
     acted = Signal(object, object)
     report_wanted = Signal(str)     # the button in a notification was pressed
     block_done = Signal(bool, str)
@@ -722,6 +724,9 @@ class Panel(QWidget):
         self.shield._vt = lambda: self._vt
         self.scanner_done.connect(self.scanner_installed)
         self.acted.connect(self.note_acts)
+        self.plans, self._backup_window = backup.Plans(folder), None
+        self.backup_done.connect(self.backup_over)
+        self.tools_done.connect(self.tools_installed)
         self._tried: dict[tuple, float] = {}                 # program -> when it was last stopped
         self._protect_window, self.hard_before, self.hard_items = None, harden.Before(folder), []
         self.processor = ioc.Processor(self.cfg.value("cpu_limit", ioc.HIGH_CPU, int))
@@ -1036,6 +1041,111 @@ class Panel(QWidget):
         if self._alarm_window and self._alarm_window.isVisible():
             self._alarm_window.refresh()
 
+    # -- backups
+
+    def care_for_backups(self):
+        """Once a minute: is one due, and is this a good moment?"""
+        p = self.plans.next()
+        for x in self.plans.listed():                       # the disk is missing, or Windows wants a click: said once a day
+            if x["on"] and x["error"] in ("unplugged", "click") and time.time() - self.cfg.value("backup_told_" + x["id"], 0.0, float) > 86400:
+                self.cfg.setValue("backup_told_" + x["id"], time.time())
+                if self.tells("backup"):
+                    self.alert(x["name"] or T["bk_menu"], T["bk_e_" + x["error"]].format(detail=x["detail"]), report="backup")
+        if not p:
+            return
+        battery = psutil.sensors_battery()
+        if battery and battery.power_plugged is False and battery.percent < 40 or p["place"] in (backup.SSH, backup.DRIVE) and metered():
+            return
+        self.start_backup(p["id"])
+
+    def start_backup(self, id: str):
+        if self.plans.now:
+            return
+
+        def work():
+            password = self.analyst.keys.get("backup-" + id)          # the keyring may take its time
+            result = self.plans.run(id, password)
+            try:
+                self.backup_done.emit(result)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+        QTimer.singleShot(300, self.show_backup_state)
+
+    def backup_over(self, p: dict):
+        bad = p.get("error") not in ("", None, "unread", "stopped", "unplugged", "click")
+        if bad and time.time() - self.cfg.value("backup_told_" + p["id"], 0.0, float) > 86400:
+            self.cfg.setValue("backup_told_" + p["id"], time.time())
+            text = T["bk_e_" + p["error"]].format(detail=p["detail"])
+            self.log_alarm("backup", ioc.WARN, T["bk_failed"].format(name=p["name"] or T["bk_menu"]), text, key="backup|" + p["id"])
+            if self.tells("backup"):
+                self.alert(T["bk_failed"].format(name=p["name"] or T["bk_menu"]), text, report="backup")
+        elif not bad:
+            self.cfg.remove("backup_told_" + p.get("id", ""))
+        self.show_backup_state()
+
+    def show_backup_state(self):
+        for w in (self._backup_window, self._safety_window):
+            if w and w.isVisible():
+                w.fill_checks() if w is self._safety_window else w.refresh()
+
+    def tools_installed(self, ok: bool, error: str):
+        self.scanner_busy = False
+        self.scanner_note = T["bk_installed"] if ok else f"{T['root_failed']}: {error}" if error else T["act_cancelled"]
+        if ok:
+            self.fit_image()
+        self.show_backup_state()
+
+    def save_backup(self, p: dict, password: str | None = None) -> dict | None:
+        """Keeps a plan. The password lies in the keyring and never in the list of plans."""
+        p = self.plans.put(p)
+        if p and password is not None:
+            self.analyst.keys.set("backup-" + p["id"], password if p["secret"] else "")
+        self.fit_image()
+        self.check_health()
+        return p
+
+    def drop_backup(self, id: str):
+        self.plans.remove(id)
+        self.analyst.keys.set("backup-" + id, "")
+        self.fit_image()
+        self.check_health()
+
+    def fit_image(self):
+        """Linux: the root part makes the image; its timer has to match the plan"""
+        if not conns.LINUX or not block.supported():
+            return
+        p = next((x for x in self.plans.listed() if x["what"] == backup.IMAGE and x["on"]), None)
+        now, want = block.read_options()["image"], {"every": p["every"], "home": p["home"], "user": os.getuid()} if p else None
+        if now != want and not (want and not shutil.which("rear", path="/usr/sbin:/usr/bin:/sbin")):
+            self.root_step("image", *((want["every"], "home" if want["home"] else "nohome", str(want["user"])) if want else ("off",)), after=lambda ok: self.show_backup_state())
+
+    def show_backup(self, tab=0):
+        from .backupwindow import BackupWindow
+        if not (self._backup_window and self._backup_window.isVisible()):
+            retire(self._backup_window)
+            self._backup_window = BackupWindow(self, tab)
+            self._backup_window.show()
+        self._backup_window.tabs.setCurrentIndex(tab)
+        self._backup_window.raise_()
+
+    def guards(self) -> list[tuple[str, str, str]]:
+        """What protects this computer right now: [(name, "good", "mid", "bad" or "off", in words)], for the head of the security window"""
+        s, o = self.shield, self.shield.options
+        state, p = self.plans.summary()
+        ready = s.engine.ready()
+        return [("protection", "off" if not (o["downloads"] or o["active"]) else "good" if ready else "mid", T["gd_on"] + f" ({s.engine.name})" if ready and (o["downloads"] or o["active"]) else T["gd_half"] if o["downloads"] or o["active"] else T["gd_off"]),
+                ("respond", "good" if o["respond"] else "off", T["gd_on" if o["respond"] else "gd_off"]),
+                ("virustotal", "good" if self.vt_key and o["ask"] else "off", (T["gd_docs"] if o["documents"] else T["gd_nodocs"] if o["programs"] else T["gd_print"]) if self.vt_key and o["ask"] else T["gd_off"]),
+                ("backup", {"good": "good", "late": "mid", "bad": "bad", "off": "off"}[state], T["gd_off"] if state == "off" else T["gd_" + state] + (f", {datetime.fromtimestamp(p['done']):%d.%m. %H:%M}" if p.get("done") else ""))]
+
+    def guard_checks(self) -> list[health.Check]:
+        """The same as points of the security score"""
+        found = {name: (state, text) for name, state, text in self.guards()}
+        points = {"good": health.GOOD, "mid": health.MID, "bad": health.BAD}
+        return [health.Check("virus", 10, points.get(found["protection"][0], health.BAD), found["protection"][1], action="" if found["protection"][0] == "good" else "protection"),
+                health.Check("backup", 10, points.get(found["backup"][0], health.MID), found["backup"][1], action="" if found["backup"][0] == "good" else "backup")]
+
     # -- virus protection
 
     def protect(self, kind: str, row: dict):
@@ -1049,6 +1159,8 @@ class Panel(QWidget):
         elif kind == "fine" and row["source"] == "download" and self.tells("clean") and not (window and window.isActiveWindow()):
             self.alert(T["p_ready"].format(name=row["name"]), T["p_ready_text"], report="protection")
         elif kind == "ransom":
+            self.plans.paused = time.time()                  # no good backup is replaced by encrypted files
+            self.plans.cancel.set()
             what = f"{row['who']} ({row['mb']} MB/s)" if row["who"] else ""
             self.note(ioc.Sign("trap", ioc.DANGER, row["who"] or "?", row["home"], "T1486", what, f"trap|{row['home']}|{row['pid']}", pid=row["pid"]))
         elif kind == "usb" and self.shield.options["usb"]:
@@ -1100,7 +1212,7 @@ class Panel(QWidget):
         self.scanner_busy, self.scanner_note = True, ""
 
         def work():
-            done = block.ask_root("clamav", timeout=3600)
+            done = block.ask_root("install", "clamav", timeout=3600)
             try:
                 self.scanner_done.emit(*done)
             except RuntimeError:
@@ -1579,7 +1691,7 @@ class Panel(QWidget):
         day = time.time() - 86400
         bad = sorted({ip for ip, when in self.risk_told.items() if when > day})
         loose = [e["name"] for e in self.programs.entries() if e.get("package") == "" and e.get("last", 0) > day]
-        facts = (self.vpn, self.verdict(), bad, loose, (len(self.waiting.items), self.waiting.security) if self.waiting and self.waiting.asked else None)
+        facts = (self.vpn, self.verdict(), bad, loose, (len(self.waiting.items), self.waiting.security) if self.waiting and self.waiting.asked else None, self.guard_checks())
 
         before = dict(self.hard_before.data)
 
@@ -1623,6 +1735,10 @@ class Panel(QWidget):
             self.set_kill(True, parent)
         elif action == "flows":
             self.show_flows()
+        elif action == "protection":
+            self.show_protection()
+        elif action == "backup":
+            self.show_backup()
         elif action == "leaktest":
             self.run_leak_test()
 
@@ -1750,6 +1866,8 @@ class Panel(QWidget):
         self.name_traffic()
         self.programs.save_if(self.keep)
         self.watch.keep = self.keep
+        if self.protector:
+            self.care_for_backups()
         if self.scan_due():
             self.cfg.setValue("scan_began", time.time())
             self.start_scan("quick")
@@ -1951,6 +2069,7 @@ class Panel(QWidget):
             w = self.waiting
             out["updates"] = {"waiting": len(w.items), "for_security": w.security, "names": [u.name for u in w.items if u.security][:30], "newer_sysnet": w.newer or None} if w and w.asked else None
             out["programs_busy_last_day"] = self.ai_busy()
+            out["backups"] = [{"what": p["what"], "to": p["place"], "way": p["way"], "encrypted": p["secret"], "every": p["every"], "on": p["on"], "hours_since_last": round((now - p["done"]) / 3600) if p["done"] else None, "problem": p["error"] or None} for p in self.plans.listed()]
             out["hardening"] = {"points": harden.score(self.hard_items), "open": [f"{i.key}: {ai.private(i.value)}"[:160] for i in self.hard_items if i.state == harden.OPEN]} if self.hard_items else None
         return out
 
@@ -2161,7 +2280,7 @@ class Panel(QWidget):
         self._ai_window.raise_()
 
     def open_from_alert(self, what: str):
-        {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1), "updates": lambda: self.show_safety(3), "alarms": self.show_alarms, "protection": self.show_protection, "scan": lambda: self.show_protection(1),
+        {"report": self.show_report, "flows": self.show_flows, "ai": self.show_ai, "programs": lambda: self.show_safety(1), "updates": lambda: self.show_safety(3), "alarms": self.show_alarms, "protection": self.show_protection, "backup": self.show_backup, "scan": lambda: self.show_protection(1),
          "lan": self.show_lan, "system": self.show_system, "week": self.show_week, "disks": lambda: self.show_system(page=7),
          "starts": self.show_watch, "eyes": lambda: self.show_watch(1), "usb": lambda: self.show_watch(2), "logins": lambda: self.show_watch(3)}[what]()
 
@@ -2782,6 +2901,7 @@ class Panel(QWidget):
         add(T["g_menu"] + (f" ({new})…" if new else "…"), lambda: self.show_alarms())
         held = sum(r["state"] == shield.ASKING for r in self.shield.cases.listed())
         add(T["p_menu"] + (f" ({held})…" if held else "…"), lambda: self.show_protection())
+        add(T["bk_menu"] + "…", lambda: self.show_backup())
         if watch.SUPPORTED:
             add(T["w_menu"], lambda: self.show_watch())
         add(T["sys_menu"], lambda: self.show_system())
@@ -2849,7 +2969,7 @@ class Panel(QWidget):
         option(T["risk_menu"], self.toggle_risk, self.risk_on)
         option(T["prog_alert"], self.toggle_new, self.tell_new)
         sub = box.addMenu(T["n_menu"])
-        for name in ("virus", "clean", "rules", "ioc", "files", "ram", "starts", "eyes", "usb", "logins", "disk", "updates", "week"):
+        for name in ("virus", "clean", "backup", "rules", "ioc", "files", "ram", "starts", "eyes", "usb", "logins", "disk", "updates", "week"):
             a = QAction(T["n_" + name], sub)
             a.setCheckable(True)
             a.setChecked(self.tells(name))
@@ -2883,7 +3003,7 @@ class Panel(QWidget):
         self.cfg.setValue("language", code)
         for window in (self._history_window, self._report_window, self._flows_window,
                        self._block_window, self._ai_window, self._traffic_window,
-                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, self._boost_window, self._alarm_window, self._protect_window, *self._detail_windows):
+                       self._browser_window, self._safety_window, self._system_window, self._watch_window, self._week_window, self._boost_window, self._alarm_window, self._protect_window, self._backup_window, *self._detail_windows):
             if window:
                 window.close()
         self._tooltip()
@@ -4048,6 +4168,7 @@ def main() -> int:
     panel.protector.news.connect(panel.protect)
     panel.protector.start()
     app.aboutToQuit.connect(panel.protector.stop)
+    app.aboutToQuit.connect(panel.plans.cancel.set)
     if "--smoke-test" not in sys.argv:
         panel.lay_traps()
     guard = GuardWatch(panel.watch, panel.disk_log)
