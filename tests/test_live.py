@@ -175,6 +175,23 @@ def test_file_search_has_an_end(tmp_path, monkeypatch):
     assert holders.find_linux("nothing", "", tmp_path, lambda: float(next(ticks))).cut
 
 
+def test_one_odd_file_does_not_hide_the_others(tmp_path, monkeypatch):
+    for n in range(60):
+        (tmp_path / f"{n:02}").write_text("")
+    used, asked = str(tmp_path / "30"), []
+
+    def holders_of(files):
+        asked.append(len(files))
+        return [7] if files == [used] else None if str(tmp_path / "31") in files else [7] if used in files else []
+    monkeypatch.setattr(holders, "holders_of", holders_of)
+    monkeypatch.setattr(holders, "process", lambda pid, me: Process(pid, "x"))
+    monkeypatch.setattr(holders.re, "match", lambda *a: True)
+    found = holders.find_windows(str(tmp_path), "")
+    assert [(h.process.pid, h.path) for h in found.found] == [(7, used)] and not found.cut and 3 <= len(asked) < 60
+    ticks = iter(range(0, 1000, 10))
+    assert holders.find_windows(str(tmp_path), "", lambda: float(next(ticks))).cut
+
+
 # -- the pages
 
 def test_the_live_page(tmp_path):

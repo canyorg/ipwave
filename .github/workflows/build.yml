@@ -217,7 +217,7 @@ jobs:
           found, _ = doors.look(); print("::notice::ports", [(d.proto, d.port, d.app, d.reach) for d in found][:12])
           assert next(d for d in found if d.port == mine).reach == "self"
           for where in (f.name, os.path.dirname(f.name)):
-              answer = holders.find(where); print("::notice::file", answer)
+              begin = time.time(); answer = holders.find(where); print("::notice::file", round(time.time() - begin, 2), "s", answer)
               assert os.getpid() in {h.process.pid for h in answer.found}
       - name: What the watch sees here
         run: python -c "from sysnet import diskhealth, eyes, persist, usb; s = persist.look(); assert s; print('::notice::autostarts', len(s), sorted({e['kind'] for e in s.values()}), 'odd', [e['name'] for e in s.values() if persist.odd(e)], 'usb', usb.devices(), 'eyes', eyes.Eyes().look(), 'disks', diskhealth.drives())"

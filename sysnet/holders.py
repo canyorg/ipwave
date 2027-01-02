@@ -19,7 +19,7 @@ from .sysinfo import Process
 
 OPEN, WRITES, LOADED, INSIDE, RUNS = "open", "writes", "loaded", "inside", "runs"        # weakest word last in a line of a table
 ORDER = (WRITES, OPEN, RUNS, INSIDE, LOADED)
-MOST, SHORTEST, SECONDS = 500, 3, 15.0
+MOST, SHORTEST, SECONDS, AT_ONCE = 500, 3, 15.0, 25
 
 
 @dataclass
@@ -123,15 +123,15 @@ class Info(ctypes.Structure):
                 ("status", ctypes.c_uint32), ("session", ctypes.c_uint32), ("restartable", ctypes.c_int)]
 
 
-def holders_of(files: list[str]) -> list[int]:
-    """Numbers of the processes that use one of these files"""
+def holders_of(files: list[str]) -> list[int] | None:
+    """Numbers of the processes that use one of these files. None: Windows did not answer, which is not the same as nobody."""
     api, session, key = ctypes.WinDLL("rstrtmgr"), ctypes.c_uint32(), ctypes.create_unicode_buffer(33)
     if api.RmStartSession(ctypes.byref(session), 0, key):
-        return []
+        return None
     try:
         names = (ctypes.c_wchar_p * len(files))(*files)
         if api.RmRegisterResources(session, len(files), names, 0, None, 0, None):
-            return []
+            return None
         needed, count, reasons = ctypes.c_uint32(), ctypes.c_uint32(0), ctypes.c_uint32()
         for _ in range(5):                          # the number can grow between two questions
             room = (Info * max(1, count.value))()
@@ -139,9 +139,9 @@ def holders_of(files: list[str]) -> list[int]:
             if code == 0:
                 return [room[i].process.pid for i in range(count.value)]
             if code != 234:                         # not "more data"
-                return []
+                return None
             count.value = needed.value + 5
-        return []
+        return None
     finally:
         api.RmEndSession(session)
 
@@ -160,16 +160,19 @@ def find_windows(text: str, me: str, clock=time.monotonic) -> Answer:
                 files, out.cut = files[:MOST], True
                 break
     seen: dict[int, Process | None] = {}
-    everything = holders_of(files) if len(files) > 1 else [0]
-    for f in files if everything else ():             # one question for all first: usually nobody uses any of them
-        if clock() > end:
-            out.cut = True
-            break
-        for pid in holders_of([f]):
-            if pid not in seen:
-                seen[pid] = process(pid, me)
-            if seen[pid]:
-                out.found.append(Holder(seen[pid], f, {OPEN}))
+    for i in range(0, len(files), AT_ONCE):
+        some = files[i:i + AT_ONCE]
+        if len(some) > 1 and holders_of(some) == []:  # one question for many: usually nobody uses any of them
+            continue
+        for f in some:                                # somebody does, or one odd file among them spoiled the answer
+            if clock() > end:
+                out.cut = True
+                return out
+            for pid in holders_of([f]) or ():
+                if pid not in seen:
+                    seen[pid] = process(pid, me)
+                if seen[pid]:
+                    out.found.append(Holder(seen[pid], f, {OPEN}))
     return out
 
 
