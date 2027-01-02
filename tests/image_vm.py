@@ -38,7 +38,7 @@ def fedora() -> Path:
         except (OSError, IndexError):
             continue
         say("testing with", name)
-        subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", HERE / "disk.qcow2", folder + name], check=True)
+        subprocess.run(["curl", "-fsSL", "--retry", "8", "--retry-all-errors", "-C", "-", "-o", HERE / "disk.qcow2", folder + name], check=True)
         return HERE / "disk.qcow2"
     raise SystemExit("no Fedora image found")
 
