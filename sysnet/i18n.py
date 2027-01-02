@@ -551,25 +551,25 @@ TEXTS = {
     "view_button": ("Show everything…", "Her şeyi göster…", "Alles anzeigen…", "Показать всё…"),
     "view_title": ("Show everything?", "Her şey görünsün mü?", "Alles anzeigen?", "Показывать всё?"),
     "view_ask": ("With your password, once, SysNet can show the program, file and user behind every connection, count UDP and QUIC "
-                 "per address, and block whole programs.\n\nFor this a small background service runs as root and also starts with the computer. "
+                 "per address, and block whole programs. It also notices commands that intruders use, even if they last only a blink, and sees which program opens the files with your passwords and keys (never what is in them).\n\nFor this a small background service runs as root and also starts with the computer. "
                  "It only answers your user and accepts no commands. The SysNet window itself stays without root rights. "
                  "You can switch this off in the menu at any time.",
                  "Şifreni bir kez girersen SysNet her bağlantının arkasındaki programı, dosyayı ve kullanıcıyı gösterir, UDP ve QUIC "
-                 "trafiğini adres adres sayar ve programları tamamen bloklayabilir.\n\nBunun için arka planda root yetkili küçük bir servis çalışır ve bilgisayarla "
+                 "trafiğini adres adres sayar ve programları tamamen bloklayabilir. Saldırganların kullandığı komutları bir an sürseler bile fark eder ve şifre ile anahtar dosyalarını hangi programın açtığını görür (içinde ne olduğunu asla).\n\nBunun için arka planda root yetkili küçük bir servis çalışır ve bilgisayarla "
                  "birlikte başlar. Yalnızca senin kullanıcına cevap verir, komut kabul etmez. SysNet penceresinin kendisi root olmaz. "
                  "İstediğin zaman menüden kapatabilirsin.",
                  "Mit einmaliger Passworteingabe zeigt SysNet Programm, Datei und Benutzer hinter jeder Verbindung, zählt UDP und QUIC "
-                 "je Adresse und kann ganze Programme sperren.\n\nDafür läuft ein kleiner Hintergrunddienst als Root, der mit dem Rechner startet. "
+                 "je Adresse und kann ganze Programme sperren. Er bemerkt auch Befehle, die Eindringlinge benutzen, selbst wenn sie nur einen Wimpernschlag dauern, und sieht, welches Programm die Dateien mit deinen Passwörtern und Schlüsseln öffnet (nie, was darin steht).\n\nDafür läuft ein kleiner Hintergrunddienst als Root, der mit dem Rechner startet. "
                  "Er antwortet nur deinem Benutzer und nimmt keine Befehle an. Das SysNet-Fenster selbst bleibt ohne Root-Rechte. "
                  "Im Menü kannst du das jederzeit abschalten.",
                  "Если один раз ввести пароль, SysNet покажет программу, файл и пользователя за каждым соединением, посчитает UDP и QUIC "
-                 "по адресам и сможет блокировать программы целиком.\n\nДля этого в фоне работает небольшая служба с правами root, которая запускается "
+                 "по адресам и сможет блокировать программы целиком. Он также заметит команды, которыми пользуются взломщики, даже если они длятся мгновение, и увидит, какая программа открывает файлы с паролями и ключами (но не их содержимое).\n\nДля этого в фоне работает небольшая служба с правами root, которая запускается "
                  "вместе с компьютером. Она отвечает только вашему пользователю и не принимает команд. Само окно SysNet остаётся без прав root. "
                  "Отключить можно в меню в любой момент."),
-    "view_update": ("SysNet was updated, and its root part needs the update too. This takes your password once.",
-                    "SysNet güncellendi, root yetkili kısmının da güncellenmesi gerekiyor. Şifren bir kez istenecek.",
-                    "SysNet wurde aktualisiert, der Root-Teil braucht das Update auch. Dafür ist einmal dein Passwort nötig.",
-                    "SysNet обновлён, обновить нужно и часть с правами root. Один раз потребуется пароль."),
+    "view_update": ("SysNet was updated, and its root part needs the update too. New in it: it notices commands that intruders use and which program opens the files with your passwords and keys (never what is in them). This takes your password once.",
+                    "SysNet güncellendi, root yetkili kısmının da güncellenmesi gerekiyor. Yeni olan: saldırganların kullandığı komutları ve şifre ile anahtar dosyalarını hangi programın açtığını fark eder (içinde ne olduğunu asla görmez). Şifren bir kez istenecek.",
+                    "SysNet wurde aktualisiert, der Root-Teil braucht das Update auch. Neu darin: Er bemerkt Befehle, die Eindringlinge benutzen, und welches Programm die Dateien mit deinen Passwörtern und Schlüsseln öffnet (nie, was darin steht). Dafür ist einmal dein Passwort nötig.",
+                    "SysNet обновлён, обновить нужно и часть с правами root. Новое: она замечает команды, которыми пользуются взломщики, и какая программа открывает файлы с паролями и ключами (но не их содержимое). Один раз потребуется пароль."),
     "root_failed": ("That did not work", "Bu işlem olmadı", "Das hat nicht geklappt", "Не получилось"),
     "way_tunnel": ("VPN tunnel", "VPN tüneli", "VPN-Tunnel", "туннель VPN"),
     "way_lan": ("home network", "ev ağı", "Heimnetz", "домашняя сеть"),

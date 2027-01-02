@@ -5,6 +5,7 @@ import random
 import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
