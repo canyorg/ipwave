@@ -77,7 +77,7 @@ def main():
     say(m.ssh("rpm -q kernel-core; ls /etc/broken; command -v tree; cat /var/lib/sysnet/snapshots.json; true"))
     assert m.ssh("rpm -q kernel-core") == f"kernel-core-{day['kernel']}"
     assert not m.ssh("systemctl --failed --no-legend --plain", check=False), "services failed"
-    assert news(m)["rows"][0]["why"] == "back" and not [x for x in news(m)["rows"] if x["id"] == news(m)["pending"]]
+    assert news(m)["rows"][0]["why"] == "back" and news(m)["boot"] != m.ssh("cat /proc/sys/kernel/random/boot_id")
 
     # the system does not start any more: by way of the start menu
     m.ssh("sudo touch /etc/second-disaster")
