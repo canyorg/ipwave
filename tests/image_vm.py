@@ -195,9 +195,9 @@ def main():
         raise RuntimeError("bringing it back failed\n" + m.tail(3000))
     say("recovered", m.tail(700))
     start = len(m.log)
-    m.type("findmnt -rno TARGET,SOURCE,FSTYPE | grep local; btrfs subvolume list /mnt/local; ls /mnt/local /mnt/local/usr /mnt/local/etc | head -60; du -xsh /mnt/local; grep btrfs /var/lib/rear/layout/disklayout.conf; grep -i 'tar:\\|warn\\|error' /var/log/rear/*.log | tail -15; echo SEEN=1")
+    m.type("grep -v '^#' /var/lib/rear/layout/disklayout.conf | grep btrfs; findmnt -rno TARGET,SOURCE | grep local; btrfs subvolume list /mnt/local; ls /mnt/local; sed -n '/Creating filesystem of type btrfs/,/had failed/p' /var/log/rear/*.log | cut -c1-220 | head -60; echo SEEN=$((1+1))")
     m.until(r"SEEN=\d", 60, start)
-    say("what came back:", m.tail(6000)[-5200:])
+    say("what came back:", m.tail(200_000)[len(m.tail(200_000)) - len(m.log[start:].decode("utf-8", "replace")):][:9000])
     m.type("sync; poweroff")
     try:
         m.until("$^", 20)
