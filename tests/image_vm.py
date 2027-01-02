@@ -194,6 +194,10 @@ def main():
     if not m.until(r"RESULT=\d", 1500, start) or b"RESULT=0" not in m.log[start:]:
         raise RuntimeError("bringing it back failed\n" + m.tail(3000))
     say("recovered", m.tail(700))
+    start = len(m.log)
+    m.type("findmnt -rno TARGET,SOURCE,FSTYPE | grep local; btrfs subvolume list /mnt/local; ls /mnt/local /mnt/local/usr /mnt/local/etc | head -60; du -xsh /mnt/local; grep btrfs /var/lib/rear/layout/disklayout.conf; grep -i 'tar:\\|warn\\|error' /var/log/rear/*.log | tail -15; echo SEEN=1")
+    m.until(r"SEEN=\d", 60, start)
+    say("what came back:", m.tail(6000)[-5200:])
     m.type("sync; poweroff")
     try:
         m.until("$^", 20)
