@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sysnet import conns, ioc, risk
 
+sys.stdout.reconfigure(encoding="utf-8")          # Windows would stumble over the arrows
 folder = Path(tempfile.mkdtemp())
 lists = risk.Lists(folder)
 lists.refresh(wait=True)
